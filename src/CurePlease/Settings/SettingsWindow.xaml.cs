@@ -24,12 +24,14 @@ namespace CurePlease.Settings
         private readonly SettingsService _settings;
         private readonly ProfileService _profiles;
         private readonly GlobalSettingsService _globals;
-        private readonly BuffFilterPreset _buffFilter;
+        private readonly Func<BuffFilterPreset> _buffFilterProvider;
         private CurePleaseSettings _clone;
+        private GeneralEditModel _generalModel;
         private BardEditModel _bardModel;
         private HealingEditModel _healingModel;
         private DebuffsEditModel _debuffsModel;
         private BuffsEditModel _buffsModel;
+        private BuffPriorityEditModel _buffPriorityModel;
         private SchEditModel _schModel;
         private WhmEditModel _whmModel;
         private PrioritiesEditModel _prioritiesModel;
@@ -45,27 +47,24 @@ namespace CurePlease.Settings
         private bool _profileComboGuard;
 
         public SettingsWindow(SettingsService settings, ProfileService profiles, GlobalSettingsService globals,
-            string initialPage = null, string suggestedProfileName = null, BuffFilterPreset buffFilter = null)
+            string initialPage = null, string suggestedProfileName = null, Func<BuffFilterPreset> buffFilterProvider = null)
         {
             InitializeComponent();
 
             _settings = settings;
             _profiles = profiles;
             _globals = globals;
-            _buffFilter = buffFilter;
+            _buffFilterProvider = buffFilterProvider;
+            BuffFilterPreset buffFilter = _buffFilterProvider?.Invoke();
             _suggestedProfileName = suggestedProfileName;
             _clone = settings.Current.DeepClone();
+            _generalModel = new GeneralEditModel(_clone);
             _bardModel = new BardEditModel(_clone.Bard);
             _healingModel = new HealingEditModel(_clone);
             _debuffsModel = new DebuffsEditModel(_clone);
             _buffsModel = new BuffsEditModel(_clone);
-            if (buffFilter != null)
-            {
-                _buffsModel.FilterMainJob = buffFilter.MainJob;
-                _buffsModel.FilterMainLevel = buffFilter.MainLevel;
-                _buffsModel.FilterSubJob = buffFilter.SubJob;
-                _buffsModel.FilterSubLevel = buffFilter.SubLevel;
-            }
+            _buffPriorityModel = new BuffPriorityEditModel(_clone);
+            _buffsModel.ApplyJobFilter(buffFilter);
             _schModel = new SchEditModel(_clone.Sch);
             _whmModel = new WhmEditModel(_clone.Whm);
             _prioritiesModel = new PrioritiesEditModel(_clone.Priorities);
@@ -182,7 +181,14 @@ namespace CurePlease.Settings
                     PageHost.Content = new DebuffsPage { DataContext = _debuffsModel };
                     break;
                 case "Buff Upkeep":
-                    PageHost.Content = new BuffsPage { DataContext = _buffsModel };
+                    PageHost.Content = new BuffsPage
+                    {
+                        CurrentJobProvider = _buffFilterProvider,
+                        DataContext = _buffsModel,
+                    };
+                    break;
+                case "PL Buff Priority":
+                    PageHost.Content = new BuffPriorityPage { DataContext = _buffPriorityModel };
                     break;
                 case "Scholar":
                     PageHost.Content = new ScholarPage { DataContext = _schModel };
@@ -197,16 +203,16 @@ namespace CurePlease.Settings
                     PageHost.Content = new GeomancyPage { DataContext = _clone.Geo };
                     break;
                 default:
-                    PageHost.Content = new GeneralPage { DataContext = _clone };
+                    PageHost.Content = new GeneralPage { DataContext = _generalModel };
                     break;
             }
         }
 
         private void Save_Click(object sender, RoutedEventArgs e)
         {
-            if (!_bardModel.ValidateGracePeriod())
+            if (!_generalModel.ValidateGracePeriod())
             {
-                StatusText.Text = _bardModel.GracePeriodError;
+                StatusText.Text = _generalModel.GracePeriodError;
                 return;
             }
 
@@ -302,24 +308,20 @@ namespace CurePlease.Settings
         private bool HasUnsavedProfileEdits()
         {
             CommitEdits();
-            return _bardModel.GracePeriodError != null
+            return _generalModel.GracePeriodError != null
                 || SettingsService.SerializeForComparison(_clone) != _originalJson;
         }
 
         private void ReloadEditorFromProfile(string profileName)
         {
             _clone = _settings.Current.DeepClone();
+            _generalModel = new GeneralEditModel(_clone);
             _bardModel = new BardEditModel(_clone.Bard);
             _healingModel = new HealingEditModel(_clone);
             _debuffsModel = new DebuffsEditModel(_clone);
             _buffsModel = new BuffsEditModel(_clone);
-            if (_buffFilter != null)
-            {
-                _buffsModel.FilterMainJob = _buffFilter.MainJob;
-                _buffsModel.FilterMainLevel = _buffFilter.MainLevel;
-                _buffsModel.FilterSubJob = _buffFilter.SubJob;
-                _buffsModel.FilterSubLevel = _buffFilter.SubLevel;
-            }
+            _buffPriorityModel = new BuffPriorityEditModel(_clone);
+            _buffsModel.ApplyJobFilter(_buffFilterProvider?.Invoke());
             _schModel = new SchEditModel(_clone.Sch);
             _whmModel = new WhmEditModel(_clone.Whm);
             _prioritiesModel = new PrioritiesEditModel(_clone.Priorities);
@@ -358,9 +360,9 @@ namespace CurePlease.Settings
                 return;
             }
 
-            if (!_bardModel.ValidateGracePeriod())
+            if (!_generalModel.ValidateGracePeriod())
             {
-                StatusText.Text = _bardModel.GracePeriodError;
+                StatusText.Text = _generalModel.GracePeriodError;
                 return;
             }
 

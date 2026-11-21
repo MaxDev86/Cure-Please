@@ -28,7 +28,8 @@ namespace CurePlease.Core.Modules
     ///
     /// Group removals (N+ members sharing an ailment) are handled by one AoE cast,
     /// mechanism picked automatically: Yagrush's always-on Divine Veil (free) when
-    /// equipped, then Accession (SCH, 1 stratagem charge), then Divine Seal (WHM
+    /// enabled on WHM main and equipped/owned (GearSwap equips it), then Accession
+    /// (SCH, 1 stratagem charge), then Divine Seal (WHM
     /// main 50+ Divine Veil trait, 10-minute recast shared with the critical-cure
     /// use in CureModule).
     ///
@@ -397,7 +398,7 @@ namespace CurePlease.Core.Modules
                 ActionCandidate best = group.OrderByDescending(c => c.Score).First();
 
                 // Yagrush: always-on Divine Veil, no JA — the plain cast is the AoE.
-                if (HasYagrush())
+                if (HasYagrush(pl, settings))
                 {
                     DropGroup(staged, group, best, " (AoE: Yagrush)");
                     continue;
@@ -485,9 +486,14 @@ namespace CurePlease.Core.Modules
             staged.Add(keep);
         }
 
-        /// <summary>Yagrush in any equipment slot (it is WHM-only, so no job gate needed).</summary>
-        private bool HasYagrush()
+        /// <summary>WHM main with Yagrush equipped or in a portable container; GearSwap owns the cast-time swap.</summary>
+        private bool HasYagrush(PlayerState pl, CurePleaseSettings settings)
         {
+            if (!settings.Debuffs.UseYagrush || pl.MainJob != JobWhiteMage)
+            {
+                return false;
+            }
+
             foreach (int id in _state.GetEquippedItemIds().Values)
             {
                 if (YagrushItemIds.Contains(id))
@@ -496,7 +502,7 @@ namespace CurePlease.Core.Modules
                 }
             }
 
-            return false;
+            return _state.GetOwnedItemIds().Any(id => YagrushItemIds.Contains(id));
         }
 
         private bool AccessionReady(PlayerState pl)

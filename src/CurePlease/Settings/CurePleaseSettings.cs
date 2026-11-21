@@ -40,6 +40,9 @@ namespace CurePlease.Settings
         /// <summary>Engine tick interval in milliseconds (legacy: 500).</summary>
         public int TickIntervalMs { get; set; } = 500;
 
+        /// <summary>Delay after any completed spell before the engine can choose its next action.</summary>
+        public double CastGracePeriodSeconds { get; set; } = 0.4;
+
         /// <summary>Pause all actions (legacy pause button).</summary>
         public bool PauseActions { get; set; }
 
@@ -274,6 +277,12 @@ namespace CurePlease.Settings
         /// </summary>
         public Dictionary<string, string> GroupSelection { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>
+        /// PL buff casting order, highest priority first. Disabled entries may remain here
+        /// so re-enabling them restores their position; unlisted entries follow in catalog order.
+        /// </summary>
+        public List<string> PriorityOrder { get; set; } = new List<string>();
+
         /// <summary>Fresh settings get the full catalog (all disabled); JSON load overwrites Entries afterward.</summary>
         public BuffSettings()
         {
@@ -317,7 +326,7 @@ namespace CurePlease.Settings
         /// <summary>Master switch; the module also requires main or sub job BRD.</summary>
         public bool Enabled { get; set; }
 
-        /// <summary>Ordered party rotation, sung on self (AoE). Later songs overwrite earlier ones when slots are full.</summary>
+        /// <summary>Ordered party rotation, sung on self (AoE). Entries beyond the available slots are not cast; Clarion Call permits one overflow song.</summary>
         public List<string> PartySongs { get; set; } = new List<string>();
 
         /// <summary>
@@ -392,10 +401,10 @@ namespace CurePlease.Settings
         /// <summary>Song to pair Marcato with (typically Honor March — naturally the longest).</summary>
         public string MarcatoSong { get; set; } = "Honor March";
 
-        /// <summary>Clarion Call before songs that need the 3rd slot.</summary>
+        /// <summary>Clarion Call before the single song beyond the instrument's base slots.</summary>
         public bool UseClarionCall { get; set; }
 
-        /// <summary>Song intended for the Clarion Call slot (sung after dummies, before the rest).</summary>
+        /// <summary>Optional song appended for Clarion Call when the party list has not already filled that slot.</summary>
         public string ClarionSong { get; set; } = string.Empty;
 
         /// <summary>Single-target top-ups via Pianissimo (5 s recast), e.g. Ballad on the tank.</summary>
@@ -411,8 +420,19 @@ namespace CurePlease.Settings
         /// <summary>Re-sing a tracked song when its exact or estimated remaining time drops below this (overwrite-same is always safe).</summary>
         public double RefreshMarginSeconds { get; set; } = 30;
 
-        /// <summary>Delay after a completed song before the engine can choose its next action.</summary>
-        public double SongGracePeriodSeconds { get; set; } = 0.4;
+        private double _legacySongGracePeriodSeconds = double.NaN;
+
+        /// <summary>Legacy location of General.CastGracePeriodSeconds; deserialized for migration only.</summary>
+        public double SongGracePeriodSeconds
+        {
+            set { _legacySongGracePeriodSeconds = value; }
+        }
+
+        internal double LegacySongGracePeriodSeconds
+        {
+            get => _legacySongGracePeriodSeconds;
+            set => _legacySongGracePeriodSeconds = value;
+        }
 
         /// <summary>AoE song reach with Horn; recipients beyond this are skipped (9.9 per the guide).</summary>
         public double SongRangeYalms { get; set; } = 9.9;
@@ -695,10 +715,17 @@ namespace CurePlease.Settings
         /// <summary>
         /// Group removals: when at least this many observable members share the same
         /// ailment, one cast removes it from everyone in range. Mechanism is picked
-        /// automatically: Yagrush (free, always-on Divine Veil) if equipped, then
-        /// Accession / Divine Seal per the toggles below. Below 2 disables grouping.
+        /// automatically: Yagrush (free Divine Veil when enabled on WHM main and
+        /// equipped/owned), then Accession / Divine Seal per the toggles below.
+        /// Below 2 disables grouping.
         /// </summary>
         public int GroupRemovalMinCount { get; set; } = 2;
+
+        /// <summary>
+        /// Auto-detect Yagrush on WHM main and use Divine Veil for grouped -na/Erase.
+        /// Checks equipped gear and portable containers; GearSwap must equip it for the cast.
+        /// </summary>
+        public bool UseYagrush { get; set; } = true;
 
         /// <summary>Allow spending a stratagem charge on Accession for grouped removals (SCH main or sub).</summary>
         public bool GroupRemovalUseAccession { get; set; } = true;

@@ -116,10 +116,11 @@ Names, not legacy combo indices. `Enabled` requires main or sub job GEO
 prep JAs score +10 over it).
 
 Legacy import maps `GeoWhenEngaged` to `LuopanOnlyWhenEngaged`, and maps
-`IndiSpell_Spell` / `GeoSpell_Spell` / `EntrustedSpell_Spell` indices through the legacy GeomancerInfo table
-(the fixed 30-entry Indi/Geo pair list in Form1.cs) into names, and the
-dual-purpose `LuopanSpell_Target` into `LuopanTarget` plus
-`EngagedTargetName` when `specifiedEngageTarget` was set.
+`IndiSpell_Spell` / `GeoSpell_Spell` / `EntrustedSpell_Spell` indices through the
+legacy GeomancerInfo table (the fixed 30-entry Indi/Geo pair list in Form1.cs) into
+names. Spell selections are retained even when their legacy section is disabled;
+Entrust by itself enables the new GEO module. The dual-purpose `LuopanSpell_Target`
+maps into `LuopanTarget` plus `EngagedTargetName` when `specifiedEngageTarget` was set.
 
 ## Enmity assist (shipped)
 

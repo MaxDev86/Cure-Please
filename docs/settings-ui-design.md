@@ -61,8 +61,8 @@ level re-runs the audit even when the visible job levels stay the same.
 - The engine reads settings per tick, so saved changes apply live,
   including profile auto-switches mid-session.
 - Import path: legacy per-combo XML files import into the matching
-  profile JSON (LegacySettingsImporter already maps cures, curaga,
-  debuffs, bard, geo, scholar).
+  profile JSON (LegacySettingsImporter maps general pause/follow, cures, Curaga,
+  PL buffs/priority/stratagems, debuffs, BRD, GEO, SCH, WHM, and RDM).
 
 ## Page layout (as built)
 
@@ -85,7 +85,8 @@ grouped under non-selectable headers in the nav list:
 - **Healing** (feature pages, always shown, no job gate — the
   Cure/Curaga/Debuff modules are job-agnostic and rely on runtime
   capability gating): Healing (Cures + Curaga), Debuff Removal.
-- **Buffs:** Buff Upkeep (PL-only self-buffs). Per-member buffs are NOT a
+- **Buffs:** Buff Upkeep (PL-only self-buffs), then PL Buff Priority (draggable
+  ordering of enabled PL buffs, highest first). Per-member buffs are NOT a
   settings page — they are session-only assignments edited from the main
   window's per-row "Buffs…" button (see docs/buff-upkeep-design.md).
 - **Jobs** (module gates on main/sub job): White Mage, Red Mage,

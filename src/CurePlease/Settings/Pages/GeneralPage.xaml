@@ -10,6 +10,14 @@
             <TextBlock Text="How often the decision loop runs. Legacy used 500."
                        VerticalAlignment="Center" Margin="10,0,0,0" Foreground="Gray"/>
         </StackPanel>
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+            <TextBlock Text="Grace period (s):" VerticalAlignment="Center" Width="130"/>
+            <TextBox Text="{Binding GracePeriodText, UpdateSourceTrigger=PropertyChanged}" Width="70"
+                     ToolTip="Delay after any completed spell before the next action. Increase this if the following action is rejected; completion uses action packets, not the cast bar."/>
+            <TextBlock Text="Applies to every spell; up to two decimal places."
+                       VerticalAlignment="Center" Margin="10,0,0,0" Foreground="Gray"/>
+        </StackPanel>
+        <TextBlock Text="{Binding GracePeriodError}" Foreground="Red" TextWrapping="Wrap"/>
         <CheckBox Content="Pause actions when zoning (resume manually with the Resume button)"
                   IsChecked="{Binding General.PauseOnZone, UpdateSourceTrigger=PropertyChanged}"
                   Margin="0,4,0,0"/>

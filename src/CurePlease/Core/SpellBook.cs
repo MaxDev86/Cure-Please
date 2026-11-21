@@ -17,7 +17,9 @@ namespace CurePlease.Core
         /// the highest enabled tier whose threshold is met wins. If that tier cannot
         /// be cast right now (unknown, on recast, insufficient MP), falls back down
         /// the list (undercure) or up the list (overcure) per policy.
-        /// Returns null when no threshold is met or nothing is castable.
+        /// Returns null when no threshold is met or nothing is castable. The optional
+        /// allowBelowMinimum path selects the lowest enabled tier for positive, gear-capped
+        /// self-healing deficits; ordinary cure calls retain the legacy threshold rule.
         /// </summary>
         public static EliteAPI.ISpell ResolveTier(
             GameStateService state,
@@ -26,7 +28,8 @@ namespace CurePlease.Core
             uint hpLoss,
             uint availableMp,
             bool undercure,
-            bool overcure)
+            bool overcure,
+            bool allowBelowMinimum = false)
         {
             int count = tierNames.Count < tiers.Count ? tierNames.Count : tiers.Count;
 
@@ -44,7 +47,16 @@ namespace CurePlease.Core
 
             if (matched < 0)
             {
-                return null;
+                if (!allowBelowMinimum || hpLoss == 0) return null;
+                for (int i = count - 1; i >= 0; i--)
+                {
+                    if (tiers[i].Enabled)
+                    {
+                        matched = i;
+                        break;
+                    }
+                }
+                if (matched < 0) return null;
             }
 
             EliteAPI.ISpell direct = IsCastable(state, tierNames[matched], availableMp);

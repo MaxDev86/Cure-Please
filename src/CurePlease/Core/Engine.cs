@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using CurePlease.Core.Modules;
 using CurePlease.Settings;
 using FFXI.Memory;
 
@@ -415,6 +416,16 @@ namespace CurePlease.Core
                 }
             }
 
+            // A singing BRD finishes its party rotation before casting any cure,
+            // including BRD/WHM and Cure-based sleep recovery.
+            if (_modules.OfType<BardModule>().Any(m => m.IsPartyRotationActive))
+            {
+                candidates.RemoveAll(c => c.OwnerModule == "Cures" || c.OwnerModule == "Curaga"
+                    || (!c.IsJobAbility
+                        && (c.ActionName.StartsWith("Cure", StringComparison.OrdinalIgnoreCase)
+                            || c.ActionName.StartsWith("Cura", StringComparison.OrdinalIgnoreCase))));
+            }
+
             // Partial incapacitation gates: silence/mute/Omerta block spells (items stay
             // usable), amnesia/impairment block job abilities.
             bool spellsLocked = HasAnyBuff(snapshot.Player, StatusEffect.Silence, StatusEffect.Mute, StatusEffect.Omerta);
@@ -459,9 +470,7 @@ namespace CurePlease.Core
                 : best.IsJobAbility
                     ? await _casting.JobAbilityAsync(best.ActionName, best.TargetName, ct).ConfigureAwait(false)
                     : await _casting.CastAsync(best.ActionName, best.TargetName, ct,
-                        best.Category == ActionCategory.Song
-                            ? TimeSpan.FromSeconds(settings.Bard.SongGracePeriodSeconds)
-                            : (TimeSpan?)null).ConfigureAwait(false);
+                        TimeSpan.FromSeconds(settings.General.CastGracePeriodSeconds)).ConfigureAwait(false);
 
             RaiseLog(string.Format("[{0:0.0}] {1} — {2}{3}", best.Score, best.Description, result.Outcome,
                 result.Detail.Length > 0 ? " (" + result.Detail + ")" : string.Empty));

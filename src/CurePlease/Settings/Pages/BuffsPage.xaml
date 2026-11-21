@@ -30,6 +30,10 @@
                       ToolTip="Show only rows castable by this sub job at its level"/>
             <TextBox x:Name="SubLevelBox" Width="34" Margin="2,0,0,0" TextChanged="Filter_Changed"
                      VerticalContentAlignment="Center" ToolTip="Sub job level"/>
+            <Button x:Name="ReadJobButton" Content="Read Current Job" Width="112" Margin="8,0,0,0"
+                    Click="ReadJob_Click" VerticalAlignment="Center"
+                    ToolTip="Fill main/sub job and levels from the attached PL, then refresh the buff grid."
+                    ToolTipService.ShowOnDisabled="True"/>
             <TextBlock Text="Search:" VerticalAlignment="Center" Margin="14,0,2,0"/>
             <TextBox x:Name="SearchBox" Width="110" TextChanged="Filter_Changed" VerticalContentAlignment="Center"
                      ToolTip="Matches group name, spell names, and notes (e.g. 'barf', 'storm', 'WHM 75')"/>

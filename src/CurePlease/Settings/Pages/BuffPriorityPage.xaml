@@ -1,0 +1,37 @@
+<UserControl x:Class="CurePlease.Settings.Pages.BuffPriorityPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="PL Buff Priority" FontWeight="Bold" FontSize="14"/>
+        <TextBlock Grid.Row="1" Margin="0,4,0,4"
+                   Text="Drag buffs into casting order. When several are missing, the one nearest the top is restored first. Other action types still follow their scores on the Priorities page."
+                   TextWrapping="Wrap" Foreground="Gray"/>
+        <TextBlock Grid.Row="2" Margin="0,0,0,8"
+                   Text="Only enabled PL buffs appear here. Enable buffs and choose their options on the Buff Upkeep page."
+                   TextWrapping="Wrap" Foreground="Gray"/>
+
+        <DataGrid x:Name="PriorityGrid" Grid.Row="3" ItemsSource="{Binding Rows}"
+                  AutoGenerateColumns="False" IsReadOnly="True" CanUserSortColumns="False"
+                  CanUserAddRows="False" CanUserDeleteRows="False"
+                  SelectionMode="Single" SelectionUnit="FullRow"
+                  HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                  AllowDrop="True" PreviewMouseLeftButtonDown="PriorityGrid_PreviewMouseLeftButtonDown"
+                  PreviewMouseMove="PriorityGrid_PreviewMouseMove"
+                  DragOver="PriorityGrid_DragOver" Drop="PriorityGrid_Drop"
+                  ToolTip="Drag a row above or below another row to change its casting priority.">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="#" Binding="{Binding Priority}" Width="45"/>
+                <DataGridTextColumn Header="Buff" Binding="{Binding Spell}" Width="*"/>
+                <DataGridTextColumn Header="Accession" Binding="{Binding Accession}" Width="80"/>
+                <DataGridTextColumn Header="Perpetuance" Binding="{Binding Perpetuance}" Width="90"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </Grid>
+</UserControl>

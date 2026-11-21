@@ -35,7 +35,7 @@ is out of scope (the player gears the character; the bot sings).
   follows the same packet-driven principle: 1.2 s after issuing a command and
   its configurable 4 s default after a completed song. It does not wait for a
   cast-bar idle state. Cure-Please retains its engine queue and a configurable
-  Bard grace period after completion (default 0.4 s; other casts keep 400 ms)
+  General grace period after every completed spell (default 0.4 s)
   instead of copying those fixed delays.
 - Exact local buff expiry timestamps come primarily from the client's 192-byte
   memory block: 32 u16 ids followed by 32 u32 timestamps on the 60 Hz Vana'diel
@@ -206,17 +206,22 @@ Implemented in `src/CurePlease/Core/Modules/BardModule.cs` (v2, headless-tested
       into the list on load.
 - [x] Dummy-fill trigger extended: dummies are also sung when the instrument
       grants more slots than the real rotation fills (spare slots = permanent
-      padding, Singer parity). On a cold start (all song buffs lost) with a
-      multi-song instrument whose slots the rotation fills, a dedicated
-      cold-start pass runs instead: dummies are sacrificial, placed per
-      `BardSettings.DummyPlacement` — **"Middle"** (default: first two real
-      songs → dummies → remaining real songs) or **"First"** (dummies before
-      everything). Once all dummies were observed up together they are
-      retired from the rotation and the remaining real songs overwrite them;
-      the pass ends when every real family is observed. The pass walks the
-      rotation *positionally* (family-deficit detection would let a later
-      same-family song jump the queue). Both placements converge to the same
-      end state; "Middle" gets the two most important songs up ~20 s sooner.
+      padding, Singer parity), capped to the free slot count. Real songs are
+      capped to the base slots, plus one when Clarion Call is enabled/active.
+      Cold-start **Middle** with four base slots is good x2 → dummy x2 → good
+      x2; a fifth real song becomes good x2 → dummy x2 → good x2 → Clarion →
+      dummy → good 5. **First** with a fifth song uses dummy x4 → Clarion →
+      dummy 5 → NiTro → good x5, delaying NiTro so dummy casts do not consume
+      its 60-second window. First falls back to four real songs when Clarion
+      is unavailable, and to Middle when fewer than five dummies are configured.
+      The positional walk accepts confirmed landings or observed buff counts;
+      after the dummy phase it also re-sings tracked songs whose buffs were
+      overwritten, including the reused post-Clarion dummy.
+- [x] During any party-song rotation the engine suppresses this BRD's cures,
+      including BRD/WHM and Cure-based sleep recovery; they resume afterward.
+      Soul Voice suppresses Marcato because its +100% song effect is superior
+      and does not stack with Marcato's +50%. Otherwise Marcato carries a
+      named prep intent, preventing Pianissimo/enemy songs from consuming it.
 - [x] Soul Voice (`UseSoulVoice`, opt-in — 1 h recast): offered before a
       refresh pass when enabled; songs tracked with `WithTroubadour` /
       `WithSoulVoice` flags are re-sung while the JA is up when they predate

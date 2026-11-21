@@ -173,15 +173,22 @@ namespace CurePlease.Settings
             // after the profile was written.
             settings.Buffs.EnsureSeeded();
             settings.Curaga.RequiredMembers = Math.Max(1, settings.Curaga.RequiredMembers);
-            if (double.IsNaN(settings.Bard.SongGracePeriodSeconds)
-                || double.IsInfinity(settings.Bard.SongGracePeriodSeconds)
-                || settings.Bard.SongGracePeriodSeconds < 0)
+            double legacyGrace = settings.Bard.LegacySongGracePeriodSeconds;
+            if (!double.IsNaN(legacyGrace))
             {
-                settings.Bard.SongGracePeriodSeconds = 0.4;
+                settings.General.CastGracePeriodSeconds = legacyGrace;
+                settings.Bard.LegacySongGracePeriodSeconds = double.NaN;
+            }
+
+            if (double.IsNaN(settings.General.CastGracePeriodSeconds)
+                || double.IsInfinity(settings.General.CastGracePeriodSeconds)
+                || settings.General.CastGracePeriodSeconds < 0)
+            {
+                settings.General.CastGracePeriodSeconds = 0.4;
             }
             else
             {
-                settings.Bard.SongGracePeriodSeconds = Math.Round(settings.Bard.SongGracePeriodSeconds, 2);
+                settings.General.CastGracePeriodSeconds = Math.Round(settings.General.CastGracePeriodSeconds, 2);
             }
 
             // Future: if (settings.Version < 2) { ... settings.Version = 2; }

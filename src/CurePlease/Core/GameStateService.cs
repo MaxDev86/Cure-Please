@@ -426,6 +426,13 @@ namespace CurePlease.Core
             }
         }
 
+        /// <summary>Reads the PL's current max HP without creating another engine snapshot.</summary>
+        public virtual uint GetCurrentHpMax()
+        {
+            if (_pl == null) return 0;
+            try { return _pl.Player.HPMax; } catch { return 0; }
+        }
+
         private static List<PartyMemberState> ReadPartyMembers(EliteAPI api)
         {
             var members = new List<PartyMemberState>(18);
@@ -597,6 +604,7 @@ namespace CurePlease.Core
         /// mask and likewise lists Cure III on a BRD who once leveled WHM), so this
         /// gate is what stops off-job casts. Mirrors GearSwap's check_spell job/level
         /// test. LevelRequired is indexed by job id; &lt;= 0 = not available to that job.
+        /// Resource levels above 99 are main-job-only and require main-job level 99.
         /// </summary>
         public virtual bool MeetsSpellLevelRequirement(EliteAPI.ISpell spell)
         {
@@ -620,13 +628,19 @@ namespace CurePlease.Core
                 return true; // job unreadable — don't block what we can't evaluate
             }
 
-            return LevelOk(spell.LevelRequired, info.MainJob, info.MainJobLevel)
-                || LevelOk(spell.LevelRequired, info.SubJob, info.SubJobLevel);
+            return LevelOk(spell.LevelRequired, info.MainJob, info.MainJobLevel, isMainJob: true)
+                || LevelOk(spell.LevelRequired, info.SubJob, info.SubJobLevel, isMainJob: false);
         }
 
-        private static bool LevelOk(short[] levels, int job, int level)
+        private static bool LevelOk(short[] levels, int job, int level, bool isMainJob)
         {
-            return job >= 0 && job < levels.Length && levels[job] > 0 && levels[job] <= level;
+            if (job < 0 || job >= levels.Length || levels[job] <= 0)
+            {
+                return false;
+            }
+
+            int required = levels[job];
+            return required > 99 ? isMainJob && level >= 99 : required <= level;
         }
 
         /// <summary>Distance in yalms to an entity by its target index; float.MaxValue when unknown.</summary>
@@ -1002,7 +1016,7 @@ namespace CurePlease.Core
         /// the known-ability mask — while the matching Arts is active (live-verified:
         /// white bits flip on under Light Arts, off under Dark Arts), so the raw mask
         /// false-reports them as unavailable; they are granted automatically by job level.
-        /// Merit-gated stratagems still rely on the mask (allocation is not readable).
+        /// Merit-gated stratagems still rely on the mask; this method does not query the merit-rank API.
         /// </summary>
         /// <param name="abilityName">English ability name, e.g. "Accession".</param>
         /// <returns>True when the ability is usable now or once its Arts is active.</returns>

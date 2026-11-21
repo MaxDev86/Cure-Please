@@ -27,11 +27,11 @@ namespace CurePlease.Core.Modules
     ///    the songs proceed without it.
     ///  - Range gate: AoE songs assume 9.9 yalms; a song offered only for an addon-visible
     ///    member is skipped when that member is out of range.
-    ///  - Dummy songs pad spare instrument slots. On a cold start (all song buffs gone:
-    ///    death/zone/full dispel) with a multi-song instrument whose slots the rotation
-    ///    fills, dummies are sacrificial: placed per BardSettings.DummyPlacement
-    ///    ("Middle" = after the first two real songs; "First" = before everything),
-    ///    retired once all seen up, and overwritten by the remaining real songs.
+    ///  - Real songs are capped to the available slots; Clarion enables only one overflow
+    ///    song. Cold-start dummies are sacrificial: Middle uses good x2 → dummy x2 →
+    ///    good x2, with one dummy between Clarion and good song 5. First fills all base
+    ///    slots, adds the Clarion dummy, then delays NiTro until the real-song pass.
+    ///    The BRD's cures stay suppressed until the party rotation completes.
     ///  - Instrument-aware slot model: the declared OwnedInstruments list (Marsyas,
     ///    Gjallarhorn, Daurdabla, Blurred Harp, Terpander, Loughnashade) sets the slot
     ///    count; Clarion Call adds one while active. Only Daurdabla, Terpander, Blurred
@@ -43,7 +43,8 @@ namespace CurePlease.Core.Modules
     ///    dummies), so declared instruments are trusted over the live equipped state.
     ///  - Soul Voice (opt-in): offered before a refresh pass when enabled, and active
     ///    songs not sung under Soul Voice / Troubadour are re-sung to lock in the
-    ///    doubled duration (Singer's sv/nt upgrade flags).
+    ///    doubled duration (Singer's sv/nt upgrade flags). Marcato is skipped under
+    ///    Soul Voice; otherwise its claim reserves it for the configured song.
     ///  - Enemy songs (Elegy/Nocturne/Threnody/Lullaby on the battle target) are
     ///    timer-tracked — enemy debuffs are not readable from memory.
     ///  - Addon action landings (0x028) give a 15 s grace window before a member whose
@@ -177,6 +178,10 @@ namespace CurePlease.Core.Modules
         /// </summary>
         private bool _coldStartPass;
         private bool _coldStartDummiesDone;
+        private bool _delayNitroForColdStart;
+
+        /// <summary>True while the party rotation is active; the engine suppresses this BRD's cures.</summary>
+        public bool IsPartyRotationActive { get; private set; }
 
         /// <summary>Optional diagnostic output (why a configured song is NOT being sung). Wired by the UI.</summary>
         public event Action<string> Log;
@@ -224,6 +229,8 @@ namespace CurePlease.Core.Modules
             _lastSongCastUtc = DateTime.MinValue;
             _coldStartPass = false;
             _coldStartDummiesDone = false;
+            _delayNitroForColdStart = false;
+            IsPartyRotationActive = false;
         }
 
         public void AddCandidates(GameSnapshot snapshot, CurePleaseSettings settings, List<ActionCandidate> candidates)
@@ -231,6 +238,7 @@ namespace CurePlease.Core.Modules
             // One action executes per engine tick; any contexts left from the previous
             // collection belonged to candidates that were not selected.
             _pending.Clear();
+            IsPartyRotationActive = false;
 
             BardSettings bard = settings.Bard;
             PlayerState pl = snapshot.Player;
@@ -247,20 +255,11 @@ namespace CurePlease.Core.Modules
             AddPianissimoCandidates(snapshot, settings, availability, candidates);
             AddEnemySongCandidates(snapshot, settings, availability, candidates);
 
-            List<string> rotation = BuildRotation(bard, pl, availability.EffectiveSlots, out int realCount);
+            List<string> rotation = BuildRotation(bard, pl, availability.EffectiveSlots, availability.InstrumentName);
+            IsPartyRotationActive = _coldStartPass;
             if (rotation.Count == 0)
             {
                 return;
-            }
-
-            if (realCount > availability.EffectiveSlots
-                && (!bard.UseClarionCall || realCount > availability.BaseSlots + 1))
-            {
-                LogSkip("slots", "Bard: rotation has " + realCount + " songs but " + availability.EffectiveSlots
-                    + " slot(s) (instrument: " + availability.InstrumentName + ") — songs past the slot count will keep "
-                    + "overwriting earlier ones. Slots beyond 2 come from a multi-song instrument (Daurdabla, "
-                    + "Terpander, Blurred Harp, Loughnashade) — declare OwnedInstruments in settings.json if GearSwap "
-                    + "swaps one in mid-cast, because the equipped slot alone will not show it.");
             }
 
             int missingIndex;
@@ -270,12 +269,14 @@ namespace CurePlease.Core.Modules
                 return;
             }
 
-            OfferPrepAbilities(settings, pl, candidates, missingIndex, availability.BaseSlots, refreshSong);
+            IsPartyRotationActive = true;
+            bool delayNitro = _coldStartPass && _delayNitroForColdStart && !_coldStartDummiesDone;
+            OfferPrepAbilities(settings, pl, candidates, missingIndex, availability.BaseSlots, refreshSong, !delayNitro);
 
             AbilityState nightingale = AbilityStateOf(pl, "Nightingale", StatusEffect.Nightingale);
             AbilityState troubadour = AbilityStateOf(pl, "Troubadour", StatusEffect.Troubadour);
             AbilityState soulVoice = AbilityStateOf(pl, "Soul Voice", StatusEffect.Soul_Voice);
-            bool holdForJa = (bard.UseNitro
+            bool holdForJa = (bard.UseNitro && !delayNitro
                     && (nightingale == AbilityState.Ready || nightingale == AbilityState.PendingVerify
                         || troubadour == AbilityState.Ready || troubadour == AbilityState.PendingVerify))
                 || (bard.UseSoulVoice
@@ -305,7 +306,8 @@ namespace CurePlease.Core.Modules
             }
 
             // Marcato pairing: hold the song until Marcato is up (or known unavailable).
-            if (bard.UseMarcato && songName.Equals(bard.MarcatoSong?.Trim(), StringComparison.OrdinalIgnoreCase))
+            if (bard.UseMarcato && !pl.HasBuff(StatusEffect.Soul_Voice)
+                && songName.Equals(bard.MarcatoSong?.Trim(), StringComparison.OrdinalIgnoreCase))
             {
                 AbilityState marcato = AbilityStateOf(pl, "Marcato", StatusEffect.Marcato);
                 if (marcato == AbilityState.Ready || marcato == AbilityState.PendingVerify)
@@ -348,7 +350,8 @@ namespace CurePlease.Core.Modules
             candidates.Add(candidate);
         }
 
-        private void OfferPrepAbilities(CurePleaseSettings settings, PlayerState pl, List<ActionCandidate> candidates, int missingIndex, int baseSlots, string refreshSong)
+        private void OfferPrepAbilities(CurePleaseSettings settings, PlayerState pl, List<ActionCandidate> candidates,
+            int missingIndex, int baseSlots, string refreshSong, bool allowNitro)
         {
             BardSettings bard = settings.Bard;
             double jaScore = settings.Priorities.SongWeight + 10;
@@ -361,7 +364,7 @@ namespace CurePlease.Core.Modules
                 return;
             }
 
-            if (bard.UseNitro)
+            if (allowNitro && bard.UseNitro)
             {
                 AbilityState nightingale = AbilityStateOf(pl, "Nightingale", StatusEffect.Nightingale);
                 AbilityState troubadour = AbilityStateOf(pl, "Troubadour", StatusEffect.Troubadour);
@@ -389,14 +392,16 @@ namespace CurePlease.Core.Modules
                 }
             }
 
-            // Marcato pairs with one song (typically Honor March) and applies to the next
-            // song sung — fire it immediately before that song. OfferSong holds the song
-            // itself until the buff lands (or Marcato proves unavailable).
-            if (bard.UseMarcato && missingIndex >= 0
+            // Marcato is weaker than Soul Voice and does not stack with it. Otherwise
+            // reserve it centrally so no Pianissimo/enemy song can consume it first.
+            if (bard.UseMarcato && !pl.HasBuff(StatusEffect.Soul_Voice) && missingIndex >= 0
                 && refreshSong.Equals(bard.MarcatoSong?.Trim(), StringComparison.OrdinalIgnoreCase)
                 && AbilityStateOf(pl, "Marcato", StatusEffect.Marcato) == AbilityState.Ready)
             {
-                candidates.Add(Ja("Marcato", jaScore));
+                ActionCandidate marcato = Ja("Marcato", jaScore);
+                marcato.PrepBuff = StatusEffect.Marcato;
+                marcato.PrepForSpell = refreshSong;
+                candidates.Add(marcato);
                 return;
             }
 
@@ -470,10 +475,10 @@ namespace CurePlease.Core.Modules
                         }
                     }
 
-                    // A lost outcome packet must not freeze the rotation: the live buff
-                    // list also proves that this family slot was filled. Same-family
-                    // songs are counted positionally (Minuet IV before Minuet V, etc.).
-                    if (!tracked && CountFamily(pl.Buffs, family) < ordinal)
+                    // A confirmed landing or observed family count proves initial progress.
+                    // After the dummies are complete, a tracked song whose buff was overwritten
+                    // (including the reused post-Clarion dummy) must be sung again.
+                    if (CountFamily(pl.Buffs, family) < ordinal && (!tracked || _coldStartDummiesDone))
                     {
                         missingIndex = i;
                         return rotation[i];
@@ -881,31 +886,31 @@ namespace CurePlease.Core.Modules
         // ---------- rotation / slot model ----------
 
         /// <summary>
-        /// Effective rotation. Cold start (no song buffs at all) with a multi-song
-        /// instrument whose slots the real rotation fills: dummies are sacrificial
-        /// placeholders for the instrument-granted slots, placed per
-        /// <see cref="BardSettings.DummyPlacement"/> ("Middle": first two real songs,
-        /// then dummies, then the rest; "First": dummies before everything) and retired
-        /// once they were all seen up together — the remaining real songs then overwrite
-        /// them (dummies are sung without duration gear, so they are always the
-        /// lowest-duration song). The end state is identical either way: every party
-        /// song up at full strength. Otherwise dummies only pad SPARE slots (more
-        /// instrument slots than real songs) and are kept up like any other rotation
-        /// song (Singer parity); a cold start without spare slots sings the real
-        /// rotation directly, since dummies could not survive the overwrites anyway. <paramref name="realCount"/> is the non-dummy
-        /// count, for the slot-overflow warning.
+        /// Effective rotation, capped to the available slots. Cold starts use sacrificial
+        /// dummies: Middle sings two real songs, fills the remaining base slots with
+        /// dummies, then replaces them; a Clarion song gets one additional dummy first.
+        /// First fills every base slot with dummies; a Clarion song adds a fifth dummy,
+        /// then the real-song pass begins. Dummies must use the multi-song instrument and
+        /// no duration gear so real songs overwrite them.
         /// </summary>
-        private List<string> BuildRotation(BardSettings bard, PlayerState pl, int slots, out int realCount)
+        private List<string> BuildRotation(BardSettings bard, PlayerState pl, int slots, string instrumentName)
         {
             var real = new List<string>();
-
             AddValid(real, bard.PartySongs);
             if (bard.UseClarionCall && !string.IsNullOrWhiteSpace(bard.ClarionSong))
             {
                 AddValid(real, bard.ClarionSong);
             }
 
-            realCount = real.Count;
+            bool clarionActive = pl.HasBuff(StatusEffect.Clarion_Call);
+            int baseSlots = Math.Max(2, slots - (clarionActive ? 1 : 0));
+            int maxReal = baseSlots + (bard.UseClarionCall || clarionActive ? 1 : 0);
+            if (real.Count > maxReal)
+            {
+                LogSkip("slots", "Bard: using only the first " + maxReal + " configured party song(s); "
+                    + "entries beyond the available slots will not be cast (instrument: " + instrumentName + ").");
+                real.RemoveRange(maxReal, real.Count - maxReal);
+            }
 
             var dummies = new List<string>();
             AddValid(dummies, bard.DummySongs);
@@ -913,14 +918,40 @@ namespace CurePlease.Core.Modules
             int songBuffs = CountSongBuffs(pl.Buffs);
             if (songBuffs == 0)
             {
-                // Full structure lost: (re)start the pass, but only when dummies would
-                // actually be sacrificial — extra instrument slots and no free slot.
                 _coldStartPass = dummies.Count > 0 && slots > 2 && real.Count >= slots;
                 _coldStartDummiesDone = false;
             }
-            else if (_coldStartPass)
+
+            bool middle = !string.Equals(bard.DummyPlacement, "First", StringComparison.OrdinalIgnoreCase);
+            if (_coldStartPass && !middle && real.Count > baseSlots)
             {
-                if (!_coldStartDummiesDone && AllFamiliesObserved(dummies, pl.Buffs))
+                if (dummies.Count < baseSlots + 1)
+                {
+                    middle = true;
+                    LogSkip("dummy-count", "Bard: a dummies-first Clarion rebuild needs "
+                        + (baseSlots + 1) + " dummy songs; using Middle placement instead.");
+                }
+                else if (!clarionActive
+                    && AbilityStateOf(pl, "Clarion Call", StatusEffect.Clarion_Call) == AbilityState.Unavailable)
+                {
+                    real.RemoveRange(baseSlots, real.Count - baseSlots);
+                    LogSkip("clarion-fallback", "Bard: Clarion Call unavailable — completing the "
+                        + baseSlots + "-song rotation without the overflow song.");
+                }
+            }
+
+            _delayNitroForColdStart = _coldStartPass && !middle;
+
+            var rotation = new List<string>();
+            var initialDummies = new List<string>();
+            if (_coldStartPass)
+            {
+                int initialDummyCount = middle
+                    ? Math.Min(dummies.Count, baseSlots - 2)
+                    : Math.Min(dummies.Count, baseSlots + (real.Count > baseSlots ? 1 : 0));
+                initialDummies = dummies.Take(initialDummyCount).ToList();
+
+                if (!_coldStartDummiesDone && AllFamiliesObserved(initialDummies, pl.Buffs))
                 {
                     _coldStartDummiesDone = true;
                 }
@@ -931,10 +962,8 @@ namespace CurePlease.Core.Modules
                 }
             }
 
-            var rotation = new List<string>();
             if (_coldStartPass)
             {
-                bool middle = !string.Equals(bard.DummyPlacement, "First", StringComparison.OrdinalIgnoreCase);
                 if (middle)
                 {
                     rotation.Add(real[0]);
@@ -943,21 +972,22 @@ namespace CurePlease.Core.Modules
 
                 if (!_coldStartDummiesDone)
                 {
-                    rotation.AddRange(dummies);
+                    rotation.AddRange(initialDummies);
                 }
 
                 for (int i = middle ? 2 : 0; i < real.Count; i++)
                 {
+                    if (middle && i == baseSlots && _coldStartDummiesDone)
+                    {
+                        rotation.Add(initialDummies[0]);
+                    }
+
                     rotation.Add(real[i]);
                 }
             }
             else if (slots > real.Count)
             {
-                // Spare slots: dummies are permanent padding (Singer parity). Dummies are
-                // NOT padded on a cold start without spare slots (no multi-song instrument
-                // or none declared) — they could not survive the real songs' overwrites,
-                // so singing them first would be two wasted casts.
-                rotation.AddRange(dummies);
+                rotation.AddRange(dummies.Take(slots - real.Count));
                 rotation.AddRange(real);
             }
             else

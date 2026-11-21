@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CurePlease.Settings;
 using FFXI.Memory;
 
@@ -100,7 +101,19 @@ namespace CurePlease.Core.Modules
                 return;
             }
 
-            foreach (BuffEntry entry in settings.Buffs.Entries)
+            var priorityRanks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (string spellName in settings.Buffs.PriorityOrder ?? Enumerable.Empty<string>())
+            {
+                if (!priorityRanks.ContainsKey(spellName))
+                {
+                    priorityRanks.Add(spellName, priorityRanks.Count);
+                }
+            }
+
+            // Equal-scored candidates retain this order in the engine's stable score sort.
+            // Unlisted entries preserve their existing catalog order below all ranked entries.
+            foreach (BuffEntry entry in settings.Buffs.Entries.OrderBy(e =>
+                         priorityRanks.TryGetValue(e.Spell, out int rank) ? rank : int.MaxValue))
             {
                 if (!entry.Enabled)
                 {

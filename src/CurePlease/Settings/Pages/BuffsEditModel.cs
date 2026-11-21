@@ -55,6 +55,20 @@ namespace CurePlease.Settings.Pages
         /// <summary>When true, only rows currently enabled in this profile stay visible.</summary>
         public bool EnabledOnly { get; set; }
 
+        public void ApplyJobFilter(BuffFilterPreset filter)
+        {
+            if (filter == null)
+            {
+                return;
+            }
+
+            FilterMainJob = filter.MainJob;
+            FilterMainLevel = filter.MainLevel;
+            FilterSubJob = filter.SubJob;
+            FilterSubLevel = filter.SubLevel;
+            NotifySpellListsChanged();
+        }
+
         /// <summary>All active filters AND-ed. Job filter: a row passes when any member spell is castable by the main OR the sub job at their filter levels.</summary>
         public bool RowVisible(BuffGroupEditModel row)
         {

@@ -37,8 +37,11 @@ test number and what you saw.
 3. Let them get healed to full. **You should see:** no more cures are cast.
 4. Hurt them again, but only slightly (still above your threshold).
    **You should see:** no cure — small damage is ignored.
+5. Repeat with the WHM as the injured target while in the party. **You should see:**
+   self-cures use the WHM's actual HP and max HP, including through cure/idle gear swaps.
+   After recovery, no low-tier self-cure spam should continue from stale party-slot HP.
 
-**Pass:** cures happen only below the threshold, and stop at full HP.
+**Pass:** cures happen only below the threshold, stop at full HP, and include the PL.
 
 ---
 
@@ -52,8 +55,12 @@ test number and what you saw.
 3. Turn on "undercure" and "overcure" options and put your best cure on cooldown
    (cast it manually first). **You should see:** the WHM falls back to another tier
    instead of doing nothing.
+4. Self-cure with a cure set whose max HP is lower than the idle set. **You should see:**
+   the next self-cure uses the lowest suitable tier for the room available under that set
+   (Cure I for 88 HP), not Cure IV/V for the larger idle-set deficit. A zero-room transition
+   must not trigger a useless cast. The log explains the sampled limit once per 10 seconds.
 
-**Pass:** cure size matches the damage; a missing tier never stalls healing.
+**Pass:** cure size matches the damage and cure-set healing room; a missing tier never stalls healing.
 
 ---
 
@@ -134,11 +141,16 @@ with an item.
 
 *Skip this test if you do not have Yagrush.*
 
-1. Equip Yagrush (any version, even level 75).
-2. Have two members poisoned. **You should see:** one Poisona removes poison from
+1. On WHM main, leave **Auto-detect Yagrush for group -na/Erase** enabled.
+2. Equip Yagrush (any version, even level 75), or keep it in a portable container and
+   configure GearSwap to equip it for -na/Erase casts.
+3. Have two members poisoned. **You should see:** one Poisona removes poison from
    everyone in range — the WHM does not need Accession for group -na spells.
+4. Repeat with the auto-detect option off. **You should see:** individual removals unless
+   another configured grouping mechanism is used.
 
-**Pass:** -na spells (including Erase) act as area-of-effect with Yagrush equipped.
+**Pass:** -na spells (including Erase) become AoE when Yagrush is equipped for the cast;
+ownership alone must not be treated as proof that GearSwap equipped it.
 
 ---
 

@@ -39,7 +39,7 @@ namespace CurePlease.Settings
         /// <summary>Page keys for the feature pages, in nav order (never filtered).</summary>
         public static readonly IReadOnlyList<string> FeaturePages = new[]
         {
-            "General", "Priorities", "Healing", "Debuff Removal", "Buff Upkeep",
+            "General", "Priorities", "Healing", "Debuff Removal", "Buff Upkeep", "PL Buff Priority",
         };
 
         /// <summary>
@@ -59,6 +59,7 @@ namespace CurePlease.Settings
                 SettingsNavItem.Page("Debuff Removal"),
                 SettingsNavItem.Header("— Buffs —"),
                 SettingsNavItem.Page("Buff Upkeep"),
+                SettingsNavItem.Page("PL Buff Priority"),
             };
 
             var jobPages = new List<SettingsNavItem>

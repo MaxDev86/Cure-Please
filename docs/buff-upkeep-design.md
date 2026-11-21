@@ -84,6 +84,14 @@ public sealed class BuffEntry
 // disabled (an enabled entry identifies its group's spell by itself).
 ```
 
+Legacy import preserves the persisted PL checkboxes, PL tier selectors (1-based),
+fallback durations, and Accession/Perpetuance flags gated by their legacy master
+toggles and current spell compatibility. It seeds PL Buff Priority in legacy casting
+order. The separate 0-based `auto*` party tiers still supply duration defaults only;
+legacy per-member assignment checkboxes were session-only and are not imported.
+When legacy enabled both single and -ra Protect/Shell, the single wins, matching the
+legacy casting chain and the new UI's exclusivity rule.
+
 Rules the catalog enforces:
 - `AccessionCompatible` per spell: the BG-wiki Accession list (Cure I–IV, Protect/
   Shell I–V, bar-*, tier-1 enspells, storms, Regen, Refresh I, Phalanx I,
@@ -140,6 +148,27 @@ The job filter also trims each row's spell **dropdown** to the castable tiers
 or enabled member) is always kept in the list so the view filter never rewrites
 the profile; the implicit first-member default is not protected — instead the
 row displays the first castable tier, view-only, until the user picks something.
+
+**Read Current Job** beside the level fields reloads the attached PL's latest main/sub
+jobs and levels, applies them to the filter, and refreshes the grid without changing
+search or enabled-only state. It is disabled when no attached PL job data is available.
+The settings dialog receives a live preset provider, so this also works after a job
+change without reopening Settings; all filter state remains view-only.
+
+### PL Buff Priority (shipped)
+
+The separate **PL Buff Priority** page lists only enabled PL buffs, highest priority
+first. Dragging a row onto another row moves it to that position and renumbers the
+list; dropping below the rows moves it to the bottom. The selected spell's Accession
+and Perpetuance choices are shown for context and remain editable on Buff Upkeep.
+
+`BuffSettings.PriorityOrder` stores spell names in casting order. Disabled entries
+remain in storage but are hidden, so re-enabling restores their prior position.
+Newly enabled/unlisted entries append after ranked entries in catalog order. The
+module generates equal-scored buff candidates in this order and relies on the
+engine's stable score sort; the global Buff upkeep score and prep-JA/coverage-repair
+offsets are unchanged. Existing profiles without `PriorityOrder` therefore retain
+their previous behavior.
 
 ## Accession (SCH main or sub, shipped)
 

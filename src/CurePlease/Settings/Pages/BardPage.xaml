@@ -12,7 +12,7 @@
 
             <!-- Party rotation -->
             <TextBlock Text="Party song rotation" FontWeight="Bold" Margin="0,14,0,4"/>
-            <TextBlock Text="Sung in order on yourself (AoE). With more instrument slots than songs, the dummy songs below pad the spare slots."
+            <TextBlock Text="Sung in order on yourself (AoE). Entries beyond the available slots are not cast; Clarion Call permits one extra song."
                        TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -50,7 +50,8 @@
             <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                 <TextBlock Text="Dummy placement on rebuild:" VerticalAlignment="Center" Width="170"/>
                 <ComboBox SelectedItem="{Binding Settings.DummyPlacement, UpdateSourceTrigger=PropertyChanged}"
-                          ItemsSource="{Binding Source={x:Static local:BardEditModel.DummyPlacements}}" Width="100"/>
+                          ItemsSource="{Binding Source={x:Static local:BardEditModel.DummyPlacements}}" Width="100"
+                          ToolTip="Middle starts with two real songs. First starts with dummies; a five-song rebuild needs five dummies and delays NiTro until the real-song pass."/>
                 <TextBlock Text="Middle = after the first two real songs; First = before everything."
                            VerticalAlignment="Center" Margin="10,0,0,0" Foreground="Gray"/>
             </StackPanel>
@@ -131,14 +132,6 @@
 
             <!-- Timing -->
             <TextBlock Text="Timing" FontWeight="Bold" Margin="0,14,0,4"/>
-            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                <TextBlock Text="Grace period (s):" VerticalAlignment="Center" Width="170"/>
-                <TextBox Text="{Binding GracePeriodText, UpdateSourceTrigger=PropertyChanged}" Width="70"
-                         ToolTip="Delay after a completed song before any next action. Increase this if the following song is rejected; completion uses action packets, not the cast bar."/>
-                <TextBlock Text="Delay after a completed song (up to two decimal places)."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="Gray"/>
-            </StackPanel>
-            <TextBlock Text="{Binding GracePeriodError}" Foreground="Red" TextWrapping="Wrap"/>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="Song duration (s):" VerticalAlignment="Center" Width="170"/>
                 <TextBox Text="{Binding Settings.BaseDurationSeconds, UpdateSourceTrigger=PropertyChanged}" Width="70"

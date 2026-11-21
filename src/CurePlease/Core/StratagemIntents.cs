@@ -8,7 +8,7 @@ namespace CurePlease.Core
 {
     /// <summary>
     /// Cross-module claims on "next spell" buffs (Accession, Perpetuance, Divine
-    /// Seal, Rapture, Majesty). The legacy flaw: a stratagem prepped for a buff
+    /// Seal, Rapture, Majesty, Marcato). The legacy flaw: a stratagem prepped for a buff
     /// gets eaten by an unrelated cure before the buff cast fires — Accession
     /// does not know what it was cast for.
     ///
@@ -197,6 +197,7 @@ namespace CurePlease.Core
         ///  - Divine Seal / Rapture / Majesty: any cure spell (Cure/Cura/Curaga
         ///    lines). Divine Seal's -na use is the Debuff module's OWN claim —
         ///    cures deliberately ignore Divine Seal claims (life-saver wins).
+        ///  - Marcato: any Bard song; the claim names the intended configured song.
         /// </summary>
         public static bool SpellConsumes(string spellName, StatusEffect buff)
         {
@@ -239,6 +240,9 @@ namespace CurePlease.Core
                     BuffCatalogEntry majestyEntry = BuffCatalog.Find(spellName);
                     return majestyEntry != null
                         && (majestyEntry.Group == "Protect" || majestyEntry.Group == "Shell");
+
+                case StatusEffect.Marcato:
+                    return BardModule.FamilyOf(spellName) != 0;
 
                 default:
                     return false;

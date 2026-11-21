@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Windows;
@@ -14,6 +15,8 @@ namespace CurePlease.Settings.Pages
     /// </summary>
     public partial class BuffsPage : UserControl
     {
+        public Func<BuffFilterPreset> CurrentJobProvider { get; set; }
+
         private BuffsEditModel _model;
         private ICollectionView _view;
         private bool _wiring;
@@ -54,6 +57,32 @@ namespace CurePlease.Settings.Pages
             _view = CollectionViewSource.GetDefaultView(_model.Rows);
             _view.Filter = o => _model.RowVisible((BuffGroupEditModel)o);
             _view.Refresh();
+            UpdateReadJobButton();
+        }
+
+        private void UpdateReadJobButton()
+        {
+            ReadJobButton.IsEnabled = CurrentJobProvider?.Invoke() != null;
+        }
+
+        private void ReadJob_Click(object sender, RoutedEventArgs e)
+        {
+            BuffFilterPreset filter = CurrentJobProvider?.Invoke();
+            if (_model == null || filter == null)
+            {
+                UpdateReadJobButton();
+                return;
+            }
+
+            _wiring = true;
+            MainJobBox.SelectedIndex = filter.MainJob;
+            MainLevelBox.Text = filter.MainLevel.ToString();
+            SubJobBox.SelectedIndex = filter.SubJob;
+            SubLevelBox.Text = filter.SubLevel.ToString();
+            _wiring = false;
+
+            _model.ApplyJobFilter(filter);
+            _view?.Refresh();
         }
 
         private void Filter_Changed(object sender, RoutedEventArgs e)

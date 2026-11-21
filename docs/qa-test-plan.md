@@ -108,7 +108,11 @@ Open via "Character Info…" (visible only while attached).
 4. [CFG] Manually picking a profile sticks until the next job/character change
    (or forever with auto-switch off).
 5. [CFG] Legacy import: import a legacy CurePlease profile XML — values map onto
-   the new settings; spot-check cure thresholds and song lists.
+   the new settings. Check cure thresholds and song lists; PL buff enabled states,
+   tiers/durations, stratagem options, and priority order; pause/follow settings.
+   Confirm party Erase requires both naErase and each selected na_* ailment, and
+   review warnings for unsupported Temper/Spikes/Klimaform/Utsusemi or fixed Curaga
+   targets. Save, reload, and confirm the imported values persist.
 6. [UI] Settings window opens large enough that no grid is clipped
    (Buff Upkeep table fully visible without resizing).
 
@@ -148,6 +152,17 @@ Open via "Character Info…" (visible only while attached).
 - [UI] Tier-2 storm note reads "SCH99 Main + 100JP"; Embrava note references
   SCH 1hr (Tabula Rasa).
 - [CFG] Duration/fallback timers persist per buff.
+- [UI] With no attached PL, Read Current Job is disabled. Attach a PL, change its
+  main/sub job in game, then click Read Current Job: all four job/level fields update
+  from the PL and the grid refreshes. Existing search and enabled-only filters remain.
+- [UI] PL Buff Priority immediately follows Buff Upkeep and lists enabled PL buffs
+  only. Drag rows to reorder them; row numbers update and the top row has highest
+  priority. Save, reload the profile, and confirm the order persists.
+- [CFG] Disable a prioritized buff and Save/Reopen: it disappears from the priority
+  page. Re-enable it: it returns to its former relative position. Enable a new buff:
+  it appears at the bottom.
+- [ENG] With several buffs missing, casts follow the priority order. Confirm cures,
+  debuffs, songs, and other action categories still follow the global Priorities page.
 
 ### 5f. Debuff Removal
 - [UI] Ailments (-na family), Erase-only status effects, and Sleep-via-cure
@@ -250,8 +265,8 @@ Setup: party with at least one damaged member; PL attached and started.
 
 - Ability "Learned" state for non-current jobs reads "Unknown" unless the job
   was used earlier in the login session (client mask limitation).
-- Merit-stratagem allocation (Altruism etc.) cannot be read; classified "Merit"
-  until seen under Arts.
+- Merit-stratagem allocation (Altruism etc.) is not consumed by Character Info;
+  classified "Merit" until seen under Arts.
 - Exemplar points display only for a mastered main job (client struct tracks
   the current main job only).
 - Alliance member buffs are not detectable (HP is).

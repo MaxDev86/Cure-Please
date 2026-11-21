@@ -44,8 +44,8 @@ namespace CurePlease.Core
         /// the known-ability mask (which only reflects the JA menu under Arts). Sub-job
         /// access follows the grimoire chart: stratagems up to 40 are sub-accessible,
         /// 55 (Rapture, Ebullience) additionally needs any Master Leveled job, merit
-        /// stratagems and 75+ are main-job only (merit allocation is not readable —
-        /// the mask under Arts is the only evidence for those).
+        /// stratagems and 75+ are main-job only (this classifier does not query allocated
+        /// merit ranks — the mask under Arts is the only evidence it uses for those).
         /// </summary>
         /// <param name="entry">The stratagem's catalog entry.</param>
         /// <param name="mainJob">Current main job id (SCH = 20).</param>

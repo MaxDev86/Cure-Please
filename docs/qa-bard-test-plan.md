@@ -83,15 +83,22 @@ GearSwap script does these three things:
    and make sure the Clarion song is `Blade Madrigal`.
 2. Make sure Clarion Call is ready in game (not on cooldown).
 3. Zone or re-log so you have no song buffs, then press **Start**.
-4. **You should see:** Clarion Call used in game *before* the 5th song is sung, and
-   all 5 songs active at the end.
-5. Use Clarion Call yourself manually, wait a few seconds, then strip your songs
+4. With **Middle** placement, **you should see:** good songs 1–2, dummies 1–2,
+   good songs 3–4, Clarion Call, one dummy, then good song 5. The post-Clarion
+   dummy is required; it prevents good song 5 from overwriting a real song.
+5. With **First** placement and five configured dummies, **you should see:**
+   dummies 1–4, Clarion Call, dummy 5, then NiTro and good songs 1–5. NiTro must
+   not fire before or during the dummy phase.
+6. Use Clarion Call yourself manually, wait a few seconds, then strip your songs
    (re-log) and press Start again while Clarion Call is still on cooldown.
    **You should see:** the bard keeps 4 songs up and does NOT spam errors trying
-   to sing the 5th.
+   to sing the 5th. A dummies-first rebuild falls back to real songs after four
+   dummies instead of waiting with only dummies active.
+7. On BRD/WHM, keep a party member injured during a rebuild. **You should see:**
+   no Cure/Curaga from the BRD until the song rotation completes.
 
-**Pass:** 5 songs when Clarion Call is ready; a clean 4-song rotation when it is
-not.
+**Pass:** exactly 5 real songs and no dummy remain when Clarion Call is ready;
+a clean 4-song rotation when it is not; no cures interrupt either rotation.
 
 ---
 

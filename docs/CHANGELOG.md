@@ -10,6 +10,21 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 .NET 10, driven by FFXI.Memory.
 
 ### Priority fixes (uncommitted)
+- Legacy import now preserves PL buff enables, tiers, durations, stratagem options,
+  casting priority, pause/follow settings, and disabled GEO spell selections. Party Erase
+  import honors each `na_*` selection under its master instead of enabling every ailment;
+  Devotion target mode and import report counts are corrected.
+- Buff Upkeep can reread the attached PL's current main/sub jobs and levels into its
+  filter on demand; the button is disabled while detached.
+- Added a PL Buff Priority settings page with drag-and-drop ordering for enabled buffs;
+  the order persists per profile without changing buffs' global action-category score.
+- PL self-cures and Curaga use direct HP/HPP/max-HP reads instead of stale party-slot
+  estimates. Short-lived cure-set HPMax sampling selects the lowest useful self-cure tier
+  for gear-capped healing (Cure I for 88 HP) and suppresses zero-room repeat casts.
+- WHM main can auto-detect Yagrush in equipment or portable containers for grouped
+  -na/Erase without Accession; the setting is opt-out and GearSwap must equip it.
+- Buff Upkeep now offers Reraise I–IV with 60-minute tracking and job-level filtering;
+  resource levels above 99 correctly require main-job level 99 instead of becoming uncastable.
 - Pianissimo's song picker now lists beneficial songs only, excluding Requiem,
   Elegy, Threnody, Lullaby, Virelai, and Magic Finale.
 - Settings now has an existing-profile dropdown that reloads every editor page,
@@ -25,7 +40,8 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
   never the cast bar; missing completions return Unknown and use live
   buffs/recasts plus a short retry rather than a genuine-failure strike.
   BRD no longer waits ~11 s on stale fast-cast bar progress between songs.
-  A configurable Bard grace period controls post-completion song spacing.
+  A configurable General grace period controls post-completion spacing for every spell;
+  existing Bard values migrate automatically.
   Cold-start rotations also advance from observed buffs when outcome packets
   are lost, so remaining real songs overwrite dummies instead of stalling.
 - PL song refresh reads exact remaining times directly from the client's buff
@@ -38,6 +54,10 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 - An out-of-party PL can display and single-target cure the monitored client's
   party, matching legacy cross-client behavior. An opt-in also allows Accession
   party cures through an injured monitored-party target; native AoEs stay blocked.
+- BRD rotations now enforce four/five-song caps, add the required post-Clarion dummy,
+  delay NiTro until the real-song pass for dummies-first rebuilds, and fall back cleanly
+  when Clarion is unavailable. Soul Voice skips Marcato; otherwise Marcato is reserved
+  for its configured song. The singing BRD's cures wait until the party rotation ends.
 - BRD NiTro now continues with Troubadour alone when Nightingale is unavailable.
 - Debuff removal skips out-of-range targets and backs off failed casts instead of
   repeatedly winning the action queue.

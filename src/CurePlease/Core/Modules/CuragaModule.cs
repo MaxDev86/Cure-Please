@@ -10,7 +10,7 @@ namespace CurePlease.Core.Modules
     /// Party-wide cures. Fires when enough reachable, same-zone party members
     /// are below the Curaga threshold, centered on the lowest-HPP member. Scored against single-target
     /// cures, so it no longer pre-empts an emergency heal the way the legacy fixed
-    /// order did.
+    /// order did. A self center uses direct local HP/HPP/HPMax rather than the party slot.
     ///
     /// Two ways to heal the PL's party: the native Curaga line (WHM), or — on SCH main
     /// or sub — Accession + Cure I–IV (Cure V/VI are not Accession-compatible).
@@ -80,10 +80,10 @@ namespace CurePlease.Core.Modules
                             && m.PartyIndex == 0
                             && m.CurrentHP > 0
                             && m.Zone == pl.ZoneId
-                            && m.CurrentHPP <= settings.Curaga.CurePercentage
+                            && CureModule.HppFor(pl, m) <= settings.Curaga.CurePercentage
                             && (m.Name.Equals(pl.Name, StringComparison.OrdinalIgnoreCase)
                                 || _state.GetEntityDistance(m.TargetIndex) <= CuragaRange))
-                .OrderBy(m => m.CurrentHPP)
+                .OrderBy(m => CureModule.HppFor(pl, m))
                 .ToList();
 
             int requiredMembers = Math.Max(1, settings.Curaga.RequiredMembers);
@@ -100,7 +100,7 @@ namespace CurePlease.Core.Modules
                 return;
             }
 
-            double avgUrgency = injured.Average(m => (100.0 - m.CurrentHPP) / 100.0);
+            double avgUrgency = injured.Average(m => (100.0 - CureModule.HppFor(pl, m)) / 100.0);
             double coverage = (double)injured.Count / requiredMembers;
             double score = settings.Priorities.CuragaWeight * avgUrgency * Math.Min(coverage, 2.0);
 
@@ -111,7 +111,7 @@ namespace CurePlease.Core.Modules
             {
                 EliteAPI.ISpell cureSpell = SpellBook.ResolveTier(
                     _state, SpellBook.AccessionCureTierNames, SpellBook.AccessionCureTiers(settings.Cures.Tiers),
-                    center.EstimatedHpLoss, pl.MP,
+                    CureModule.HpLossFor(pl, center), pl.MP,
                     settings.Cures.Undercure, settings.Cures.Overcure);
 
                 if (cureSpell != null)
@@ -163,7 +163,7 @@ namespace CurePlease.Core.Modules
 
             EliteAPI.ISpell spell = SpellBook.ResolveTier(
                 _state, SpellBook.CuragaTierNames, settings.Curaga.Tiers,
-                center.EstimatedHpLoss, pl.MP,
+                CureModule.HpLossFor(pl, center), pl.MP,
                 settings.Cures.Undercure, settings.Cures.Overcure);
 
             if (spell == null)

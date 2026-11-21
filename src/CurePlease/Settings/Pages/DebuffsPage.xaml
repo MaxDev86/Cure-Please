@@ -13,13 +13,16 @@
 
         <!-- Group removals -->
         <TextBlock Text="Group removals (AoE)" FontWeight="Bold" Margin="0,14,0,4"/>
-        <TextBlock Text="When enough members share the same ailment, one cast clears them all. Yagrush is used for free when equipped (always-on Divine Veil — no job ability spent); otherwise the checked preps are tried in order. On SCH main, -na/Erase spells also need Addendum: White up (see the Scholar page). Divine Seal needs WHM main 50+ (the Divine Veil trait — /WHM is not enough) and shares its 10-minute recast with the critical-cure option on the Healing page."
+        <TextBlock Text="When enough members share the same ailment, one cast clears them all. Yagrush provides free Divine Veil without Accession; otherwise the checked preps are tried in order. On SCH main, -na/Erase spells also need Addendum: White up (see the Scholar page). Divine Seal needs WHM main 50+ (the Divine Veil trait — /WHM is not enough) and shares its 10-minute recast with the critical-cure option on the Healing page."
                    TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
         <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
             <TextBlock Text="Group when at least" VerticalAlignment="Center"/>
             <TextBox Text="{Binding Settings.Debuffs.GroupRemovalMinCount, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="6,0,6,0"/>
             <TextBlock Text="members share an ailment (below 2 = off)" VerticalAlignment="Center"/>
         </StackPanel>
+        <CheckBox Content="Auto-detect Yagrush for group -na/Erase (WHM main only)"
+                  IsChecked="{Binding Settings.Debuffs.UseYagrush, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"
+                  ToolTip="Checks equipped gear and portable inventory containers. GearSwap must equip Yagrush for the removal cast; ownership alone does not activate Divine Veil."/>
         <CheckBox Content="Accession (SCH main or sub — 1 stratagem charge per group)"
                   IsChecked="{Binding Settings.Debuffs.GroupRemovalUseAccession, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"/>
         <CheckBox Content="Divine Seal (WHM main 50+ — free, but a 10-minute recast)"

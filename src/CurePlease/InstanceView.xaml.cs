@@ -99,7 +99,9 @@ namespace CurePlease
                 PartyMemberSelections = _partySelections,
             };
 
-            _engine.RegisterModule(new CureModule(_state));
+            CureModule cures = new CureModule(_state);
+            cures.Log += message => Dispatcher.BeginInvoke(new Action(() => AppendLog(message)));
+            _engine.RegisterModule(cures);
             _engine.RegisterModule(new CuragaModule(_state));
             _engine.RegisterModule(new DebuffModule(_state));
             _engine.RegisterModule(new BuffUpkeepModule(_state));
@@ -511,7 +513,7 @@ namespace CurePlease
             try
             {
                 var window = new SettingsWindow(_settings, _profiles, _globals,
-                    suggestedProfileName: SuggestProfileName(), buffFilter: SuggestBuffFilter())
+                    suggestedProfileName: SuggestProfileName(), buffFilterProvider: SuggestBuffFilter)
                 { Owner = Window.GetWindow(this) };
 
                 // Profile ops inside the dialog (Save As/Duplicate/Delete) change the active
@@ -735,7 +737,7 @@ namespace CurePlease
                 try
                 {
                     var window = new SettingsWindow(_settings, _profiles, _globals, "Buff Upkeep",
-                        SuggestProfileName(), SuggestBuffFilter()) { Owner = Window.GetWindow(this) };
+                        SuggestProfileName(), SuggestBuffFilter) { Owner = Window.GetWindow(this) };
                     window.ShowDialog();
                 }
                 catch (Exception ex)
@@ -860,7 +862,7 @@ namespace CurePlease
         /// <summary>Buff Upkeep filter preset from the attached character's job combo; null when detached.</summary>
         private BuffFilterPreset SuggestBuffFilter()
         {
-            return _lastPlayerName.Length > 0 && _lastMainJob != 0
+            return _state.IsAttached && _lastPlayerName.Length > 0 && _lastMainJob != 0
                 ? new BuffFilterPreset
                 {
                     MainJob = _lastMainJob,
