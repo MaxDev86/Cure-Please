@@ -149,11 +149,12 @@ or enabled member) is always kept in the list so the view filter never rewrites
 the profile; the implicit first-member default is not protected — instead the
 row displays the first castable tier, view-only, until the user picks something.
 
-**Read Current Job** beside the level fields reloads the attached PL's latest main/sub
-jobs and levels, applies them to the filter, and refreshes the grid without changing
-search or enabled-only state. It is disabled when no attached PL job data is available.
-The settings dialog receives a live preset provider, so this also works after a job
-change without reopening Settings; all filter state remains view-only.
+**Read Current Job** beside the level fields reads the attached PL's current main/sub
+jobs and levels directly from one fresh player record, applies them to the filter, and
+refreshes the grid without changing search or enabled-only state. It is disabled while
+detached; an attached read failure leaves it enabled so the user can retry. The settings
+dialog receives live job and attachment providers, so this also works after a job change
+without reopening Settings; all filter state remains view-only.
 
 ### PL Buff Priority (shipped)
 

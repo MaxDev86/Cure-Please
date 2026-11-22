@@ -62,6 +62,8 @@ namespace CurePlease.Core
         private readonly SemaphoreSlim _castSlot = new SemaphoreSlim(1, 1);
 
         private static readonly TimeSpan MaxCastDuration = TimeSpan.FromSeconds(20);
+        private static readonly TimeSpan NoStartTimeout = TimeSpan.FromSeconds(4);
+        private static readonly TimeSpan FailureRecovery = TimeSpan.FromMilliseconds(2200);
         private static readonly TimeSpan SettleDelay = TimeSpan.FromMilliseconds(400);
 
         /// <summary>
@@ -249,8 +251,9 @@ namespace CurePlease.Core
 
         /// <summary>
         /// Waits until the player has been stationary for <see cref="StationarySettle"/>,
-        /// giving up after <see cref="StationaryWindow"/>. Polls the movement tracking
-        /// in <see cref="GameStateService"/> (position deltas per snapshot tick).
+        /// giving up after <see cref="StationaryWindow"/>. The engine is awaiting this
+        /// method rather than taking snapshots, so poll live positions here; otherwise
+        /// continued movement would look stationary once the old snapshot timer aged out.
         /// </summary>
         /// <returns><c>true</c> when the player is settled and safe to cast.</returns>
         private async Task<bool> WaitForStationary(CancellationToken ct)
@@ -259,6 +262,11 @@ namespace CurePlease.Core
             while (_state.StationaryFor < StationarySettle)
             {
                 if (wait.Elapsed > StationaryWindow)
+                {
+                    return false;
+                }
+
+                if (!_state.RefreshPlayerMovement())
                 {
                     return false;
                 }
@@ -273,6 +281,8 @@ namespace CurePlease.Core
         /// Started is only progress evidence, Finished is completion, and Rejected is
         /// a failed start. A rejected report gets a short grace window because
         /// GearSwap duplicate commands can produce a stray reject before the finish.
+        /// No-start and failure recovery timeouts keep a failed command from stalling
+        /// the engine; a started cast retains the longer completion ceiling.
         /// </summary>
         private async Task<CastOutcome> WatchCastEvents(
             CastResult result, CancellationToken ct, TimeSpan? successSettle)
@@ -311,6 +321,7 @@ namespace CurePlease.Core
                     }
                     else if (addonEvent == CastEventKind.Interrupted)
                     {
+                        await Task.Delay(FailureRecovery, ct).ConfigureAwait(false);
                         return CastOutcome.Interrupted;
                     }
                     else if ((addonEvent == CastEventKind.Blocked || addonEvent == CastEventKind.Rejected)
@@ -324,7 +335,15 @@ namespace CurePlease.Core
                 {
                     result.Detail = "game rejected the command (addon rejected event; no finish within "
                         + BlockedGrace.TotalSeconds.ToString("0.0") + "s grace)";
+                    await Task.Delay(FailureRecovery - BlockedGrace, ct).ConfigureAwait(false);
                     return CastOutcome.NotStarted;
+                }
+
+                if (!started && blockedAt == DateTime.MinValue && total.Elapsed >= NoStartTimeout)
+                {
+                    result.Detail = "no matching action-packet start within "
+                        + NoStartTimeout.TotalSeconds.ToString("0") + "s; retrying instead of waiting for completion";
+                    return CastOutcome.Unknown;
                 }
 
                 await Task.Delay(50, ct).ConfigureAwait(false);

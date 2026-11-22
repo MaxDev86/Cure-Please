@@ -28,9 +28,14 @@ is out of scope (the player gears the character; the bot sings).
   rejected. Start/reject packets take the spell id from the target action.
   A rejection gets 1.5 s for a subsequent finish because GearSwap duplicate
   commands can produce a stray reject first. Unrelated spell ids are ignored.
-  A missing completion returns `Unknown`, never a genuine-failure strike: BRD
-  uses a short reconciliation delay, then live buffs and recasts decide whether
-  the spell landed or should be retried.
+  The addon also maps the local server text "Unable to cast spells at this time."
+  to a caster-keyed rejection with spell id 0 for commands that never start.
+  Interruptions hold the next action for 2.2 s; rejected casts get the same total
+  recovery window including the 1.5 s disprove period. No matching start within
+  4 s returns `Unknown` for a short retry instead of stalling for 20 s. Once started,
+  a missing completion keeps the 20 s ceiling and returns `Unknown`, never a
+  genuine-failure strike: BRD uses a short reconciliation delay, then live buffs
+  and recasts decide whether the spell landed or should be retried.
 - Singer (`D:\FFXI\Windower4\addons\Singer`, source files only, not the zip)
   follows the same packet-driven principle: 1.2 s after issuing a command and
   its configurable 4 s default after a completed song. It does not wait for a

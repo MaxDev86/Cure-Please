@@ -154,6 +154,10 @@ windower.register_event('incoming text', function(a, b, c, d, e)
     local mode = nums[#nums] or 0
     local color = nums[1] or 0
     text = text:gsub('[\r\n]', ' ')
+    if text:find('Unable to cast spells at this time.', 1, true) then
+        -- This server message can be the only evidence when a command never starts.
+        send('CUREPLEASE_casting3_' .. player_name() .. '_0_rejected')
+    end
     if #text > 480 then text = text:sub(1, 480) end
     send('CUREPLEASE_chat_' .. player_name() .. '_' .. tostring(mode) .. '_' .. tostring(color) .. '_' .. text, 19770)
 end)

@@ -10,6 +10,13 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 .NET 10, driven by FFXI.Memory.
 
 ### Priority fixes (uncommitted)
+- Interrupted/rejected spells now observe a 2.2-second recovery window; casts with no
+  matching start retry after four seconds instead of blocking for 20. The addon forwards
+  "Unable to cast spells at this time." as a name-keyed rejection fallback.
+- Player job/vitals/buff reads now reject stale LuaCore lookalike records against the
+  local party record, preventing valid WHM/SCH profiles from being audited as another job.
+- Pre-cast movement checks now poll live position while waiting; continued movement
+  restarts the 500 ms settle window instead of letting a stale snapshot timer expire.
 - Legacy import now preserves PL buff enables, tiers, durations, stratagem options,
   casting priority, pause/follow settings, and disabled GEO spell selections. Party Erase
   import honors each `na_*` selection under its master instead of enabling every ailment;
@@ -19,8 +26,9 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 - Added a PL Buff Priority settings page with drag-and-drop ordering for enabled buffs;
   the order persists per profile without changing buffs' global action-category score.
 - PL self-cures and Curaga use direct HP/HPP/max-HP reads instead of stale party-slot
-  estimates. Short-lived cure-set HPMax sampling selects the lowest useful self-cure tier
-  for gear-capped healing (Cure I for 88 HP) and suppresses zero-room repeat casts.
+  estimates. Self-cures that restore less than half the reported deficit are treated as
+  gear-capped and wait for further damage, preventing 88 HP cure spam without predicting
+  GearSwap sets; normal partial cures, emergencies, and continued incoming damage remain eligible.
 - WHM main can auto-detect Yagrush in equipment or portable containers for grouped
   -na/Erase without Accession; the setting is opt-out and GearSwap must equip it.
 - Buff Upkeep now offers Reraise I–IV with 60-minute tracking and job-level filtering;

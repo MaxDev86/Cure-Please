@@ -11,8 +11,9 @@ namespace CurePlease.Core.Modules
     /// times priority weight (monitored / high-priority / normal). Highest score wins,
     /// so a dying normal member outranks a scratched monitored one — no starvation.
     /// Self-targeting always uses direct local HP/HPP/HPMax reads instead of party-slot
-    /// estimates. A short-lived post-cast HPMax sample caps self tiers to the healing room
-    /// available under the cure set, including a lowest-tier fallback for small deficits.
+    /// estimates. If gear changes make a self-cure restore less than half the reported
+    /// deficit, another self-cure waits until the PL takes further damage. This detects
+    /// gear-capped healing from actual progress rather than predicting equipment sets.
     /// </summary>
     public sealed class CureModule : IDecisionModule
     {
@@ -24,12 +25,13 @@ namespace CurePlease.Core.Modules
 
         /// <summary>How long after execution before a prep JA may be offered again.</summary>
         private static readonly TimeSpan JaVerifyWindow = TimeSpan.FromSeconds(10);
-        private static readonly TimeSpan CureSetSampleLifetime = TimeSpan.FromSeconds(10);
 
         private readonly GameStateService _state;
-        private uint _cureSetMaxHp;
-        private DateTime _cureSetMaxHpSampleUtc = DateTime.MinValue;
-        private DateTime _cureSetWarningUtc = DateTime.MinValue;
+        private ActionCandidate _pendingSelfCure;
+        private uint _pendingSelfHp;
+        private uint _pendingSelfHpLoss;
+        private bool _selfCureNeedsDamage;
+        private uint _selfCureHpAfter;
 
         public event Action<string> Log;
 
@@ -47,29 +49,30 @@ namespace CurePlease.Core.Modules
         public void OnZoneChanged()
         {
             _jaAttempted.Clear();
-            _cureSetMaxHp = 0;
-            _cureSetMaxHpSampleUtc = DateTime.MinValue;
-            _cureSetWarningUtc = DateTime.MinValue;
+            _pendingSelfCure = null;
+            _selfCureNeedsDamage = false;
+            _selfCureHpAfter = 0;
         }
 
         public void AddCandidates(GameSnapshot snapshot, CurePleaseSettings settings, List<ActionCandidate> candidates)
         {
             PlayerState pl = snapshot.Player;
             string monitored = snapshot.MonitoredName ?? string.Empty;
+            _pendingSelfCure = null;
 
             // Cure V/VI are not Accession-compatible: while the buff is up, resolve
             // from Cure IV down so any cure the engine picks spreads to the party
             // instead of wasting the stratagem on a single target.
             bool accessionUp = pl.HasBuff(StatusEffect.Accession);
-            EliteAPI.ISpell ResolveCure(uint hpLoss, uint mp, bool overcure, bool allowBelowMinimum = false)
+            EliteAPI.ISpell ResolveCure(uint hpLoss, uint mp, bool overcure)
             {
                 return accessionUp
                     ? SpellBook.ResolveTier(_state, SpellBook.AccessionCureTierNames,
                         SpellBook.AccessionCureTiers(settings.Cures.Tiers), hpLoss, mp,
-                        settings.Cures.Undercure, overcure, allowBelowMinimum)
+                        settings.Cures.Undercure, overcure)
                     : SpellBook.ResolveTier(_state, SpellBook.CureTierNames,
                         settings.Cures.Tiers, hpLoss, mp,
-                        settings.Cures.Undercure, overcure, allowBelowMinimum);
+                        settings.Cures.Undercure, overcure);
             }
 
             int cureCandidates = 0;
@@ -99,8 +102,13 @@ namespace CurePlease.Core.Modules
 
                 bool isSelf = member.Name.Equals(pl.Name, StringComparison.OrdinalIgnoreCase);
                 byte hpp = HppFor(pl, member);
-                bool cureSetLimited = false;
-                uint hpLoss = isSelf ? SelfHpLoss(pl, out cureSetLimited) : member.EstimatedHpLoss;
+                if (isSelf && hpp > settings.Cures.IntentEmergencyHpPercent
+                    && SuppressSelfCureUntilDamaged(pl.HP))
+                {
+                    continue;
+                }
+
+                uint hpLoss = HpLossFor(pl, member);
 
                 bool isMonitored = monitored.Length != 0
                                    && member.Name.Equals(monitored, StringComparison.OrdinalIgnoreCase);
@@ -124,8 +132,7 @@ namespace CurePlease.Core.Modules
 
                 EliteAPI.ISpell spell = ResolveCure(
                     hpLoss, pl.MP,
-                    settings.Cures.Overcure && (!settings.Cures.OvercureOnHighPriority || isHighPriority),
-                    cureSetLimited);
+                    settings.Cures.Overcure && (!settings.Cures.OvercureOnHighPriority || isHighPriority));
 
                 if (spell == null)
                 {
@@ -154,7 +161,7 @@ namespace CurePlease.Core.Modules
                         && hpLoss >= settings.Sch.RaptureMinimumHpLoss;
                 }
 
-                candidates.Add(new ActionCandidate
+                var cureCandidate = new ActionCandidate
                 {
                     Category = ActionCategory.Cure,
                     Score = score,
@@ -163,16 +170,22 @@ namespace CurePlease.Core.Modules
                     IsEmergency = hpp <= settings.Cures.IntentEmergencyHpPercent,
                     Description = string.Format("{0} -> {1} ({2}% HP, ~{3} missing)",
                         spell.Name[0], member.Name, hpp, hpLoss),
-                });
+                };
+                if (isSelf)
+                {
+                    TrackSelfCure(cureCandidate, pl.HP, hpLoss);
+                }
+                candidates.Add(cureCandidate);
             }
 
             // Out-of-party self-heal (PL not in the party list).
-            if (settings.General.EnableOutOfPartyHealing && pl.HP > 0 && !IsInParty(snapshot, pl.Name))
+            if (settings.General.EnableOutOfPartyHealing && pl.HP > 0 && !IsInParty(snapshot, pl.Name)
+                && (pl.HPP <= settings.Cures.IntentEmergencyHpPercent || !SuppressSelfCureUntilDamaged(pl.HP)))
             {
                 if (pl.HPP <= settings.Cures.MonitoredCurePercentage)
                 {
-                    uint hpLoss = SelfHpLoss(pl, out bool cureSetLimited);
-                    EliteAPI.ISpell spell = ResolveCure(hpLoss, pl.MP, settings.Cures.Overcure, cureSetLimited);
+                    uint hpLoss = DirectHpLoss(pl);
+                    EliteAPI.ISpell spell = ResolveCure(hpLoss, pl.MP, settings.Cures.Overcure);
 
                     if (spell != null)
                     {
@@ -186,7 +199,7 @@ namespace CurePlease.Core.Modules
                                 && hpLoss >= settings.Sch.RaptureMinimumHpLoss;
                         }
 
-                        candidates.Add(new ActionCandidate
+                        var cureCandidate = new ActionCandidate
                         {
                             Category = ActionCategory.Cure,
                             Score = score,
@@ -194,7 +207,9 @@ namespace CurePlease.Core.Modules
                             TargetName = pl.Name,
                             IsEmergency = pl.HPP <= settings.Cures.IntentEmergencyHpPercent,
                             Description = string.Format("{0} -> self ({1}% HP)", spell.Name[0], pl.HPP),
-                        });
+                        };
+                        TrackSelfCure(cureCandidate, pl.HP, hpLoss);
+                        candidates.Add(cureCandidate);
                     }
                 }
             }
@@ -283,18 +298,30 @@ namespace CurePlease.Core.Modules
                 return;
             }
 
-            if (result.Succeeded && candidate.Category == ActionCategory.Cure)
+            if (!result.Succeeded || candidate.Category != ActionCategory.Cure
+                || !ReferenceEquals(candidate, _pendingSelfCure))
             {
-                uint maxHp = _state.GetCurrentHpMax();
-                if (maxHp > 0)
-                {
-                    if (DateTime.UtcNow - _cureSetMaxHpSampleUtc > CureSetSampleLifetime
-                        || _cureSetMaxHp == 0 || maxHp < _cureSetMaxHp)
-                    {
-                        _cureSetMaxHp = maxHp;
-                    }
-                    _cureSetMaxHpSampleUtc = DateTime.UtcNow;
-                }
+                return;
+            }
+
+            _pendingSelfCure = null;
+            uint currentHp = _state.GetCurrentHp();
+            if (currentHp == 0)
+            {
+                return;
+            }
+
+            uint healed = currentHp > _pendingSelfHp ? currentHp - _pendingSelfHp : 0;
+            if ((ulong)healed * 2 < _pendingSelfHpLoss)
+            {
+                _selfCureNeedsDamage = true;
+                _selfCureHpAfter = currentHp;
+                Log?.Invoke("Cures: self-cure restored " + healed + " HP against a " + _pendingSelfHpLoss
+                    + " HP deficit; waiting for further damage before another self-cure.");
+            }
+            else
+            {
+                _selfCureNeedsDamage = false;
             }
         }
 
@@ -361,28 +388,27 @@ namespace CurePlease.Core.Modules
             return pl.HP == 0 || pl.HPMax <= pl.HP ? 0 : pl.HPMax - pl.HP;
         }
 
-        /// <summary>Caps self-cure HP loss to the room available under the recently sampled cure set.</summary>
-        private uint SelfHpLoss(PlayerState pl, out bool cureSetLimited)
+        private void TrackSelfCure(ActionCandidate candidate, uint hp, uint hpLoss)
         {
-            cureSetLimited = false;
-            uint actualLoss = DirectHpLoss(pl);
-            if (actualLoss == 0 || _cureSetMaxHp == 0
-                || DateTime.UtcNow - _cureSetMaxHpSampleUtc > CureSetSampleLifetime
-                || _cureSetMaxHp >= pl.HPMax)
+            _pendingSelfCure = candidate;
+            _pendingSelfHp = hp;
+            _pendingSelfHpLoss = hpLoss;
+        }
+
+        private bool SuppressSelfCureUntilDamaged(uint currentHp)
+        {
+            if (!_selfCureNeedsDamage)
             {
-                return actualLoss;
+                return false;
             }
 
-            uint cureSetRoom = _cureSetMaxHp > pl.HP ? _cureSetMaxHp - pl.HP : 0;
-            uint effectiveLoss = Math.Min(actualLoss, cureSetRoom);
-            cureSetLimited = effectiveLoss < actualLoss;
-            if (cureSetLimited && DateTime.UtcNow - _cureSetWarningUtc > CureSetSampleLifetime)
+            if (currentHp < _selfCureHpAfter)
             {
-                _cureSetWarningUtc = DateTime.UtcNow;
-                Log?.Invoke("Cures: cure-set max HP " + _cureSetMaxHp + " leaves " + effectiveLoss
-                    + " HP of healing room (idle deficit " + actualLoss + "); selecting self-cure tiers from that room.");
+                _selfCureNeedsDamage = false;
+                return false;
             }
-            return effectiveLoss;
+
+            return true;
         }
 
         private static bool ContainsName(List<string> names, string name)

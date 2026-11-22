@@ -513,7 +513,8 @@ namespace CurePlease
             try
             {
                 var window = new SettingsWindow(_settings, _profiles, _globals,
-                    suggestedProfileName: SuggestProfileName(), buffFilterProvider: SuggestBuffFilter)
+                    suggestedProfileName: SuggestProfileName(), buffFilterProvider: SuggestBuffFilter,
+                    buffAttachmentProvider: () => _state.IsAttached)
                 { Owner = Window.GetWindow(this) };
 
                 // Profile ops inside the dialog (Save As/Duplicate/Delete) change the active
@@ -737,7 +738,7 @@ namespace CurePlease
                 try
                 {
                     var window = new SettingsWindow(_settings, _profiles, _globals, "Buff Upkeep",
-                        SuggestProfileName(), SuggestBuffFilter) { Owner = Window.GetWindow(this) };
+                        SuggestProfileName(), SuggestBuffFilter, () => _state.IsAttached) { Owner = Window.GetWindow(this) };
                     window.ShowDialog();
                 }
                 catch (Exception ex)
@@ -859,18 +860,22 @@ namespace CurePlease
                 : null;
         }
 
-        /// <summary>Buff Upkeep filter preset from the attached character's job combo; null when detached.</summary>
+        /// <summary>Buff Upkeep filter preset from a fresh attached-player read; null when detached or unreadable.</summary>
         private BuffFilterPreset SuggestBuffFilter()
         {
-            return _state.IsAttached && _lastPlayerName.Length > 0 && _lastMainJob != 0
-                ? new BuffFilterPreset
-                {
-                    MainJob = _lastMainJob,
-                    MainLevel = _lastMainJobLevel,
-                    SubJob = _lastSubJob,
-                    SubLevel = _lastSubJobLevel,
-                }
-                : null;
+            if (!_state.IsAttached
+                || !_state.TryGetCurrentJobDetails(out byte mainJob, out byte mainLevel, out byte subJob, out byte subLevel))
+            {
+                return null;
+            }
+
+            return new BuffFilterPreset
+            {
+                MainJob = mainJob,
+                MainLevel = mainLevel,
+                SubJob = subJob,
+                SubLevel = subLevel,
+            };
         }
 
         private void UpdateActionButton()

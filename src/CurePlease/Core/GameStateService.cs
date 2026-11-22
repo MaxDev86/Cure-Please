@@ -118,7 +118,7 @@ namespace CurePlease.Core
         private int _plProcessId;
         private int _monitoredProcessId;
 
-        // ---- movement tracking (position deltas per tick) ----
+        // ---- movement tracking (position deltas per sample) ----
         // The entity status has no "moving" value, so movement is derived from
         // X/Y/Z deltas. _lastMoveUtc feeds StationaryFor, which CastingService
         // waits on before casting (the server lags the client on movement stop).
@@ -127,14 +127,14 @@ namespace CurePlease.Core
         private bool _hasPrevPos;
         private DateTime _lastMoveUtc = DateTime.MinValue;
 
-        /// <summary>Position delta (squared, yalms) that counts as movement between two ticks.</summary>
+        /// <summary>Position delta (squared, yalms) that counts as movement between two samples.</summary>
         private const float MoveEpsilonSq = 0.0001f; // 0.01 yalms
 
         /// <summary>
-        /// How long the player has been standing still (TimeSpan.MaxValue when no
-        /// movement has ever been observed this attach).
+        /// How long the player has been standing still (TimeSpan.MaxValue before the
+        /// first position sample this attach).
         /// </summary>
-        public TimeSpan StationaryFor
+        public virtual TimeSpan StationaryFor
         {
             get
             {
@@ -142,7 +142,7 @@ namespace CurePlease.Core
             }
         }
 
-        /// <summary>True while the position keeps changing across snapshot ticks.</summary>
+        /// <summary>True when the latest two position samples differ.</summary>
         public bool IsPlayerMoving { get; private set; }
 
         public ConnectionState State { get; private set; } = ConnectionState.Detached;
@@ -230,6 +230,68 @@ namespace CurePlease.Core
         }
 
         /// <summary>
+        /// Samples the local player's current position outside the snapshot loop and
+        /// updates movement history. Returns false when attached position data is unavailable.
+        /// </summary>
+        public virtual bool RefreshPlayerMovement()
+        {
+            lock (_attachmentGate)
+            {
+                if (_pl == null)
+                {
+                    return false;
+                }
+
+                try
+                {
+                    EliteAPI.EntityEntry entity = _pl.Entity.GetStaticEntity(_pl.Entity.LocalPlayerIndex);
+                    if (entity == null || entity.ServerID == 0)
+                    {
+                        return false;
+                    }
+
+                    UpdateMovement(entity.X, entity.Y, entity.Z, _pl.Player.ZoneId);
+                    return true;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+        }
+
+        private bool UpdateMovement(float x, float y, float z, int zoneId)
+        {
+            // A zone change without a load screen (rare) counts as movement so casts settle.
+            bool moved = false;
+            if (_hasPrevPos)
+            {
+                if (_prevPosZone == zoneId)
+                {
+                    float dx = x - _prevPosX, dy = y - _prevPosY, dz = z - _prevPosZ;
+                    moved = dx * dx + dy * dy + dz * dz > MoveEpsilonSq;
+                }
+                else
+                {
+                    moved = true;
+                }
+            }
+
+            if (!_hasPrevPos || moved)
+            {
+                _lastMoveUtc = DateTime.UtcNow;
+            }
+
+            _prevPosX = x;
+            _prevPosY = y;
+            _prevPosZ = z;
+            _prevPosZone = zoneId;
+            _hasPrevPos = true;
+            IsPlayerMoving = moved;
+            return moved;
+        }
+
+        /// <summary>
         /// Reads the game once and returns an immutable snapshot, or null when the
         /// player is not logged in / the process is gone. Never throws: API access
         /// failures transition the service to <see cref="ConnectionState.Lost"/>.
@@ -298,32 +360,7 @@ namespace CurePlease.Core
                     Z = _pl.Player.Z,
                 };
 
-                // Movement detection via position deltas. A zone change without a
-                // load screen (rare) counts as movement so casts still settle.
-                bool movedThisTick = false;
-                if (_hasPrevPos)
-                {
-                    if (_prevPosZone == player.ZoneId)
-                    {
-                        float dx = player.X - _prevPosX, dy = player.Y - _prevPosY, dz = player.Z - _prevPosZ;
-                        movedThisTick = dx * dx + dy * dy + dz * dz > MoveEpsilonSq;
-                    }
-                    else
-                    {
-                        movedThisTick = true;
-                    }
-                }
-                if (movedThisTick)
-                {
-                    _lastMoveUtc = DateTime.UtcNow;
-                }
-                _prevPosX = player.X;
-                _prevPosY = player.Y;
-                _prevPosZ = player.Z;
-                _prevPosZone = player.ZoneId;
-                _hasPrevPos = true;
-                IsPlayerMoving = movedThisTick;
-                player.IsMoving = movedThisTick;
+                player.IsMoving = UpdateMovement(player.X, player.Y, player.Z, player.ZoneId);
                 player.StationaryFor = StationaryFor;
 
                 List<PartyMemberState> plMembers = ReadPartyMembers(_pl);
@@ -424,6 +461,13 @@ namespace CurePlease.Core
                 SetState(ConnectionState.Lost);
                 return null;
             }
+        }
+
+        /// <summary>Reads the PL's current HP without creating another engine snapshot.</summary>
+        public virtual uint GetCurrentHp()
+        {
+            if (_pl == null) return 0;
+            try { return _pl.Player.HP; } catch { return 0; }
         }
 
         /// <summary>Reads the PL's current max HP without creating another engine snapshot.</summary>
@@ -1334,6 +1378,38 @@ namespace CurePlease.Core
             {
                 mainJob = 0;
                 subJob = 0;
+            }
+        }
+
+        /// <summary>Reads the current main/sub jobs and levels from one attached-player record.</summary>
+        public virtual bool TryGetCurrentJobDetails(out byte mainJob, out byte mainLevel, out byte subJob, out byte subLevel)
+        {
+            mainJob = 0;
+            mainLevel = 0;
+            subJob = 0;
+            subLevel = 0;
+            if (_pl == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                EliteAPI.PlayerInfo info = _pl.Player.GetPlayerInfo();
+                if (info == null || info.MainJob == 0)
+                {
+                    return false;
+                }
+
+                mainJob = info.MainJob;
+                mainLevel = info.MainJobLevel;
+                subJob = info.SubJob;
+                subLevel = info.SubJobLevel;
+                return true;
+            }
+            catch
+            {
+                return false;
             }
         }
 

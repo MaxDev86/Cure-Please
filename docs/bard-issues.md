@@ -173,7 +173,8 @@ At default settings, the required eight-song sequence has approximately:
 With Nightingale working, the full sequence should comfortably fit within 60 seconds. However, the current code has no deadline or expiry recovery. These can consume the window:
 
 - Song recasts blocking the positional rotation.
-- Interrupted casts or 20-second unknown-outcome waits.
+- Interrupted casts, their 2.2-second recovery window, or a four-second
+  no-start retry; only a started cast with no completion retains the 20-second ceiling.
 - Higher-priority cures (which the new rule prohibits during a song rotation).
 - Interleaved Pianissimo or enemy songs.
 - Nightingale being unavailable, leaving longer Troubadour-only casts.

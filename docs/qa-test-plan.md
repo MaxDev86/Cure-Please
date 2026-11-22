@@ -239,6 +239,15 @@ Setup: party with at least one damaged member; PL attached and started.
 18. [ENG] An action whose target moves out of range is skipped/retried cleanly —
     no crash, no infinite spam (attempt throttling works).
 19. [ENG] A JA already active is not re-sent (no "already active" chat errors).
+20. [ENG] Keep the PL moving while a spell is queued: no command is sent while
+    movement continues. Stop moving and confirm the cast starts only after at least
+    500 ms stationary; start moving again during that window and confirm the wait
+    restarts. Repeat while follow mode stops the PL for a queued cast.
+21. [ENG] Interrupt a spell and confirm the next spell waits about 2.2 seconds.
+    Separately force "Unable to cast spells at this time." (for example by casting
+    during the post-JA lockout): the active cast returns NotStarted after the recovery
+    window rather than waiting 20 seconds. With all outcome reporting suppressed, a
+    command with no matching Started returns Unknown after four seconds and retries.
 
 ## Part 7 — Follow & Misc
 

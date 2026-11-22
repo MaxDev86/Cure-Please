@@ -25,6 +25,7 @@ namespace CurePlease.Settings
         private readonly ProfileService _profiles;
         private readonly GlobalSettingsService _globals;
         private readonly Func<BuffFilterPreset> _buffFilterProvider;
+        private readonly Func<bool> _buffAttachmentProvider;
         private CurePleaseSettings _clone;
         private GeneralEditModel _generalModel;
         private BardEditModel _bardModel;
@@ -47,7 +48,8 @@ namespace CurePlease.Settings
         private bool _profileComboGuard;
 
         public SettingsWindow(SettingsService settings, ProfileService profiles, GlobalSettingsService globals,
-            string initialPage = null, string suggestedProfileName = null, Func<BuffFilterPreset> buffFilterProvider = null)
+            string initialPage = null, string suggestedProfileName = null, Func<BuffFilterPreset> buffFilterProvider = null,
+            Func<bool> buffAttachmentProvider = null)
         {
             InitializeComponent();
 
@@ -55,6 +57,7 @@ namespace CurePlease.Settings
             _profiles = profiles;
             _globals = globals;
             _buffFilterProvider = buffFilterProvider;
+            _buffAttachmentProvider = buffAttachmentProvider;
             BuffFilterPreset buffFilter = _buffFilterProvider?.Invoke();
             _suggestedProfileName = suggestedProfileName;
             _clone = settings.Current.DeepClone();
@@ -184,6 +187,7 @@ namespace CurePlease.Settings
                     PageHost.Content = new BuffsPage
                     {
                         CurrentJobProvider = _buffFilterProvider,
+                        AttachmentProvider = _buffAttachmentProvider,
                         DataContext = _buffsModel,
                     };
                     break;

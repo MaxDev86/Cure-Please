@@ -55,12 +55,16 @@ test number and what you saw.
 3. Turn on "undercure" and "overcure" options and put your best cure on cooldown
    (cast it manually first). **You should see:** the WHM falls back to another tier
    instead of doing nothing.
-4. Self-cure with a cure set whose max HP is lower than the idle set. **You should see:**
-   the next self-cure uses the lowest suitable tier for the room available under that set
-   (Cure I for 88 HP), not Cure IV/V for the larger idle-set deficit. A zero-room transition
-   must not trigger a useless cast. The log explains the sampled limit once per 10 seconds.
+4. Self-cure with a cure set whose max HP is lower than the idle set. If the actual HP
+   gain is less than half the deficit that triggered the cast (for example 88 HP gained
+   against a 500 HP deficit), the log reports the low gain and another self-cure waits
+   for further damage. At the same or higher HP, no repeat is offered; taking damage
+   immediately re-enables self-curing. A normal partial cure gaining at least half the
+   deficit does not arm this guard. At or below the emergency HP threshold, self-cures
+   remain eligible even while the guard is active.
 
-**Pass:** cure size matches the damage and cure-set healing room; a missing tier never stalls healing.
+**Pass:** low-yield gear-capped cures do not repeat without new damage, while genuine
+injury, emergencies, and normal partial cures continue to heal; a missing tier never stalls healing.
 
 ---
 

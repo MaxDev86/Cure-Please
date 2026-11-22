@@ -16,6 +16,7 @@ namespace CurePlease.Settings.Pages
     public partial class BuffsPage : UserControl
     {
         public Func<BuffFilterPreset> CurrentJobProvider { get; set; }
+        public Func<bool> AttachmentProvider { get; set; }
 
         private BuffsEditModel _model;
         private ICollectionView _view;
@@ -62,7 +63,9 @@ namespace CurePlease.Settings.Pages
 
         private void UpdateReadJobButton()
         {
-            ReadJobButton.IsEnabled = CurrentJobProvider?.Invoke() != null;
+            ReadJobButton.IsEnabled = AttachmentProvider != null
+                ? AttachmentProvider()
+                : CurrentJobProvider != null;
         }
 
         private void ReadJob_Click(object sender, RoutedEventArgs e)
