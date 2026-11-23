@@ -66,13 +66,14 @@ namespace CurePlease.Settings
             _healingModel = new HealingEditModel(_clone);
             _debuffsModel = new DebuffsEditModel(_clone);
             _buffsModel = new BuffsEditModel(_clone);
-            _buffPriorityModel = new BuffPriorityEditModel(_clone);
             _buffsModel.ApplyJobFilter(buffFilter);
             _schModel = new SchEditModel(_clone.Sch);
             _whmModel = new WhmEditModel(_clone.Whm);
             _prioritiesModel = new PrioritiesEditModel(_clone.Priorities);
 
             bool comboKnown = ProfileService.TryComboFromProfileName(_profiles.ActiveName, out _comboMain, out _comboSub);
+            _buffPriorityModel = new BuffPriorityEditModel(_clone,
+                buffFilter?.MainJob ?? _comboMain, buffFilter?.SubJob ?? _comboSub);
 
             // Bake model normalization into the baseline so an untouched window is never "dirty".
             CommitEdits();
@@ -183,7 +184,7 @@ namespace CurePlease.Settings
                 case "Debuff Removal":
                     PageHost.Content = new DebuffsPage { DataContext = _debuffsModel };
                     break;
-                case "Buff Upkeep":
+                case "PL Buff Upkeep":
                     PageHost.Content = new BuffsPage
                     {
                         CurrentJobProvider = _buffFilterProvider,
@@ -324,13 +325,15 @@ namespace CurePlease.Settings
             _healingModel = new HealingEditModel(_clone);
             _debuffsModel = new DebuffsEditModel(_clone);
             _buffsModel = new BuffsEditModel(_clone);
-            _buffPriorityModel = new BuffPriorityEditModel(_clone);
-            _buffsModel.ApplyJobFilter(_buffFilterProvider?.Invoke());
+            BuffFilterPreset buffFilter = _buffFilterProvider?.Invoke();
+            _buffsModel.ApplyJobFilter(buffFilter);
             _schModel = new SchEditModel(_clone.Sch);
             _whmModel = new WhmEditModel(_clone.Whm);
             _prioritiesModel = new PrioritiesEditModel(_clone.Priorities);
 
             bool comboKnown = ProfileService.TryComboFromProfileName(profileName, out _comboMain, out _comboSub);
+            _buffPriorityModel = new BuffPriorityEditModel(_clone,
+                buffFilter?.MainJob ?? _comboMain, buffFilter?.SubJob ?? _comboSub);
             ComboFilterBox.Visibility = comboKnown ? Visibility.Visible : Visibility.Collapsed;
             if (comboKnown)
             {

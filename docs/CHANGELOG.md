@@ -10,6 +10,12 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 .NET 10, driven by FFXI.Memory.
 
 ### Priority fixes (uncommitted)
+- Added PL Buff Upkeep → Buff Coverage Repair (on by default). It gates only party
+  buff gap repair, never songs or normal upkeep; repair casts require a missing
+  member within the native -ra (10') or Accessioned single-target (21') range.
+- PL clients can start/resume with `/start` and pause with `/pause` or `/stop`.
+  CurePlease3 captures only the PL's outgoing text and sends a name-keyed command;
+  monitored characters, incoming player chat, and anonymous command packets are ignored.
 - Interrupted/rejected spells now observe a 2.2-second recovery window; casts with no
   matching start retry after four seconds instead of blocking for 20. The addon forwards
   "Unable to cast spells at this time." as a name-keyed rejection fallback.
@@ -21,17 +27,25 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
   casting priority, pause/follow settings, and disabled GEO spell selections. Party Erase
   import honors each `na_*` selection under its master instead of enabling every ailment;
   Devotion target mode and import report counts are corrected.
-- Buff Upkeep can reread the attached PL's current main/sub jobs and levels into its
+- PL Buff Upkeep can reread the attached PL's current main/sub jobs and levels into its
   filter on demand; the button is disabled while detached.
-- Added a PL Buff Priority settings page with drag-and-drop ordering for enabled buffs;
-  the order persists per profile without changing buffs' global action-category score.
+- Renamed Buff Upkeep to PL Buff Upkeep. PL Buff Priority now combines enabled buffs
+  with every selected job-available JA in one persistent drag order; off-job abilities
+  and sub-job main-only, merit, and 1-hour abilities are hidden. One-spell preparation
+  buffs such as Accession are also excluded from the page but retain their automatic
+  sequencing. The order preserves higher-priority party actions and preparation sequences.
+- Per-player buff assignment windows hide party-only spells for other-party targets;
+  the engine also rejects stale assignments. Alliance-capable Protect/Shell/Haste/
+  Flurry remain available, including when viewing a monitored party the PL is not in.
+- Native Protectra/Shellra coverage gaps now recast the original -ra spell on the PL,
+  even when single-target Protect/Shell are disabled, instead of patching with a single.
 - PL self-cures and Curaga use direct HP/HPP/max-HP reads instead of stale party-slot
   estimates. Self-cures that restore less than half the reported deficit are treated as
   gear-capped and wait for further damage, preventing 88 HP cure spam without predicting
   GearSwap sets; normal partial cures, emergencies, and continued incoming damage remain eligible.
 - WHM main can auto-detect Yagrush in equipment or portable containers for grouped
   -na/Erase without Accession; the setting is opt-out and GearSwap must equip it.
-- Buff Upkeep now offers Reraise I–IV with 60-minute tracking and job-level filtering;
+- PL Buff Upkeep now offers Reraise I–IV with 60-minute tracking and job-level filtering;
   resource levels above 99 correctly require main-job level 99 instead of becoming uncastable.
 - Pianissimo's song picker now lists beneficial songs only, excluding Requiem,
   Elegy, Threnody, Lullaby, Virelai, and Magic Finale.

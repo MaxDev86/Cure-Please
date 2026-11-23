@@ -10,21 +10,24 @@ namespace CurePlease
     /// window's per-row Buffs button. Edits the live <see cref="PlayerBuffAssignments"/>
     /// store directly — there is no Save; assignments are runtime state.
     /// Only party-targetable catalog buffs are listed (BuffCatalog.PartyTargetable),
-    /// grouped by the catalog's display groups.
+    /// grouped by display group. For another party, party-only entries are hidden and
+    /// only BuffCatalog.AllianceTargetable entries remain.
     /// </summary>
     public partial class PlayerBuffsPopup : Window
     {
         private readonly string _memberName;
         private readonly PlayerBuffAssignments _assignments;
+        private readonly bool _partyOnlyTargetable;
 
         public string MemberName => _memberName;
 
-        public PlayerBuffsPopup(string memberName, PlayerBuffAssignments assignments)
+        public PlayerBuffsPopup(string memberName, PlayerBuffAssignments assignments, bool partyOnlyTargetable = true)
         {
             InitializeComponent();
 
             _memberName = memberName;
             _assignments = assignments;
+            _partyOnlyTargetable = partyOnlyTargetable;
             Title = "Buffs — " + memberName;
             HeaderText.Text = memberName;
 
@@ -51,7 +54,7 @@ namespace CurePlease
                 StackPanel groupPanel = null;
                 foreach (BuffCatalogEntry entry in group.Value)
                 {
-                    if (!entry.PartyTargetable)
+                    if (!entry.PartyTargetable || !_partyOnlyTargetable && !entry.AllianceTargetable)
                     {
                         continue;
                     }

@@ -8,7 +8,7 @@ using System.Windows.Data;
 namespace CurePlease.Settings.Pages
 {
     /// <summary>
-    /// Buff Upkeep page. The grid rows come from <see cref="BuffsEditModel.Rows"/>;
+    /// PL Buff Upkeep page. The grid rows come from <see cref="BuffsEditModel.Rows"/>;
     /// this code-behind owns the filter row (job dropdowns, search, enabled-only)
     /// and applies it through the default collection view. Filters are view state
     /// only — they never touch the settings clone.

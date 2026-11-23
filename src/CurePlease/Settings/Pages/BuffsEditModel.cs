@@ -7,9 +7,9 @@ using CurePlease.Core;
 namespace CurePlease.Settings.Pages
 {
     /// <summary>
-    /// Edit model for the Buff Upkeep page: one row per buff GROUP (Protect, Shell,
+    /// Edit model for the PL Buff Upkeep page: one row per buff GROUP (Protect, Shell,
     /// Bar (element), Enspell (Fire), ...) with a dropdown of the group's spells.
-    /// Buff Upkeep covers the PL only — per-member party buffs get their own page.
+    /// PL Buff Upkeep covers the PL only — per-member party buffs get their own page.
     /// Rows write straight into the BuffEntry objects of the settings clone (only
     /// published on Save); Commit is a no-op kept for the SettingsWindow pattern.
     /// Gain, Boost and enspell rows are mutually exclusive across their rows

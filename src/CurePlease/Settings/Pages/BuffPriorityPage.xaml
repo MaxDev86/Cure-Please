@@ -11,10 +11,10 @@
 
         <TextBlock Text="PL Buff Priority" FontWeight="Bold" FontSize="14"/>
         <TextBlock Grid.Row="1" Margin="0,4,0,4"
-                   Text="Drag buffs into casting order. When several are missing, the one nearest the top is restored first. Other action types still follow their scores on the Priorities page."
+                   Text="Drag enabled PL buffs and selected job abilities into casting order. Higher rows go first without overriding higher-priority party actions or required preparation sequences."
                    TextWrapping="Wrap" Foreground="Gray"/>
         <TextBlock Grid.Row="2" Margin="0,0,0,8"
-                   Text="Only enabled PL buffs appear here. Enable buffs and choose their options on the Buff Upkeep page."
+                   Text="Enable buffs on PL Buff Upkeep and abilities on their settings pages. One-spell preparation buffs, unavailable off-job abilities, and all sub-job 1-hour abilities are hidden."
                    TextWrapping="Wrap" Foreground="Gray"/>
 
         <DataGrid x:Name="PriorityGrid" Grid.Row="3" ItemsSource="{Binding Rows}"
@@ -28,7 +28,8 @@
                   ToolTip="Drag a row above or below another row to change its casting priority.">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="#" Binding="{Binding Priority}" Width="45"/>
-                <DataGridTextColumn Header="Buff" Binding="{Binding Spell}" Width="*"/>
+                <DataGridTextColumn Header="Action" Binding="{Binding ActionName}" Width="*"/>
+                <DataGridTextColumn Header="Type" Binding="{Binding ActionType}" Width="85"/>
                 <DataGridTextColumn Header="Accession" Binding="{Binding Accession}" Width="80"/>
                 <DataGridTextColumn Header="Perpetuance" Binding="{Binding Perpetuance}" Width="90"/>
             </DataGrid.Columns>

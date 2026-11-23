@@ -101,17 +101,17 @@ namespace CurePlease.Core
                     continue;
                 }
 
-                AddSpell(requested, seen, "Buff Upkeep", entry.Spell);
+                AddSpell(requested, seen, "PL Buff Upkeep", entry.Spell);
                 BuffCatalogEntry catalog = BuffCatalog.Find(entry.Spell);
                 if (catalog != null && hasScholar && entry.UseAccession && catalog.AccessionCompatible)
                 {
-                    AddAbility(requested, seen, "Buff Upkeep", "Accession");
+                    AddAbility(requested, seen, "PL Buff Upkeep", "Accession");
                 }
 
                 if (catalog != null && player.MainJob == JobScholar
                     && entry.UsePerpetuance && catalog.PerpetuanceCompatible)
                 {
-                    AddAbility(requested, seen, "Buff Upkeep", "Perpetuance");
+                    AddAbility(requested, seen, "PL Buff Upkeep", "Perpetuance");
                 }
             }
 

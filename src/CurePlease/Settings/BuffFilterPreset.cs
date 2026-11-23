@@ -1,7 +1,7 @@
 namespace CurePlease.Settings
 {
     /// <summary>
-    /// Initial job-filter state for the Buff Upkeep page, taken from the attached
+    /// Initial job-filter state for the PL Buff Upkeep page, taken from the attached
     /// character. View-only: it presets the filter dropdowns, nothing is persisted.
     /// </summary>
     public sealed class BuffFilterPreset

@@ -47,6 +47,7 @@ namespace CurePlease
             // One listener feeds every tab; routing by character name happens here.
             _addon.CastEvent += OnAddonCastEvent;
             _addon.SpellLanded += OnAddonSpellLanded;
+            _addon.Command += OnAddonCommand;
             _addon.Handshake += OnAddonHandshake;
             _addon.Error += OnAddonError;
 
@@ -222,6 +223,17 @@ namespace CurePlease
                 if (caster == null || caster.Equals(view.CharacterName, StringComparison.OrdinalIgnoreCase))
                 {
                     view.HandleSpellLanded(spellId, recipients);
+                }
+            }
+        }
+
+        private void OnAddonCommand(string name, AddonCommand command)
+        {
+            foreach (InstanceView view in SnapshotViews())
+            {
+                if (name.Equals(view.CharacterName, StringComparison.OrdinalIgnoreCase))
+                {
+                    view.HandleAddonCommand(command);
                 }
             }
         }

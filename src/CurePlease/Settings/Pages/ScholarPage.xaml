@@ -57,7 +57,7 @@
 
         <!-- Perpetuance -->
         <TextBlock Text="Perpetuance (SCH main only, SCH 87)" FontWeight="Bold" Margin="0,14,0,4"/>
-        <TextBlock Text="Extends the next enhancing spell's duration; combines with Accession on the same cast (2 stratagem charges total). Enabled per buff on the Buff Upkeep page. The multiplier is pre-set from your owned gear on attach; pick it yourself if the bracers are on a storage slip (the scan cannot see those) — a manual choice stops the auto pre-set."
+        <TextBlock Text="Extends the next enhancing spell's duration; combines with Accession on the same cast (2 stratagem charges total). Enabled per buff on the PL Buff Upkeep page. The multiplier is pre-set from your owned gear on attach; pick it yourself if the bracers are on a storage slip (the scan cannot see those) — a manual choice stops the auto pre-set."
                    TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
         <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
             <TextBlock Text="Duration multiplier:" VerticalAlignment="Center"/>

@@ -127,7 +127,7 @@ namespace CurePlease.Settings
 
         /// <summary>
         /// Majesty (PLD JA) before a cure when at least 2 members need one — the cure
-        /// then lands AoE. Majesty also makes Protect/Shell AoE (see Buff Upkeep).
+        /// then lands AoE. Majesty also makes Protect/Shell AoE (see PL Buff Upkeep).
         /// </summary>
         public bool UseMajesty { get; set; }
 
@@ -232,7 +232,7 @@ namespace CurePlease.Settings
     }
 
     /// <summary>
-    /// One tracked buff (docs/buff-upkeep-design.md). Buff Upkeep is PL-ONLY — these
+    /// One tracked buff (docs/buff-upkeep-design.md). PL Buff Upkeep is PL-ONLY — these
     /// are the buffs kept on the character running Cure Please; per-member party
     /// buffs (and Accession) belong to the future Player Buffs page. The catalog
     /// supplies the buff id, default duration, and Perpetuance compatibility; the
@@ -265,6 +265,9 @@ namespace CurePlease.Settings
 
     public sealed class BuffSettings
     {
+        /// <summary>Repair party-wide buff gaps only when a missing member is within the repair cast's range.</summary>
+        public bool CoverageRepairEnabled { get; set; } = true;
+
         /// <summary>
         /// Tracked buffs. Seeded from the catalog (all disabled) on first load —
         /// see <see cref="EnsureSeeded"/>.
@@ -273,13 +276,13 @@ namespace CurePlease.Settings
 
         /// <summary>
         /// Group name -> chosen spell for groups that are disabled (an enabled entry
-        /// already identifies its group's spell). Written by the Buff Upkeep page.
+        /// already identifies its group's spell). Written by the PL Buff Upkeep page.
         /// </summary>
         public Dictionary<string, string> GroupSelection { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
-        /// PL buff casting order, highest priority first. Disabled entries may remain here
-        /// so re-enabling them restores their position; unlisted entries follow in catalog order.
+        /// PL buff and selected job-ability casting order, highest priority first. Disabled entries
+        /// may remain here so re-enabling restores their position; unlisted entries follow ranked entries.
         /// </summary>
         public List<string> PriorityOrder { get; set; } = new List<string>();
 

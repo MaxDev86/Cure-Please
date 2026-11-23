@@ -85,8 +85,10 @@ grouped under non-selectable headers in the nav list:
 - **Healing** (feature pages, always shown, no job gate — the
   Cure/Curaga/Debuff modules are job-agnostic and rely on runtime
   capability gating): Healing (Cures + Curaga), Debuff Removal.
-- **Buffs:** Buff Upkeep (PL-only self-buffs), then PL Buff Priority (draggable
-  ordering of enabled PL buffs, highest first). Per-member buffs are NOT a
+- **Buffs:** PL Buff Upkeep (PL-only self-buffs, plus an opt-out Buff Coverage
+  Repair checkbox for in-range party buff gaps), then PL Buff Priority (draggable
+  ordering of enabled PL buffs and selected job-available JAs, highest first; one-spell
+  preparation buffs and sub-job 1-hour abilities are excluded). Per-member buffs are NOT a
   settings page — they are session-only assignments edited from the main
   window's per-row "Buffs…" button (see docs/buff-upkeep-design.md).
 - **Jobs** (module gates on main/sub job): White Mage, Red Mage,

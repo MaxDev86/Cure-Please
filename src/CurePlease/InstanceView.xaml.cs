@@ -604,6 +604,23 @@ namespace CurePlease
             UpdateActionButton();
         }
 
+        /// <summary>Runs a PL-only addon command on the UI thread using the existing Start/Pause lifecycle.</summary>
+        public void HandleAddonCommand(AddonCommand command)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                bool paused = _settings.Current.General.PauseActions || _engine.PausedByZone;
+                if (command == AddonCommand.Start && (!_engine.IsRunning || paused))
+                {
+                    StartButton_Click(null, null);
+                }
+                else if (command != AddonCommand.Start && _engine.IsRunning && !paused)
+                {
+                    StartButton_Click(null, null);
+                }
+            }));
+        }
+
         private void SetActionsPaused(bool paused)
         {
             if (_settings.Current.General.PauseActions == paused)
@@ -662,7 +679,8 @@ namespace CurePlease
                 .GroupBy(m => m.ServerId) // stale duplicate slots can carry the same character twice
                 .Select(g => g.First())
                 .OrderBy(m => m.MemberNumber)
-                .Select(m => new PartyRow(m, pl.Name, _playerBuffs, _partySelections, followTarget))
+                .Select(m => new PartyRow(m, pl.Name, _playerBuffs, _partySelections, followTarget,
+                    snapshot.PartyFromMonitored))
                 .ToList();
         }
 
@@ -722,7 +740,7 @@ namespace CurePlease
         }
 
         /// <summary>
-        /// Per-row Buffs button: the PL row deep-links to Settings → Buff Upkeep
+        /// Per-row Buffs button: the PL row deep-links to Settings → PL Buff Upkeep
         /// (self-buffs are profile settings; one owner per target), everyone else
         /// gets the session-assignment popup.
         /// </summary>
@@ -737,7 +755,7 @@ namespace CurePlease
             {
                 try
                 {
-                    var window = new SettingsWindow(_settings, _profiles, _globals, "Buff Upkeep",
+                    var window = new SettingsWindow(_settings, _profiles, _globals, "PL Buff Upkeep",
                         SuggestProfileName(), SuggestBuffFilter, () => _state.IsAttached) { Owner = Window.GetWindow(this) };
                     window.ShowDialog();
                 }
@@ -757,7 +775,7 @@ namespace CurePlease
                 return;
             }
 
-            var popup = new PlayerBuffsPopup(row.Name, _playerBuffs) { Owner = Window.GetWindow(this) };
+            var popup = new PlayerBuffsPopup(row.Name, _playerBuffs, row.PartyOnlyTargetable) { Owner = Window.GetWindow(this) };
             popup.Closed += (s, args) => _buffPopups.Remove(row.Name);
             _buffPopups[row.Name] = popup;
             popup.Show();
@@ -860,7 +878,7 @@ namespace CurePlease
                 : null;
         }
 
-        /// <summary>Buff Upkeep filter preset from a fresh attached-player read; null when detached or unreadable.</summary>
+        /// <summary>PL Buff Upkeep filter preset from a fresh attached-player read; null when detached or unreadable.</summary>
         private BuffFilterPreset SuggestBuffFilter()
         {
             if (!_state.IsAttached
@@ -923,11 +941,13 @@ namespace CurePlease
                 string plName,
                 PlayerBuffAssignments assignments,
                 PartyMemberSelections selections,
-                string followTargetName)
+                string followTargetName,
+                bool partyFromMonitored)
             {
                 _selections = selections;
                 MemberNumber = m.MemberNumber;
                 PartyDisplay = "P" + (m.PartyIndex + 1);
+                PartyOnlyTargetable = !partyFromMonitored && m.PartyIndex == 0;
                 Name = m.Name;
                 IsSelf = m.Name.Equals(plName, StringComparison.OrdinalIgnoreCase);
                 CanFollow = !IsSelf;
@@ -950,15 +970,17 @@ namespace CurePlease
                 JobDisplay = mainJob + m.MainJobLevel
                     + (subJob != null ? "/" + subJob + m.SubJobLevel : string.Empty);
                 BuffSummary = IsSelf
-                    ? "via Settings → Buff Upkeep"
+                    ? "via Settings → PL Buff Upkeep"
                     : string.Join(", ", assignments.GetSpells(m.Name));
                 BuffButtonTooltip = IsSelf
-                    ? "Self-buffs are profile settings — opens Settings → Buff Upkeep"
-                    : "Session buffs for " + m.Name + " (not saved)";
+                    ? "Self-buffs are profile settings — opens Settings → PL Buff Upkeep"
+                    : "Session buffs for " + m.Name + " (not saved)"
+                        + (PartyOnlyTargetable ? string.Empty : "; party-only spells are hidden");
             }
 
             public byte MemberNumber { get; }
             public string PartyDisplay { get; }
+            public bool PartyOnlyTargetable { get; }
             public string Name { get; }
             public bool IsSelected
             {

@@ -8,8 +8,9 @@ namespace CurePlease.Core.Modules
     /// <summary>
     /// Per-player session buffs (main-window "Buffs" popup; the assignments are
     /// runtime-only, see <see cref="PlayerBuffAssignments"/>). Casts the assigned
-    /// party-targetable catalog buffs on any active same-zone party OR alliance
-    /// member — single-target spells can aim cross-party.
+    /// party-targetable catalog buffs on active same-zone members. Alliance targets
+    /// and parties viewed through a monitored character are limited to catalog spells
+    /// whose target masks include Ally; party-only spells such as Regen are skipped.
     ///
     /// Presence detection degrades by data source:
     ///  - monitored character: buffs read from the second attachment;
@@ -70,7 +71,7 @@ namespace CurePlease.Core.Modules
                 string memberName = assignment.Key;
                 if (memberName.Equals(pl.Name, StringComparison.OrdinalIgnoreCase))
                 {
-                    continue; // the PL is Buff Upkeep's target — one owner per buff
+                    continue; // the PL is PL Buff Upkeep's target — one owner per buff
                 }
 
                 if (!snapshot.PartyMemberSelections.IsEnabled(memberName))
@@ -90,7 +91,8 @@ namespace CurePlease.Core.Modules
                 foreach (string spellName in assignment.Value)
                 {
                     BuffCatalogEntry catalog = BuffCatalog.Find(spellName);
-                    if (catalog == null || !catalog.PartyTargetable)
+                    if (catalog == null || !catalog.PartyTargetable
+                        || (member.PartyIndex > 0 || snapshot.PartyFromMonitored) && !catalog.AllianceTargetable)
                     {
                         continue;
                     }
@@ -162,7 +164,7 @@ namespace CurePlease.Core.Modules
             BuffCatalogEntry catalog = BuffCatalog.Find(candidate.ActionName);
             if (catalog == null || !catalog.PartyTargetable)
             {
-                return; // a Buff Upkeep (self) cast — not ours
+                return; // a PL Buff Upkeep (self) cast — not ours
             }
 
             string key = candidate.TargetName + "|" + catalog.Spell;

@@ -10,6 +10,13 @@ player's client-side tooling (e.g. a GearSwap lua), and packet reading/injection
 out of scope. Bard instrument configuration follows this rule (see
 [docs/bard-design-notes.md](docs/bard-design-notes.md)).
 
+## In-game controls
+
+With the PL attached and the CurePlease3 addon loaded, type `/start` in the PL
+client to start or resume, and `/pause` or `/stop` to pause. Repeating `/start`
+while active does not pause. Commands are accepted only from the PL client's own
+outgoing text; monitored characters and incoming chat from other players are ignored.
+
 ## Repository layout
 
 - `src/CurePlease/` — the new .NET 10 WPF application (port in progress)

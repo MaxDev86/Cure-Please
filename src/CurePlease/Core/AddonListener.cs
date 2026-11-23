@@ -19,6 +19,13 @@ namespace CurePlease.Core
         Rejected,
     }
 
+    public enum AddonCommand
+    {
+        Start,
+        Stop,
+        Pause,
+    }
+
     /// <summary>
     /// Listens for the CurePlease3 Windower addon's UDP messages and exposes
     /// them as typed, timestamped state. Replaces the legacy AddonReader
@@ -39,7 +46,7 @@ namespace CurePlease.Core
     ///   CUREPLEASE_action2_&lt;CharName&gt;_&lt;spellId&gt;_&lt;name1,...&gt;
     ///                                                     caster-keyed landing report (0x028)
     ///   CUREPLEASE_action_&lt;spellId&gt;_&lt;name1,...&gt;       legacy anonymous landing report
-    ///   CUREPLEASE_command_&lt;cmd&gt;                       (ignored; bot-side commands not needed)
+    ///   CUREPLEASE_command_&lt;Name&gt;_start|stop|pause      PL outgoing-chat control
     /// </summary>
     public sealed class AddonListener : IDisposable
     {
@@ -84,6 +91,9 @@ namespace CurePlease.Core
         /// (null for the legacy anonymous format), spell id, and recipient display names.
         /// </summary>
         public event Action<string, int, string[]> SpellLanded;
+
+        /// <summary>Fires on a name-keyed PL control command. Anonymous command packets are never emitted.</summary>
+        public event Action<string, AddonCommand> Command;
 
         /// <summary>Fires when the addon answers a //cp3 verify handshake. Argument is the character name (v2) or null (legacy).</summary>
         public event Action<string> Handshake;
@@ -263,6 +273,12 @@ namespace CurePlease.Core
 
         private void Dispatch(string message)
         {
+            if (TryParseCommand(message, out string commander, out AddonCommand command))
+            {
+                Command?.Invoke(commander, command);
+                return;
+            }
+
             if (TryParseHandshake(message, out string confirmedBy))
             {
                 LastHandshakeUtc = DateTime.UtcNow;
@@ -300,6 +316,35 @@ namespace CurePlease.Core
             {
                 _buffs[name] = new BuffEntry { Buffs = buffs, LastSeenUtc = DateTime.UtcNow };
             }
+        }
+
+        /// <summary>Parses CUREPLEASE_command_&lt;Name&gt;_start|stop|pause; anonymous/unknown commands are rejected.</summary>
+        public static bool TryParseCommand(string message, out string characterName, out AddonCommand command)
+        {
+            characterName = null;
+            command = default;
+            const string prefix = "CUREPLEASE_command_";
+            if (message == null || !message.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            int separator = message.IndexOf('_', prefix.Length);
+            if (separator <= prefix.Length || separator == message.Length - 1)
+            {
+                return false;
+            }
+
+            switch (message.Substring(separator + 1))
+            {
+                case "start": command = AddonCommand.Start; break;
+                case "stop": command = AddonCommand.Stop; break;
+                case "pause": command = AddonCommand.Pause; break;
+                default: return false;
+            }
+
+            characterName = message.Substring(prefix.Length, separator - prefix.Length);
+            return true;
         }
 
         /// <summary>

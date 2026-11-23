@@ -14,7 +14,7 @@ namespace CurePlease.Core
     }
 
     /// <summary>
-    /// Static white-magic buff catalog behind Buff Upkeep v2 (docs/buff-upkeep-design.md).
+    /// Static white-magic buff catalog behind PL Buff Upkeep v2 (docs/buff-upkeep-design.md).
     /// Buff status ids, stock durations, and job levels come from Windower's resources
     /// (spells.lua), so durations are stock — gear, Composure, and Perpetuance extend
     /// them and are handled via the entry's editable DurationMinutes / recorded landing
@@ -31,7 +31,7 @@ namespace CurePlease.Core
     /// E.g. Phalanx II (RDM 75) can never be Perpetuanced; Haste (WHM 40) can via
     /// SCH/WHM.
     ///
-    /// Group: rows on the Buff Upkeep page — one row per group with a dropdown of
+    /// Group: rows on the PL Buff Upkeep page — one row per group with a dropdown of
     /// the group's spells (Protect I–V, the 6 bar-elements, Enfire/Enfire II, ...).
     /// Grouping is by element for enspells/storms: element is the tactical choice,
     /// tier is a potency choice inside the row (same axis as Protect I→V).
@@ -48,13 +48,14 @@ namespace CurePlease.Core
         public string Notes { get; }
 
         /// <summary>
-        /// True when the spell can target another party/alliance member (Windower
-        /// spells.lua targets mask has a non-self bit: Player=2, Party=4, Ally=8,
-        /// NPC=16). Self-only spells (targets=1: enspells, bar-singles, Boost/Gain,
-        /// Phalanx, Aquaveil, Blink, Stoneskin...) and self-centered AoE (-ra spells)
-        /// are false. Verified against the current resources dump.
+        /// True when the spell can target another character (Windower spells.lua has
+        /// a non-self target bit). Self-only spells and self-centered AoE (-ra spells)
+        /// are false. This does not imply that alliance targeting is allowed.
         /// </summary>
         public bool PartyTargetable => BuffCatalog.PartyTargetableSpells.Contains(Spell);
+
+        /// <summary>True when the spell's target mask includes Ally=8, not only Self+Party.</summary>
+        public bool AllianceTargetable => BuffCatalog.AllianceTargetableSpells.Contains(Spell);
 
         public BuffCatalogEntry(
             string spell, short buffId, double defaultMinutes,
@@ -247,6 +248,14 @@ namespace CurePlease.Core
             "Windstorm", "Windstorm II", "Sandstorm", "Sandstorm II",
             "Thunderstorm", "Thunderstorm II", "Rainstorm", "Rainstorm II",
             "Aurorastorm", "Aurorastorm II", "Voidstorm", "Voidstorm II",
+        };
+
+        /// <summary>PartyTargetableSpells whose masks also include Ally=8 (verified in current spells.lua).</summary>
+        internal static readonly HashSet<string> AllianceTargetableSpells = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Protect", "Protect II", "Protect III", "Protect IV", "Protect V",
+            "Shell", "Shell II", "Shell III", "Shell IV", "Shell V",
+            "Haste", "Haste II", "Flurry", "Flurry II", "Embrava",
         };
 
         private static Dictionary<string, BuffCatalogEntry> BuildIndex()

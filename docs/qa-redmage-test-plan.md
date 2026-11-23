@@ -20,7 +20,7 @@ write down the test number and what you saw.
 
 1. Attach CurePlease3 to your red mage and open **Settings**.
 2. On the **Red Mage** page, turn RDM job abilities **on**.
-3. On the **Buff Upkeep** page, pick a couple of simple buffs: `Refresh` and
+3. On the **PL Buff Upkeep** page, pick a couple of simple buffs: `Refresh` and
    `Haste`. Save the profile and press **Start**.
 
 ---
@@ -85,7 +85,7 @@ off — you get no "wore off" message, so the program must rely on its timer.*
 2. **You should see:** Convert still works from /RDM (it is a level-40 ability, so
    /RDM 40+ or higher with master levels has it). Buff upkeep uses RDM spells like
    Refresh and Haste as normal.
-3. On the Buff Upkeep page, use the job filter for your main+sub combo.
+3. On the PL Buff Upkeep page, use the job filter for your main+sub combo.
    **You should see:** only spells your combo can actually cast are offered
    (e.g. WHM/SCH 99/59 must not offer Regen V, which is SCH-main-only).
 
@@ -95,7 +95,7 @@ off — you get no "wore off" message, so the program must rely on its timer.*
 
 ## Test 6 — Gain/Boost and one-of-each rules
 
-1. On the Buff Upkeep page, try to pick two Gain- spells (e.g. Gain-MND and
+1. On the PL Buff Upkeep page, try to pick two Gain- spells (e.g. Gain-MND and
    Gain-STR). **You should see:** only one can be selected — picking one clears
    the other. Same for Boost- spells, En- spells, and Storms.
 2. Note the job tags: Gain- spells are RDM-main; Boost- spells are WHM-main. On a

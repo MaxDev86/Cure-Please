@@ -12,6 +12,7 @@ _addon.commands = {'cp3'}
 --   CUREPLEASE_casting2_<CharName>_finished|interrupted (legacy consumers)
 --   CUREPLEASE_confirmed_<CharName>                  handshake reply to //cp3 verify (name-keyed)
 --   CUREPLEASE_confirmed                             legacy handshake (kept for older apps)
+--   CUREPLEASE_command_<Name>_start|stop|pause       PL outgoing-chat control
 --   CUREPLEASE_chat_<Name>_<mode>_<color>_<text>     chat feed (port 19770, fixed)
 -- Inbound (app -> game): //cp3 log <text> prints an app alert to the LOCAL chat
 -- log only (add_to_chat never reaches the server).
@@ -160,6 +161,20 @@ windower.register_event('incoming text', function(a, b, c, d, e)
     end
     if #text > 480 then text = text:sub(1, 480) end
     send('CUREPLEASE_chat_' .. player_name() .. '_' .. tostring(mode) .. '_' .. tostring(color) .. '_' .. text, 19770)
+end)
+
+-- Only this client's own outgoing text can control its PL instance. Incoming
+-- chat is deliberately ignored because it does not authenticate the sender.
+windower.register_event('outgoing text', function(original, modified, blocked)
+    if blocked then return end
+    local text = type(modified) == 'string' and modified or original
+    if type(text) ~= 'string' then return end
+    local command = text:match('^%s*/(%a+)%s*$')
+    if not command then return end
+    command = string.lower(command)
+    if command == 'start' or command == 'stop' or command == 'pause' then
+        send('CUREPLEASE_command_' .. player_name() .. '_' .. command)
+    end
 end)
 
 local function action_spell_id(data)

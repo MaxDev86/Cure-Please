@@ -30,6 +30,11 @@ client, **[ENG]** engine behavior while Started, **[CFG]** settings persistence.
    Lost/Detached without crashing; reattach works after relog.
 8. [UI] Zone the character while attached: app stays attached, no crash, values
    recover after zoning.
+9. [ENG] On the PL client, type `/start` while stopped and while paused: the engine
+   starts/resumes. Type `/start` while actively running: it must NOT pause. Verify
+   `/pause` and `/stop` each pause new actions while status updates continue. Repeat
+   these commands on the monitored or another client: the PL tab must not change.
+   Incoming chat from another player containing these strings must also do nothing.
 
 ## Part 2 — Multi-Instance (tabs)
 
@@ -114,7 +119,7 @@ Open via "Character Info…" (visible only while attached).
    review warnings for unsupported Temper/Spikes/Klimaform/Utsusemi or fixed Curaga
    targets. Save, reload, and confirm the imported values persist.
 6. [UI] Settings window opens large enough that no grid is clipped
-   (Buff Upkeep table fully visible without resizing).
+   (PL Buff Upkeep table fully visible without resizing).
 
 ## Part 5 — Settings Pages (per-job logic)
 
@@ -138,7 +143,7 @@ Open via "Character Info…" (visible only while attached).
 - [UI] Composure carries the "main job only" note.
 - [CFG] Convert threshold configurable (default 10% MP); persists per profile.
 
-### 5e. Buff Upkeep
+### 5e. PL Buff Upkeep
 - [UI] Job filter dropdown pre-filters the spell list by main+sub (WHM/SCH 99/59
   must NOT offer Regen V — SCH-main-only).
 - [UI] Grouped dropdowns: Protect, Shell, Bar-element, Bar-status, Gain-stat,
@@ -155,14 +160,19 @@ Open via "Character Info…" (visible only while attached).
 - [UI] With no attached PL, Read Current Job is disabled. Attach a PL, change its
   main/sub job in game, then click Read Current Job: all four job/level fields update
   from the PL and the grid refreshes. Existing search and enabled-only filters remain.
-- [UI] PL Buff Priority immediately follows Buff Upkeep and lists enabled PL buffs
-  only. Drag rows to reorder them; row numbers update and the top row has highest
-  priority. Save, reload the profile, and confirm the order persists.
-- [CFG] Disable a prioritized buff and Save/Reopen: it disappears from the priority
-  page. Re-enable it: it returns to its former relative position. Enable a new buff:
-  it appears at the bottom.
-- [ENG] With several buffs missing, casts follow the priority order. Confirm cures,
-  debuffs, songs, and other action categories still follow the global Priorities page.
+- [UI] PL Buff Priority immediately follows PL Buff Upkeep and lists enabled PL buffs
+  plus every selected job ability available to the current main/sub combo. The Type
+  column distinguishes Buff from Job Ability. Drag rows to reorder them; row numbers
+  update and the top row has highest priority. Save/reload and confirm the order persists.
+- [CFG] Disable a prioritized buff or deselect an ability and Save/Reopen: it disappears
+  from the priority page. Re-enable/reselect it: it returns to its former relative
+  position. Enable a new buff or ability: it appears at the bottom.
+- [UI] With BRD as sub job and Soul Voice/NiTro selected, PL Buff Priority must NOT show
+  Soul Voice, Nightingale, or Troubadour. With BRD as main, all selected entries appear.
+  PL Buff Upkeep remains a spell grid and never lists 1-hour abilities from either job.
+- [ENG] With several buffs missing and selected JAs ready, eligible PL actions follow the
+  shared priority order. Higher-scored cures, debuffs, songs, and other party actions
+  still win; preparation JAs still land before their dependent spell or song.
 
 ### 5f. Debuff Removal
 - [UI] Ailments (-na family), Erase-only status effects, and Sleep-via-cure
@@ -221,9 +231,12 @@ Setup: party with at least one damaged member; PL attached and started.
 12. [ENG] Buff upkeep: buffs recast at the configured fallback timer even when
     no wear-off message arrives (the other-player-overwrite case); when the
     wear-off message does arrive, recast is immediate.
-13. [ENG] -ra upkeep: a member missing Protect after Protectra gets the single-
-    target Protect (not a wasted -ra); bar- spells accessioned vs not follow the
-    configured mode.
+13. [ENG] -ra upkeep: a member missing Protect/Shell after Protectra/Shellra
+    causes the original -ra spell to recast on the PL, including when the single-
+    target rows are unchecked. The missed member must be within 10'; beyond that,
+    no repair is cast. Accessioned single-target Protect/Shell coverage uses a plain
+    single only within 21'. Turning off PL Buff Upkeep → Buff Coverage Repair stops
+    all of these repairs but not normal missing-buff recasts; songs are unaffected.
 14. [ENG] Debuff removal: poison → Poisona, etc.; Erase-only effects (e.g. stat-
     down, helix) removed by Erase; Sleep removed by a cure; silenced PL uses
     Echo Drops/Remedy; no attempt on Doom/Mute.
@@ -248,6 +261,10 @@ Setup: party with at least one damaged member; PL attached and started.
     during the post-JA lockout): the active cast returns NotStarted after the recovery
     window rather than waiting 20 seconds. With all outcome reporting suppressed, a
     command with no matching Started returns Unknown after four seconds and retries.
+22. [ENG] Open Buffs for a member of another alliance party: Regen, Refresh,
+    Phalanx II, Adloquium, storms, and Animus are hidden; Protect/Shell/Haste/Flurry
+    remain. Confirm no hidden pre-existing assignment is cast. Repeat for a monitored
+    party the PL is not in; the same party-only restrictions apply.
 
 ## Part 7 — Follow & Misc
 

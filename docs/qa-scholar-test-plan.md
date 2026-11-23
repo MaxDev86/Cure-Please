@@ -57,7 +57,7 @@ write down the test number and what you saw.
 
 *Checks: one buff becomes a party-wide buff.*
 
-1. On the **Buff Upkeep** page, pick a buff (e.g. Protect) and tick its
+1. On the **PL Buff Upkeep** page, pick a buff (e.g. Protect) and tick its
    **Accession** column. Note: Haste, Refresh II/III and Boost- spells do not work
    with Accession and cannot be ticked.
 2. **You should see:** Light Arts (if needed) → Accession → Protect, and the whole
@@ -132,7 +132,7 @@ SCH main.
 
 *Skip on /SCH — Perpetuance cannot be used from a sub job.*
 
-1. On the Buff Upkeep page, tick **Perpetuance** for a buff the scholar can cast
+1. On the PL Buff Upkeep page, tick **Perpetuance** for a buff the scholar can cast
    (e.g. Regen).
 2. **You should see:** Perpetuance is used before the buff, and the buff lasts much
    longer than normal.

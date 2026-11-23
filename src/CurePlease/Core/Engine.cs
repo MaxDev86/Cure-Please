@@ -460,7 +460,7 @@ namespace CurePlease.Core
                 return;
             }
 
-            ActionCandidate best = candidates.OrderByDescending(c => c.Score).First();
+            ActionCandidate best = PlActionPriority.SelectBest(settings, candidates);
 
             // Movement interrupts casts — stand still before the command goes out.
             Follow.SuspendForAction();

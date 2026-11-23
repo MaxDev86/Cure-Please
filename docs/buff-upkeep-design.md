@@ -1,4 +1,4 @@
-# Buff Upkeep redesign — white magic spell analysis
+# PL Buff Upkeep redesign — white magic spell analysis
 
 **Status: shipped (PL-only v2).** Per-member buffs shipped separately as the
 session-based Player Buffs feature (main-window "Buffs…" buttons →
@@ -7,7 +7,7 @@ session-based Player Buffs feature (main-window "Buffs…" buttons →
 Upkeep page is self-buffs only, with Accession as an optional prep JA that lets
 the self-cast also hit party members in range — see "Shipped settings model" below.
 
-Drives the Buff Upkeep page rework. Scope: white-magic buffs (and the cures they
+Drives the PL Buff Upkeep page rework. Scope: white-magic buffs (and the cures they
 intersect via Accession). Classification per the
 [BG-wiki Accession page](https://www.bg-wiki.com/ffxi/Accession) and in-game job
 spell lists. Durations are stock (no Composure/Perpetuance/gear) and a few need
@@ -62,7 +62,7 @@ in-game verification — marked (verify).
 
 ## Shipped settings model (BuffSettings v2)
 
-**Scope change (user decision): Buff Upkeep is PL-ONLY** — buffs kept on the
+**Scope change (user decision): PL Buff Upkeep is PL-ONLY** — buffs kept on the
 character running Cure Please, mirroring legacy's split between the enhancing tab
 (PL) and the per-player buff menus. Per-member party buffs (and the Accession
 party Protect/Shell flow, whose engine work was built and then pulled from this
@@ -158,18 +158,25 @@ without reopening Settings; all filter state remains view-only.
 
 ### PL Buff Priority (shipped)
 
-The separate **PL Buff Priority** page lists only enabled PL buffs, highest priority
-first. Dragging a row onto another row moves it to that position and renumbers the
-list; dropping below the rows moves it to the bottom. The selected spell's Accession
-and Perpetuance choices are shown for context and remain editable on Buff Upkeep.
+The separate **PL Buff Priority** page lists enabled PL buffs and every explicitly
+selected job ability available to the attached/profile job combo, highest priority
+first. Off-job abilities are hidden; main-only, merit-gated, and 1-hour abilities are
+also hidden when supplied only by the sub job. PL Buff Upkeep itself remains spell-only,
+so it never lists 1-hour abilities. Dragging a row onto another row moves it to that
+position and renumbers the list; dropping below the rows moves it to the bottom. The
+selected spell's Accession and Perpetuance choices are shown for context and remain
+editable on PL Buff Upkeep.
 
-`BuffSettings.PriorityOrder` stores spell names in casting order. Disabled entries
-remain in storage but are hidden, so re-enabling restores their prior position.
-Newly enabled/unlisted entries append after ranked entries in catalog order. The
-module generates equal-scored buff candidates in this order and relies on the
-engine's stable score sort; the global Buff upkeep score and prep-JA/coverage-repair
-offsets are unchanged. Existing profiles without `PriorityOrder` therefore retain
-their previous behavior.
+`BuffSettings.PriorityOrder` stores buff spell and job-ability names in casting order.
+Disabled or currently unavailable entries remain in storage but are hidden, so
+re-enabling or changing back to a compatible job restores their prior position. Newly
+enabled/unlisted entries append after ranked entries in catalog order.
+
+The engine applies this shared order to PL buff/ability candidates whose original score
+meets the best non-PL candidate's score. Thus the drag order resolves PL upkeep without
+letting an idle buff displace a higher-priority party action. Existing prep-JA score
+boosts still protect dependent spell/song sequences. Profiles without `PriorityOrder`
+retain their previous score and catalog order.
 
 ## Accession (SCH main or sub, shipped)
 
@@ -250,28 +257,33 @@ its per-slot `autoXEnabled` arrays, and parties change too often for saved
 assignments to pay off (user decision). The main window has a "Buffs…" button on
 every party/alliance row:
 
-- **PL row** deep-links to Settings → Buff Upkeep (`SettingsWindow` initial-page
+- **PL row** deep-links to Settings → PL Buff Upkeep (`SettingsWindow` initial-page
   parameter) — self-buffs stay profile settings, one owner per target. Two
   managers of the same buff would downgrade each other (presence is checked by
   status id, not spell) and fight over refresh timers.
 - **Other rows** open `PlayerBuffsPopup`: a checklist of the catalog's
   `PartyTargetable` buffs (targets mask from Windower spells.lua — 43 of the
   116 catalog spells qualify; bar-singles/enspells/Boost/Gain/Phalanx are
-  self-only in retail, -ra spells are self-centered AoE).
+  self-only in retail, -ra spells are self-centered AoE). For another alliance
+  party, or a monitored party the PL is not in, the popup shows only
+  `AllianceTargetable` spells (Protect/Shell/Haste/Flurry/Embrava; Ally mask 8).
+  Party-only Regen/Refresh/Phalanx II/Adloquium/storms/Animus are hidden.
 
 Assignments are keyed by character NAME (not legacy's slot index — roster
 reshuffles renumber slots mid-session), stored in `PlayerBuffAssignments`,
-cleared on attach. `PlayerBuffModule` casts them on any active same-zone party
-or alliance member (single-target spells reach cross-party), scoring just above
-Buff Upkeep (`BuffWeight + 2`). Presence degrades by source: monitored
+cleared on attach. `PlayerBuffModule` casts them on active same-zone members,
+independently rejecting party-only assignments for other-party targets so stale
+assignments cannot bypass the popup. Player-buff candidates are excluded from
+the PL-only priority list. They score just above PL Buff Upkeep (`BuffWeight + 2`).
+Presence degrades by source: monitored
 attachment → addon buff report → unobservable targets recast on the stock
 duration minus 30 s (timer mode, like BRD enemy songs). Failed casts back off
 15 s; family exclusivity is honored when the target's buffs are readable.
 
-## Party -ra spells (shipped on Buff Upkeep)
+## Party -ra spells (shipped on PL Buff Upkeep)
 
 Protectra/Shellra I–V, the six bar-element -ra and eight bar-status -ra spells
-are self-cast, natively AoE (10' around the PL) — they live on the Buff Upkeep
+are self-cast, natively AoE (10' around the PL) — they live on the PL Buff Upkeep
 page as four more group rows ("Protectra", "Shellra", "Bar-ra (element)",
 "Bar-ra (status)"). No Accession flag (pointless on a native AoE) and no engine
 changes: they grant the SAME status ids as the single-target versions (Protectra
@@ -290,13 +302,22 @@ The two party-wide failure modes — a member outside the 10' AoE when the
 by `BuffUpkeepModule.TryOfferCoverageRepair` while the PL still has the buff.
 Detection needs the addon's per-member buff feed (no addon -> no repair, by
 design); settle window 6 s after a confirmed landing before misses are judged,
-then the usual 15 s attempt backoff applies.
+then the usual 15 s attempt backoff applies. **PL Buff Upkeep → Buff Coverage
+Repair** (on by default) gates this entire path. Turning it off leaves normal
+missing-buff upkeep untouched. The option belongs only to BuffUpkeepModule and
+never applies to Bard song rotations.
 
-- **Protect/Shell lines** (Protectra row, or a Protect/Shell single running
-  under Accession): surgical single-target patch on the missed member with the
-  highest castable single — party-targetable to 21', spends no stratagem and
-  doesn't refresh the members who still have it. When a patch exists the AoE
-  is never recast for coverage.
+Every repair requires a character who actually lacks the buff to be within the
+relevant cast range; otherwise no candidate is offered and no cast is wasted.
+Native -ra repair uses 10', while a plain Accessioned Protect/Shell patch uses 21'.
+
+- **Native -ra lines**: recast the original Protectra/Shellra/bar-ra spell on
+  the PL when at least one missed member is inside 10'. This applies even when
+  the corresponding single-target rows are disabled; singles and -ra tiers have
+  the same MP cost, so no single-target substitution is made.
+- **Accessioned Protect/Shell singles**: patch the missed member with the highest
+  castable plain single — party-targetable to 21', spends no stratagem and doesn't
+  refresh the members who still have it.
 - **Bar- lines**: singles are self-only, so the AoE must be re-run — a plain
   -ra recast when a Bar-ra row is configured, or a FRESH Accession charge +
   self-cast when the bar is an accessioned single (offered only with a

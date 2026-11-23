@@ -7,7 +7,7 @@ using FFXI.Memory;
 namespace CurePlease.Core.Modules
 {
     /// <summary>
-    /// Buff upkeep, v2 — PL-ONLY (docs/buff-upkeep-design.md): keeps the enabled
+    /// PL Buff Upkeep, v2 — PL-ONLY (docs/buff-upkeep-design.md): keeps the enabled
     /// <see cref="BuffSettings.Entries"/> on the character running Cure Please.
     /// Per-member party buffs (Haste on the tank, Refresh on the mage, Accession
     /// party Protect/Shell) belong to the separate Player Buffs feature.
@@ -27,9 +27,9 @@ namespace CurePlease.Core.Modules
     ///  - coverage repair (needs the addon's per-member buff feed): when the PL has
     ///    a party-wide buff (-ra spell or accessioned single) but an own-party member
     ///    lacks it — out of the 10' AoE at cast time or dispelled mid-cycle — the
-    ///    module patches Protect/Shell with the single-target line on that member,
-    ///    or recasts the AoE for bar- lines (a fresh Accession charge when the bar
-    ///    is an accessioned single);
+    ///    module recasts native -ra spells on self, patches accessioned Protect/Shell
+    ///    with a plain single, or recasts bar- lines (a fresh Accession charge when
+    ///    the bar is an accessioned single);
     ///  - Perpetuance (SCH main 87+, catalog-gated to spells an SCH main can cast)
     ///    preps before the cast and the landing records the extended duration
     ///    (entry minutes x the Scholar-page multiplier).
@@ -155,7 +155,10 @@ namespace CurePlease.Core.Modules
                 {
                     // PL is covered — but a party-wide cast may have missed someone
                     // (out of range) or a member may have been dispelled mid-cycle.
-                    TryOfferCoverageRepair(snapshot, settings, catalog, useAccession, candidates);
+                    if (settings.Buffs.CoverageRepairEnabled)
+                    {
+                        TryOfferCoverageRepair(snapshot, settings, catalog, useAccession, candidates);
+                    }
                     continue;
                 }
 
@@ -251,14 +254,13 @@ namespace CurePlease.Core.Modules
         /// miss a member — they were out of the 10' AoE at cast time, or were
         /// dispelled mid-cycle. Detects the gap from the addon's per-member buff
         /// feed and repairs it:
-        ///  - Protect/Shell lines: surgical single-target patch on the missed member
-        ///    (those singles are party-targetable; no stratagem, no refresh of the
-        ///    members who still have it);
-        ///  - bar- lines: the singles are self-only, so the only repair is re-running
-        ///    the AoE — a plain -ra recast, or another Accession charge when the bar
-        ///    is an accessioned single (offered only with a stratagem free);
-        ///  - requires at least one missed member inside the AoE radius (10'), or
-        ///    within single-cast range (21') for a patch.
+        ///  - native -ra lines: recast the original AoE on self, including Protectra/
+        ///    Shellra whether or not their single-target rows are enabled;
+        ///  - accessioned Protect/Shell singles: patch the missed member with a plain
+        ///    party-targetable single, spending no additional stratagem;
+        ///  - accessioned bar singles: spend another charge and recast the single;
+        ///  - native AoE repair requires a missed member inside 10'; a plain single
+        ///    patch can reach 21'.
         /// Alliance members are never covered: -ra/Accession only hit the own party.
         /// Without the addon there is no per-member visibility and no repair.
         /// </summary>
@@ -327,11 +329,11 @@ namespace CurePlease.Core.Modules
 
             missing.Sort((a, b) => a.Value.CompareTo(b.Value));
 
-            // Protect/Shell: patch the nearest missed member with the highest
-            // castable single (never spends a stratagem, never touches the members
-            // who still have the buff).
-            string[] patchLine = catalog.Group == "Protectra" || catalog.Group == "Protect" ? ProtectSingles
-                : catalog.Group == "Shellra" || catalog.Group == "Shell" ? ShellSingles
+            // Accessioned Protect/Shell singles: patch the nearest missed member
+            // with a plain single, spending no stratagem. Native -ra rows instead
+            // recast their original AoE below, even when the singles are disabled.
+            string[] patchLine = !isRa && catalog.Group == "Protect" ? ProtectSingles
+                : !isRa && catalog.Group == "Shell" ? ShellSingles
                 : null;
             if (patchLine != null)
             {

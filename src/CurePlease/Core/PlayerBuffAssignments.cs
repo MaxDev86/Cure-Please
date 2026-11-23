@@ -13,7 +13,7 @@ namespace CurePlease.Core
     /// Keyed by character NAME, not party slot — roster reshuffles renumber
     /// slots mid-session, and a name-keyed assignment simply goes quiet while
     /// that character is absent and resumes when they rejoin. The PL is
-    /// excluded by the UI: self-buffs belong to Buff Upkeep (one owner per
+    /// excluded by the UI: self-buffs belong to PL Buff Upkeep (one owner per
     /// target — two managers of the same buff would downgrade/timer-fight).
     /// </summary>
     public sealed class PlayerBuffAssignments
