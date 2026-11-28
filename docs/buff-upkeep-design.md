@@ -208,6 +208,18 @@ automatically, cheapest first:
 
 With no mechanism available the plain per-member removals stand.
 
+Completed removals are tracked by target + debuff. A repeated cast waits two seconds
+for fresh state; if the debuff remains, the log includes the addon's landing recipients
+and retries use increasing three-second delays capped at 12. Removal items use a
+five-second verification window and share the same target/debuff gate, preventing a
+stale Silence/Doom read from consuming consecutive items.
+
+Three distinct completed uses of one removal spell with still-present reports within
+15 seconds trigger a **spell-wide 30-second aura circuit breaker**. Distinct attempt
+ids prevent one AoE cast from being counted multiple times. The log explicitly says
+an aura is suspected, no party target can bypass the suppression, and one probe cast
+is allowed after the cooldown. Zoning resets the detector.
+
 **Addendum: White gate (SCH main).** Every -na/Erase spell is Addendum-gated
 ([BG-wiki](https://www.bg-wiki.com/ffxi/Addendum:_White)) while spells.lua
 lists them with SCH levels — the level gate alone would attempt casts that
@@ -267,7 +279,10 @@ every party/alliance row:
   self-only in retail, -ra spells are self-centered AoE). For another alliance
   party, or a monitored party the PL is not in, the popup shows only
   `AllianceTargetable` spells (Protect/Shell/Haste/Flurry/Embrava; Ally mask 8).
-  Party-only Regen/Refresh/Phalanx II/Adloquium/storms/Animus are hidden.
+  Party-only Regen/Refresh/Phalanx II/Adloquium/storms/Animus are hidden. The optional
+  **Show Spells for Current Job** checkbox further limits the list to spells available
+  to the attached PL's main/sub jobs at their current levels. It ignores temporary MP
+  and recast state, and hiding an assignment does not clear it.
 
 Assignments are keyed by character NAME (not legacy's slot index — roster
 reshuffles renumber slots mid-session), stored in `PlayerBuffAssignments`,

@@ -53,6 +53,9 @@ namespace CurePlease.Settings
         /// </summary>
         public bool PauseOnZone { get; set; }
 
+        /// <summary>Pause actions when the PL dies; resume manually after being raised.</summary>
+        public bool PauseOnDeath { get; set; }
+
         /// <summary>Allow healing the local player when not in the party.</summary>
         public bool EnableOutOfPartyHealing { get; set; } = true;
 

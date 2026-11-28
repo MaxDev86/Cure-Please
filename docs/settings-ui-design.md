@@ -71,7 +71,7 @@ Nav is **feature pages + job pages**, mirroring the settings model
 grouped under non-selectable headers in the nav list:
 
 - **Core:** General, Priorities. General carries tick interval,
-  **PauseOnZone** (legacy pauseOnZoneBox), and out-of-party healing.
+  **PauseOnZone** (legacy pauseOnZoneBox), optional **PauseOnDeath**, and out-of-party healing.
   **PauseActions** is controlled by the main window's Pause/Resume button
   beside Start, not buried in Properties; snapshots and party display
   continue while new actions are paused. Zone behavior: a logged-in -> `Loading`
@@ -81,7 +81,8 @@ grouped under non-selectable headers in the nav list:
   PauseOnZone off the engine resumes by itself at the first valid
   post-zone snapshot (no fixed sleep like legacy's 17 s); with it on,
   the engine latches a pause and the Start button becomes Resume until
-  clicked.
+  clicked. With **PauseOnDeath** enabled, an HP-zero snapshot similarly latches
+  the pause; raising alone does not clear it, but Resume/`/start` and Stop/detach do.
 - **Healing** (feature pages, always shown, no job gate — the
   Cure/Curaga/Debuff modules are job-agnostic and rely on runtime
   capability gating): Healing (Cures + Curaga), Debuff Removal.

@@ -10,6 +10,24 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 .NET 10, driven by FFXI.Memory.
 
 ### Priority fixes (uncommitted)
+- Repeated completed removals that leave debuffs present now trigger a spell-wide
+  30-second aura circuit breaker after three distinct attempts within 15 seconds;
+  one probe is allowed afterward. Addon health now uses sender-keyed packets per
+  character instead of expiring the attach handshake or borrowing another tab's traffic.
+- Spell-learning display now clamps invalid levels to 1–99, formats consistently,
+  and keeps enemy-only/gear-gated classifications distinct and regression-checked.
+  Invalid HP/MP percentage bindings preserve the prior brush instead of showing 0% HP.
+- General settings can optionally pause new actions when the PL dies. Raising does not
+  automatically resume them; Resume and `/start` clear the latch, while Stop/detach resets it.
+- Started casts now convert the resource's quarter-second cast-time units correctly,
+  then add grace and a three-second packet allowance instead of always waiting 20 seconds.
+  Gear-based cast reductions are deliberately not modeled. Failure-only diagnostics
+  include target/range/MP/recast/addon health and emergency-candidate ineligibility.
+- Completed debuff removals now verify the target debuff before repeating, with bounded
+  escalating retries and landing-recipient diagnostics. Removal items share the gate,
+  preventing immediate duplicate Remedy/item consumption.
+- Player Buffs popups can optionally show only spells available to the attached PL's
+  current main/sub jobs and levels; hidden assignments remain intact.
 - Added PL Buff Upkeep → Buff Coverage Repair (on by default). It gates only party
   buff gap repair, never songs or normal upkeep; repair casts require a missing
   member within the native -ra (10') or Accessioned single-target (21') range.
@@ -41,8 +59,9 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
   even when single-target Protect/Shell are disabled, instead of patching with a single.
 - PL self-cures and Curaga use direct HP/HPP/max-HP reads instead of stale party-slot
   estimates. Self-cures that restore less than half the reported deficit are treated as
-  gear-capped and wait for further damage, preventing 88 HP cure spam without predicting
-  GearSwap sets; normal partial cures, emergencies, and continued incoming damage remain eligible.
+  gear-capped and wait for at least 100 HP or 5% of current max HP in additional damage,
+  preventing chip damage from immediately restarting low-value cures. Emergencies still
+  bypass the guard, and no GearSwap set prediction is required.
 - WHM main can auto-detect Yagrush in equipment or portable containers for grouped
   -na/Erase without Accession; the setting is opt-out and GearSwap must equip it.
 - PL Buff Upkeep now offers Reraise I–IV with 60-minute tracking and job-level filtering;

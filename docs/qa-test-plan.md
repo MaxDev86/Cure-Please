@@ -125,7 +125,9 @@ Open via "Character Info…" (visible only while attached).
 
 ### 5a. General
 - [CFG] Pause-when-zoned option exists and persists; with it on, zoning pauses
-  actions and unpauses after arrival (per design).
+  actions until Resume. Pause-when-dead is off by default and persists when enabled:
+  death latches the pause, raising does not resume automatically, Resume/`/start`
+  restores actions, and Stop/detach clears the latch.
 
 ### 5b. White Mage
 - [UI] Only one Afflatus (Solace XOR Misery) selectable — picking one clears
@@ -239,7 +241,13 @@ Setup: party with at least one damaged member; PL attached and started.
     all of these repairs but not normal missing-buff recasts; songs are unaffected.
 14. [ENG] Debuff removal: poison → Poisona, etc.; Erase-only effects (e.g. stat-
     down, helix) removed by Erase; Sleep removed by a cure; silenced PL uses
-    Echo Drops/Remedy; no attempt on Doom/Mute.
+    Echo Drops/Remedy; no attempt on Doom/Mute. A completed removal must not repeat
+    during its verification window. If the debuff remains, confirm the log names its
+    landing recipients and the retry is delayed; a silenced PL must not consume two
+    Remedies/items while the first use is awaiting verification. Against an aura that
+    repeatedly reapplies one debuff, three distinct completed removals with still-present
+    reports within 15 seconds must suppress that removal spell for 30 seconds across all
+    targets; one probe is allowed afterward and other removal spells remain usable.
 15. [ENG] Bard: song rotation upkept; Pianissimo single-target songs land on the
     configured targets; enemy debuff songs cast on the engaged enemy only.
 16. [ENG] GEO: luopon placed on the configured enemy list; hate-establish spell
@@ -261,10 +269,23 @@ Setup: party with at least one damaged member; PL attached and started.
     during the post-JA lockout): the active cast returns NotStarted after the recovery
     window rather than waiting 20 seconds. With all outcome reporting suppressed, a
     command with no matching Started returns Unknown after four seconds and retries.
+    After Started without Finished, confirm the wait follows the resource's quarter-second
+    cast time divided by four + grace + three seconds, not a fixed 20 seconds. For example,
+    Cure III's raw value 10 means a 2.5-second base. Unknown/rejected outcomes should log
+    target/range/MP/recast/addon health; health must come from the PL's sender-keyed traffic,
+    not the old attach handshake or another tab. An emergency cure that disappears should
+    log its exact ineligibility reason.
 22. [ENG] Open Buffs for a member of another alliance party: Regen, Refresh,
     Phalanx II, Adloquium, storms, and Animus are hidden; Protect/Shell/Haste/Flurry
     remain. Confirm no hidden pre-existing assignment is cast. Repeat for a monitored
-    party the PL is not in; the same party-only restrictions apply.
+    party the PL is not in; the same party-only restrictions apply. Enable **Show Spells
+    for Current Job** and confirm only spells available to the PL's current main/sub
+    jobs and levels remain; disable it to restore the full target-eligible list without
+    losing assignments.
+23. [ENG] With a lower-HP cure set, take damage and confirm a low-progress self-cure
+    arms the guard. Chip damage below both 100 HP and 5% of current max HP must not
+    trigger another non-emergency cure. Crossing that threshold re-enables curing;
+    dropping to the emergency HP threshold bypasses it immediately.
 
 ## Part 7 — Follow & Misc
 

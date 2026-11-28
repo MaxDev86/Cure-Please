@@ -35,6 +35,7 @@ namespace CurePlease.Core
         public string SpellName { get; set; } = string.Empty;
         public string TargetName { get; set; } = string.Empty;
         public TimeSpan Elapsed { get; set; }
+        public string[] Recipients { get; set; } = Array.Empty<string>();
 
         /// <summary>Diagnostic context for a failed outcome (why the watcher decided), empty on success.</summary>
         public string Detail { get; set; } = string.Empty;
@@ -63,6 +64,7 @@ namespace CurePlease.Core
 
         private static readonly TimeSpan MaxCastDuration = TimeSpan.FromSeconds(20);
         private static readonly TimeSpan NoStartTimeout = TimeSpan.FromSeconds(4);
+        private static readonly TimeSpan CompletionPacketAllowance = TimeSpan.FromSeconds(3);
         private static readonly TimeSpan FailureRecovery = TimeSpan.FromMilliseconds(2200);
         private static readonly TimeSpan SettleDelay = TimeSpan.FromMilliseconds(400);
 
@@ -115,6 +117,44 @@ namespace CurePlease.Core
             return raw == 0 ? (CastEventKind?)null : (CastEventKind)(raw - 1);
         }
 
+        private readonly object _landingGate = new object();
+        private int _landingSpellId;
+        private string[] _landingRecipients = Array.Empty<string>();
+
+        public void NotifySpellLanded(int spellId, string[] recipients)
+        {
+            lock (_landingGate)
+            {
+                _landingSpellId = spellId;
+                _landingRecipients = recipients ?? Array.Empty<string>();
+            }
+        }
+
+        private void ClearLandings()
+        {
+            lock (_landingGate)
+            {
+                _landingSpellId = 0;
+                _landingRecipients = Array.Empty<string>();
+            }
+        }
+
+        private string[] TakeLandings(int expectedSpellId)
+        {
+            lock (_landingGate)
+            {
+                if (expectedSpellId != 0 && _landingSpellId != 0 && _landingSpellId != expectedSpellId)
+                {
+                    return Array.Empty<string>();
+                }
+
+                string[] recipients = _landingRecipients;
+                _landingSpellId = 0;
+                _landingRecipients = Array.Empty<string>();
+                return recipients;
+            }
+        }
+
         /// <summary>True while a cast is being executed (for UI display only — never used as a gate).</summary>
         public bool IsCasting => _castSlot.CurrentCount == 0;
 
@@ -145,6 +185,7 @@ namespace CurePlease.Core
                 // during the stationary wait belongs to someone else's cast, and
                 // clearing here keeps it from being misattributed to ours.
                 Interlocked.Exchange(ref _addonCastEventRaw, 0);
+                ClearLandings();
 
                 if (!_state.SendCommand("/ma \"" + spellName + "\" " + targetName))
                 {
@@ -179,6 +220,7 @@ namespace CurePlease.Core
             try
             {
                 Interlocked.Exchange(ref _addonCastEventRaw, 0);
+                ClearLandings();
 
                 if (!_state.SendCommand("/item \"" + itemName + "\" " + target))
                 {
@@ -219,6 +261,7 @@ namespace CurePlease.Core
                 // from an earlier cast would poison the next CastAsync — keep the
                 // slot clean here too.
                 Interlocked.Exchange(ref _addonCastEventRaw, 0);
+                ClearLandings();
 
                 if (!_state.SendCommand("/ja \"" + abilityName + "\" " + target))
                 {
@@ -282,7 +325,8 @@ namespace CurePlease.Core
         /// a failed start. A rejected report gets a short grace window because
         /// GearSwap duplicate commands can produce a stray reject before the finish.
         /// No-start and failure recovery timeouts keep a failed command from stalling
-        /// the engine; a started cast retains the longer completion ceiling.
+        /// the engine. Once Started arrives, the resource's base cast time plus grace
+        /// and a packet allowance bound the wait; Fast Cast only makes this safer.
         /// </summary>
         private async Task<CastOutcome> WatchCastEvents(
             CastResult result, CancellationToken ct, TimeSpan? successSettle)
@@ -290,12 +334,19 @@ namespace CurePlease.Core
             Stopwatch total = Stopwatch.StartNew();
             DateTime blockedAt = DateTime.MinValue;
             bool started = false;
+            TimeSpan startedAt = TimeSpan.Zero;
             var spell = _state.FindSpell(result.SpellName);
             int expectedSpellId = spell != null
                 ? spell.Index
                 : result.SpellName.Equals("Honor March", StringComparison.OrdinalIgnoreCase) ? 417
                 : result.SpellName.Equals("Aria of Passion", StringComparison.OrdinalIgnoreCase) ? 418
                 : 0;
+            // Resource cast times are quarter-second units. Do not model Fast Cast or
+            // other reductions: the unmodified base is a conservative timeout bound.
+            double baseCastSeconds = spell != null && spell.CastTime > 0 ? spell.CastTime / 4.0 : 8;
+            double graceSeconds = Math.Max(0, (successSettle ?? SettleDelay).TotalSeconds);
+            TimeSpan completionTimeout = TimeSpan.FromSeconds(Math.Min(MaxCastDuration.TotalSeconds,
+                baseCastSeconds + graceSeconds + CompletionPacketAllowance.TotalSeconds));
 
             while (total.Elapsed < MaxCastDuration)
             {
@@ -307,6 +358,11 @@ namespace CurePlease.Core
                 {
                     if (addonEvent == CastEventKind.Started)
                     {
+                        if (!started)
+                        {
+                            startedAt = total.Elapsed;
+                        }
+
                         started = true;
                     }
                     else if (addonEvent == CastEventKind.Finished)
@@ -317,6 +373,7 @@ namespace CurePlease.Core
                         }
 
                         await Task.Delay(successSettle ?? SettleDelay, ct).ConfigureAwait(false);
+                        result.Recipients = TakeLandings(expectedSpellId);
                         return CastOutcome.Success;
                     }
                     else if (addonEvent == CastEventKind.Interrupted)
@@ -346,11 +403,22 @@ namespace CurePlease.Core
                     return CastOutcome.Unknown;
                 }
 
+                if (started && total.Elapsed - startedAt >= completionTimeout)
+                {
+                    result.Detail = "no matching action-packet completion within "
+                        + completionTimeout.TotalSeconds.ToString("0.0") + "s after start (spell id "
+                        + expectedSpellId + "; base cast " + baseCastSeconds.ToString("0.0")
+                        + "s + grace " + graceSeconds.ToString("0.0") + "s + packet allowance "
+                        + CompletionPacketAllowance.TotalSeconds.ToString("0") + "s)";
+                    return CastOutcome.Unknown;
+                }
+
                 await Task.Delay(50, ct).ConfigureAwait(false);
             }
 
             result.Detail = "no matching action-packet outcome within " + MaxCastDuration.TotalSeconds.ToString("0")
-                + "s (started=" + started + "; addon missing, event lost, or cast unresolved)";
+                + "s overall (started=" + started + "; expected spell id=" + expectedSpellId
+                + "; addon missing, event lost, or cast unresolved)";
             return CastOutcome.Unknown;
         }
     }

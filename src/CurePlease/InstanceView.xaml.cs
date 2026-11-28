@@ -103,7 +103,9 @@ namespace CurePlease
             cures.Log += message => Dispatcher.BeginInvoke(new Action(() => AppendLog(message)));
             _engine.RegisterModule(cures);
             _engine.RegisterModule(new CuragaModule(_state));
-            _engine.RegisterModule(new DebuffModule(_state));
+            DebuffModule debuffs = new DebuffModule(_state);
+            debuffs.Log += message => Dispatcher.BeginInvoke(new Action(() => AppendLog(message)));
+            _engine.RegisterModule(debuffs);
             _engine.RegisterModule(new BuffUpkeepModule(_state));
             _engine.RegisterModule(new PlayerBuffModule(_state, _playerBuffs));
             _bard = new BardModule(_state);
@@ -170,6 +172,7 @@ namespace CurePlease
 
             _engine.Log += message => Dispatcher.BeginInvoke(new Action(() => AppendLog(message)));
             _engine.ZonePauseChanged += paused => Dispatcher.BeginInvoke(new Action(UpdateActionButton));
+            _engine.DeathPauseChanged += paused => Dispatcher.BeginInvoke(new Action(UpdateActionButton));
             _engine.SnapshotReady += snapshot => Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (snapshot != null)
@@ -264,6 +267,7 @@ namespace CurePlease
         /// <summary>Spell-landed report routed from the shared addon listener (bard song tracking).</summary>
         public void HandleSpellLanded(int spellId, string[] recipients)
         {
+            _casting.NotifySpellLanded(spellId, recipients);
             _bard.OnSpellLanded(spellId, recipients);
         }
 
@@ -581,11 +585,12 @@ namespace CurePlease
                 return;
             }
 
-            bool resuming = _settings.Current.General.PauseActions || _engine.PausedByZone;
+            bool resuming = _settings.Current.General.PauseActions || _engine.PausedByZone || _engine.PausedByDeath;
             if (!_engine.IsRunning)
             {
                 SetActionsPaused(false);
                 _engine.ResumeFromZone();
+                _engine.ResumeFromDeath();
                 _engine.Start();
                 AppendLog(resuming ? "Engine started (actions resumed)" : "Engine started");
             }
@@ -593,6 +598,7 @@ namespace CurePlease
             {
                 SetActionsPaused(false);
                 _engine.ResumeFromZone();
+                _engine.ResumeFromDeath();
                 AppendLog("All actions resumed");
             }
             else
@@ -609,7 +615,7 @@ namespace CurePlease
         {
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                bool paused = _settings.Current.General.PauseActions || _engine.PausedByZone;
+                bool paused = _settings.Current.General.PauseActions || _engine.PausedByZone || _engine.PausedByDeath;
                 if (command == AddonCommand.Start && (!_engine.IsRunning || paused))
                 {
                     StartButton_Click(null, null);
@@ -775,7 +781,9 @@ namespace CurePlease
                 return;
             }
 
-            var popup = new PlayerBuffsPopup(row.Name, _playerBuffs, row.PartyOnlyTargetable) { Owner = Window.GetWindow(this) };
+            _state.TryGetCurrentJobDetails(out byte mainJob, out byte mainLevel, out byte subJob, out byte subLevel);
+            var popup = new PlayerBuffsPopup(row.Name, _playerBuffs, row.PartyOnlyTargetable,
+                mainJob, mainLevel, subJob, subLevel) { Owner = Window.GetWindow(this) };
             popup.Closed += (s, args) => _buffPopups.Remove(row.Name);
             _buffPopups[row.Name] = popup;
             popup.Show();
@@ -901,7 +909,7 @@ namespace CurePlease
             bool plAttached = _state.IsAttached;
             bool monitoredAttached = _state.IsMonitoredAttached;
             bool running = plAttached && monitoredAttached && _engine.IsRunning;
-            bool paused = running && (_settings.Current.General.PauseActions || _engine.PausedByZone);
+            bool paused = running && (_settings.Current.General.PauseActions || _engine.PausedByZone || _engine.PausedByDeath);
             StartButton.Content = !running ? "Start" : paused ? "Resume" : "Pause";
             StartButton.Foreground = paused
                 ? System.Windows.Media.Brushes.Red
@@ -917,9 +925,11 @@ namespace CurePlease
                             ? "Start the decision engine with actions resumed. Either detach stops it."
                             : _engine.PausedByZone
                                 ? "Resume actions after zoning."
-                                : paused
-                                    ? "Resume all actions."
-                                    : "Pause new actions while status and party updates continue. Either detach stops the engine.";
+                                : _engine.PausedByDeath
+                                    ? "Resume actions after being raised."
+                                    : paused
+                                        ? "Resume all actions."
+                                        : "Pause new actions while status and party updates continue. Either detach stops the engine.";
         }
 
         private void AppendLog(string message)

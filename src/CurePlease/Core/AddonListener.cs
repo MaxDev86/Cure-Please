@@ -115,13 +115,34 @@ namespace CurePlease.Core
 
         private readonly ConcurrentDictionary<string, DateTime> _handshakesByName =
             new ConcurrentDictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, DateTime> _packetsByName =
+            new ConcurrentDictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>True when the named character's addon answered a handshake recently (v2 name-keyed handshake).</summary>
+        /// <summary>Last recognized name-keyed packet from one character; null when none has arrived.</summary>
+        public DateTime? LastPacketFor(string characterName)
+        {
+            return characterName != null && _packetsByName.TryGetValue(characterName, out DateTime when)
+                ? when
+                : (DateTime?)null;
+        }
+
+        /// <summary>True when the named character has a recent handshake or any recent name-keyed packet.</summary>
         public bool ConnectedFor(string characterName)
         {
             return characterName != null
-                && _handshakesByName.TryGetValue(characterName, out DateTime when)
-                && DateTime.UtcNow - when < TimeSpan.FromMinutes(2);
+                && (_handshakesByName.TryGetValue(characterName, out DateTime handshake)
+                    && DateTime.UtcNow - handshake < TimeSpan.FromMinutes(2)
+                    || _packetsByName.TryGetValue(characterName, out DateTime packet)
+                    && DateTime.UtcNow - packet < TimeSpan.FromMinutes(2));
+        }
+
+        private void MarkNamePacket(string characterName)
+        {
+            if (!string.IsNullOrWhiteSpace(characterName)
+                && (_packetsByName.Count < MaxTrackedNames || _packetsByName.ContainsKey(characterName)))
+            {
+                _packetsByName[characterName] = DateTime.UtcNow;
+            }
         }
 
         public void Start(int port)
@@ -275,6 +296,7 @@ namespace CurePlease.Core
         {
             if (TryParseCommand(message, out string commander, out AddonCommand command))
             {
+                MarkNamePacket(commander);
                 Command?.Invoke(commander, command);
                 return;
             }
@@ -282,6 +304,7 @@ namespace CurePlease.Core
             if (TryParseHandshake(message, out string confirmedBy))
             {
                 LastHandshakeUtc = DateTime.UtcNow;
+                MarkNamePacket(confirmedBy);
                 if (confirmedBy != null
                     && (_handshakesByName.Count < MaxTrackedNames || _handshakesByName.ContainsKey(confirmedBy)))
                 {
@@ -294,12 +317,14 @@ namespace CurePlease.Core
 
             if (TryParseCastEvent(message, out string caster, out int castEventSpellId, out CastEventKind kind))
             {
+                MarkNamePacket(caster);
                 CastEvent?.Invoke(caster, castEventSpellId, kind);
                 return;
             }
 
             if (TryParseActionMessage(message, out string actor, out int spellId, out string[] recipients))
             {
+                MarkNamePacket(actor);
                 SpellLanded?.Invoke(actor, spellId, recipients);
                 return;
             }
@@ -307,6 +332,7 @@ namespace CurePlease.Core
             if (TryParseBuffTimeMessage(message, out string timedName, out BuffTimeRemaining[] timedBuffs)
                 && (_buffTimes.Count < MaxTrackedNames || _buffTimes.ContainsKey(timedName)))
             {
+                MarkNamePacket(timedName);
                 _buffTimes[timedName] = new BuffTimeEntry { Buffs = timedBuffs, LastSeenUtc = DateTime.UtcNow };
                 return;
             }

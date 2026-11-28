@@ -21,6 +21,10 @@
         <CheckBox Content="Pause actions when zoning (resume manually with the Resume button)"
                   IsChecked="{Binding General.PauseOnZone, UpdateSourceTrigger=PropertyChanged}"
                   Margin="0,4,0,0"/>
+        <CheckBox Content="Pause actions when the PL dies (resume manually after being raised)"
+                  IsChecked="{Binding General.PauseOnDeath, UpdateSourceTrigger=PropertyChanged}"
+                  Margin="0,4,0,0"
+                  ToolTip="Death pauses new actions once. Status updates continue and raising does not automatically resume them."/>
         <CheckBox Content="Allow healing the local player when not in the party"
                   IsChecked="{Binding General.EnableOutOfPartyHealing, UpdateSourceTrigger=PropertyChanged}"
                   Margin="0,4,0,0"/>

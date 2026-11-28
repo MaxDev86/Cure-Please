@@ -18,16 +18,26 @@ namespace CurePlease
         private readonly string _memberName;
         private readonly PlayerBuffAssignments _assignments;
         private readonly bool _partyOnlyTargetable;
+        private readonly byte _mainJob;
+        private readonly byte _mainLevel;
+        private readonly byte _subJob;
+        private readonly byte _subLevel;
 
         public string MemberName => _memberName;
 
-        public PlayerBuffsPopup(string memberName, PlayerBuffAssignments assignments, bool partyOnlyTargetable = true)
+        public PlayerBuffsPopup(string memberName, PlayerBuffAssignments assignments, bool partyOnlyTargetable = true,
+            byte mainJob = 0, byte mainLevel = 0, byte subJob = 0, byte subLevel = 0)
         {
-            InitializeComponent();
-
             _memberName = memberName;
             _assignments = assignments;
             _partyOnlyTargetable = partyOnlyTargetable;
+            _mainJob = mainJob;
+            _mainLevel = mainLevel;
+            _subJob = subJob;
+            _subLevel = subLevel;
+
+            InitializeComponent();
+            CurrentJobFilter.IsEnabled = mainJob != 0;
             Title = "Buffs — " + memberName;
             HeaderText.Text = memberName;
 
@@ -43,6 +53,16 @@ namespace CurePlease
                 return;
             }
 
+            RebuildList();
+        }
+
+        private void CurrentJobFilter_Changed(object sender, RoutedEventArgs e)
+        {
+            RebuildList();
+        }
+
+        private void RebuildList()
+        {
             BuffList.Items.Clear();
             BuildList();
         }
@@ -55,6 +75,14 @@ namespace CurePlease
                 foreach (BuffCatalogEntry entry in group.Value)
                 {
                     if (!entry.PartyTargetable || !_partyOnlyTargetable && !entry.AllianceTargetable)
+                    {
+                        continue;
+                    }
+
+                    bool currentJobOnly = CurrentJobFilter.IsChecked == true && _mainJob != 0;
+                    bool castable = BuffCatalog.CastableBy(entry.Spell, _mainJob, _mainLevel, isMainJob: true)
+                        || _subJob != 0 && BuffCatalog.CastableBy(entry.Spell, _subJob, _subLevel, isMainJob: false);
+                    if (currentJobOnly && !castable)
                     {
                         continue;
                     }

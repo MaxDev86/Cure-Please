@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
 
@@ -40,9 +41,9 @@ namespace CurePlease
 
             double pct = 0;
             try { pct = System.Convert.ToDouble(value, culture); }
-            catch (FormatException) { }
-            catch (InvalidCastException) { }
-            catch (OverflowException) { }
+            catch (FormatException) { return Binding.DoNothing; }
+            catch (InvalidCastException) { return Binding.DoNothing; }
+            catch (OverflowException) { return Binding.DoNothing; }
 
             if (pct >= 75)
             {

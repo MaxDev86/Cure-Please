@@ -7,13 +7,17 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <TextBlock x:Name="HeaderText" FontWeight="Bold" FontSize="13"/>
         <TextBlock Grid.Row="1" Text="Session-only — assignments are cleared on attach and never saved to the profile."
                    TextWrapping="Wrap" Foreground="Gray" Margin="0,2,0,6"
                    ToolTip="Targets must be enabled in the party grid, within 21 yalms, and in the same zone. Observable targets are recast when missing; others use stock-duration timers."/>
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+        <CheckBox x:Name="CurrentJobFilter" Grid.Row="2" Content="Show Spells for Current Job"
+                  Margin="0,0,0,6" Checked="CurrentJobFilter_Changed" Unchecked="CurrentJobFilter_Changed"
+                  ToolTip="Only show buffs available to the attached PL's current main and sub jobs at their current levels. Hidden assignments are unchanged."/>
+        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
             <ItemsControl x:Name="BuffList"/>
         </ScrollViewer>
     </Grid>

@@ -12,8 +12,9 @@ namespace CurePlease.Core.Modules
     /// so a dying normal member outranks a scratched monitored one — no starvation.
     /// Self-targeting always uses direct local HP/HPP/HPMax reads instead of party-slot
     /// estimates. If gear changes make a self-cure restore less than half the reported
-    /// deficit, another self-cure waits until the PL takes further damage. This detects
-    /// gear-capped healing from actual progress rather than predicting equipment sets.
+    /// deficit, another non-emergency self-cure waits for at least 100 HP or 5% of
+    /// current max HP in additional damage. This detects gear-capped healing from
+    /// actual progress rather than predicting equipment sets.
     /// </summary>
     public sealed class CureModule : IDecisionModule
     {
@@ -32,6 +33,7 @@ namespace CurePlease.Core.Modules
         private uint _pendingSelfHpLoss;
         private bool _selfCureNeedsDamage;
         private uint _selfCureHpAfter;
+        private uint _selfCureDamageRequired;
 
         public event Action<string> Log;
 
@@ -52,6 +54,7 @@ namespace CurePlease.Core.Modules
             _pendingSelfCure = null;
             _selfCureNeedsDamage = false;
             _selfCureHpAfter = 0;
+            _selfCureDamageRequired = 0;
         }
 
         public void AddCandidates(GameSnapshot snapshot, CurePleaseSettings settings, List<ActionCandidate> candidates)
@@ -316,8 +319,11 @@ namespace CurePlease.Core.Modules
             {
                 _selfCureNeedsDamage = true;
                 _selfCureHpAfter = currentHp;
+                uint hpMax = _state.GetCurrentHpMax();
+                _selfCureDamageRequired = (uint)Math.Max(100, Math.Ceiling(hpMax * 0.05));
                 Log?.Invoke("Cures: self-cure restored " + healed + " HP against a " + _pendingSelfHpLoss
-                    + " HP deficit; waiting for further damage before another self-cure.");
+                    + " HP deficit; waiting for " + _selfCureDamageRequired
+                    + " additional damage before another self-cure.");
             }
             else
             {
@@ -402,13 +408,21 @@ namespace CurePlease.Core.Modules
                 return false;
             }
 
-            if (currentHp < _selfCureHpAfter)
+            if (currentHp >= _selfCureHpAfter)
             {
-                _selfCureNeedsDamage = false;
-                return false;
+                return true;
             }
 
-            return true;
+            uint damage = _selfCureHpAfter - currentHp;
+            if (damage < _selfCureDamageRequired)
+            {
+                return true;
+            }
+
+            _selfCureNeedsDamage = false;
+            Log?.Invoke("Cures: self-cure re-enabled after " + damage
+                + " additional damage (required " + _selfCureDamageRequired + ").");
+            return false;
         }
 
         private static bool ContainsName(List<string> names, string name)

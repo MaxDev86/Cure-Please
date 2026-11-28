@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace CurePlease.Core
 {
@@ -36,6 +38,9 @@ namespace CurePlease.Core
     /// </summary>
     public static class SpellLearning
     {
+        private const int MaxLevel = 99;
+        private const int BucketSize = 5;
+
         /// <summary>
         /// Spell ids that no player can learn or cast — Windower's spells.lua marks these
         /// <c>unlearnable=true</c> (enemy-only, e.g. Hastega, Slowga). They DO carry job
@@ -119,15 +124,15 @@ namespace CurePlease.Core
         /// Character Info spell browser.
         /// </summary>
         /// <param name="spellId">Real spell id (Windower spells.lua id / ISpell.Index).</param>
-        /// <returns>True when the spell is enemy-only or gear-gated.</returns>
+        /// <returns>True only for enemy-only spells; gear-gated spells remain visible via <see cref="IsGearGated"/>.</returns>
         public static bool IsUnlearnable(int spellId)
         {
             return UnlearnableIds.Contains(spellId);
         }
 
         /// <summary>
-        /// Classifies a spell: known mask first, then job level vs requirement
-        /// (JP-gated requirements count as 99).
+        /// Classifies a spell as Learned, Learnable or Locked: known mask first,
+        /// then job level vs the clamped requirement (JP-gated requirements count as 99).
         /// </summary>
         /// <param name="known">True when the character's known-spell mask has the spell.</param>
         /// <param name="jobLevel">The character's level in the spell's job.</param>
@@ -140,7 +145,7 @@ namespace CurePlease.Core
                 return SpellLearnState.Learned;
             }
 
-            int effective = requiredLevel > 99 ? 99 : requiredLevel;
+            int effective = EffectiveLevel(requiredLevel);
             return jobLevel >= effective ? SpellLearnState.Learnable : SpellLearnState.Locked;
         }
 
@@ -149,15 +154,15 @@ namespace CurePlease.Core
         /// <returns>Display string for the level column.</returns>
         public static string LevelDisplay(int requiredLevel)
         {
-            return requiredLevel > 99 ? "99 (JP)" : requiredLevel.ToString();
+            return requiredLevel > MaxLevel ? "99 (JP)" : EffectiveLevel(requiredLevel).ToString(CultureInfo.InvariantCulture);
         }
 
         /// <summary>Sort key for the level column — JP-gated spells sort as 99.</summary>
         /// <param name="requiredLevel">Required job level from the resource database.</param>
-        /// <returns>Numeric level used for sorting and bucketing.</returns>
+        /// <returns>Numeric level clamped to 1–99 for sorting and bucketing.</returns>
         public static int EffectiveLevel(int requiredLevel)
         {
-            return requiredLevel > 99 ? 99 : requiredLevel;
+            return Math.Clamp(requiredLevel, 1, MaxLevel);
         }
 
         /// <summary>Fixed five-level bucket label ("Levels 1–5" .. "Levels 96–99") for grid grouping.</summary>
@@ -166,9 +171,9 @@ namespace CurePlease.Core
         public static string LevelBucket(int requiredLevel)
         {
             int level = EffectiveLevel(requiredLevel);
-            int low = ((level - 1) / 5) * 5 + 1;
-            int high = low + 4 > 99 ? 99 : low + 4;
-            return "Levels " + low + "–" + high;
+            int low = ((level - 1) / BucketSize) * BucketSize + 1;
+            int high = Math.Min(MaxLevel, low + BucketSize - 1);
+            return FormattableString.Invariant($"Levels {low}–{high}");
         }
     }
 }

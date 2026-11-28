@@ -67,6 +67,17 @@ Even fully native reads can't replace a push channel for these; on a bare
 client this becomes a small injected/shim component or an Ashita addon — the
 protocol (name-keyed, UDP) stays identical.
 
+The cast bar is never an outcome source. A spell with no correlated Started event
+returns Unknown after four seconds. Once Started arrives, the completion wait is
+the resource's quarter-second cast-time value divided by four, plus configured grace
+and a three-second packet allowance (20 seconds remains an absolute cap). Fast Cast
+and other reductions are deliberately not modeled; the base is only an upper bound.
+Failure-only diagnostics include spell/target/range, MP/recast, movement, and addon
+health. Health uses recent sender-keyed packets for the specific PL, not a stale
+attach handshake, anonymous packets, or another tab's traffic. Completed removals
+verify the intended debuff against fresh state before repeating; item removals use
+a five-second verification window so a stale Silence read cannot consume duplicates.
+
 ## Risks and honest costs
 
 - **Monthly client updates** can break every FFXiMain anchor at once. Windower

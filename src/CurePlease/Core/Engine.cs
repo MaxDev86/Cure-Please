@@ -50,6 +50,9 @@ namespace CurePlease.Core
         /// may consume another module's claimed stratagem buff — the claim owner re-preps.
         /// </summary>
         public bool IsEmergency { get; set; }
+
+        /// <summary>Debuff this action is intended to remove (0 = not a removal).</summary>
+        public StatusEffect RemovalBuff { get; set; }
     }
 
     /// <summary>
@@ -117,8 +120,10 @@ namespace CurePlease.Core
         private bool _wasLoggedIn;
         private int _lastZoneId = -1;
         private volatile bool _pausedByZone;
+        private volatile bool _pausedByDeath;
         private CurePleaseSettings _auditedSettings;
         private string _auditContextKey;
+        private ActionCandidate _unresolvedEmergency;
 
         public Engine(GameStateService state, CastingService casting, SettingsService settings)
         {
@@ -163,10 +168,30 @@ namespace CurePlease.Core
             ZonePauseChanged?.Invoke(false);
         }
 
+        /// <summary>True when death latched a pause (General.PauseOnDeath); resume is manual.</summary>
+        public bool PausedByDeath => _pausedByDeath;
+
+        /// <summary>Raised when the death-pause latch engages or clears.</summary>
+        public event Action<bool> DeathPauseChanged;
+
+        /// <summary>Clears the death-pause latch; a still-dead PL pauses again on the next tick.</summary>
+        public void ResumeFromDeath()
+        {
+            if (!_pausedByDeath)
+            {
+                return;
+            }
+
+            _pausedByDeath = false;
+            RaiseLog("Resumed after death");
+            DeathPauseChanged?.Invoke(false);
+        }
+
         private void OnZoneTransition(CurePleaseSettings settings)
         {
             RaiseLog("Zoned — clearing buff/song tracking");
             _intents.Clear();
+            _unresolvedEmergency = null;
             Follow.Reset();
             foreach (IDecisionModule module in _modules)
             {
@@ -247,6 +272,12 @@ namespace CurePlease.Core
                 _pausedByZone = false;
                 ZonePauseChanged?.Invoke(false);
             }
+
+            if (_pausedByDeath)
+            {
+                _pausedByDeath = false;
+                DeathPauseChanged?.Invoke(false);
+            }
         }
 
         public async Task StopAsync()
@@ -259,7 +290,7 @@ namespace CurePlease.Core
                 loop = _loop;
             }
 
-            cts?.Cancel();
+            Stop();
             if (loop != null)
             {
                 try
@@ -380,8 +411,15 @@ namespace CurePlease.Core
                 }
             }
 
-            bool paused = settings.General.PauseActions || _pausedByZone;
             bool dead = snapshot.Player.HP == 0;
+            if (dead && settings.General.PauseOnDeath && !_pausedByDeath)
+            {
+                _pausedByDeath = true;
+                RaiseLog("PL died — actions paused; press Resume after being raised");
+                DeathPauseChanged?.Invoke(true);
+            }
+
+            bool paused = settings.General.PauseActions || _pausedByZone || _pausedByDeath;
 
             // Full incapacitation: no actions of any kind are possible.
             bool fullyLocked = HasAnyBuff(snapshot.Player, StatusEffect.Sleep, StatusEffect.Petrification, StatusEffect.Stun,
@@ -455,6 +493,7 @@ namespace CurePlease.Core
                             && _intents.BlocksSpell(c.ActionName, c.OwnerModule))));
             }
 
+            TrackUnresolvedEmergency(snapshot, settings, candidates);
             if (candidates.Count == 0)
             {
                 return;
@@ -474,6 +513,12 @@ namespace CurePlease.Core
 
             RaiseLog(string.Format("[{0:0.0}] {1} — {2}{3}", best.Score, best.Description, result.Outcome,
                 result.Detail.Length > 0 ? " (" + result.Detail + ")" : string.Empty));
+            if (NeedsCastDiagnostics(result))
+            {
+                LogCastDiagnostics(snapshot, best, result);
+            }
+
+            _unresolvedEmergency = result.Outcome == CastOutcome.Unknown && best.IsEmergency ? best : null;
 
             if (result.Succeeded && best.IsJobAbility && best.PrepBuff != 0)
             {
@@ -494,6 +539,132 @@ namespace CurePlease.Core
             }
 
             ActionExecuted?.Invoke(result);
+        }
+
+        private static bool NeedsCastDiagnostics(CastResult result)
+        {
+            return result.Outcome == CastOutcome.Unknown || result.Outcome == CastOutcome.Timeout
+                || result.Outcome == CastOutcome.SendFailed
+                || result.Outcome == CastOutcome.NotStarted && result.Detail != "player moving";
+        }
+
+        private void LogCastDiagnostics(GameSnapshot snapshot, ActionCandidate action, CastResult result)
+        {
+            PlayerState pl = snapshot.Player;
+            string targetName = action.TargetName == "<me>" ? pl.Name : action.TargetName;
+            PartyMemberState member = snapshot.PartyMembers.FirstOrDefault(m =>
+                m.Name.Equals(targetName, StringComparison.OrdinalIgnoreCase));
+            EntityInfo entity = member == null && !targetName.Equals(pl.Name, StringComparison.OrdinalIgnoreCase)
+                ? _state.FindEntityByName(targetName)
+                : null;
+            float distance = member != null ? _state.GetEntityDistance(member.TargetIndex)
+                : entity != null ? entity.Distance : 0;
+            string targetState = member != null
+                ? "active=" + member.Active + ", HP=" + member.CurrentHPP + "%, distance="
+                    + distance.ToString("0.0") + " yalms"
+                : entity != null
+                    ? "entity status=" + entity.Status + ", distance=" + distance.ToString("0.0") + " yalms"
+                    : "self or target not present in party/entity data";
+
+            EliteAPI.ISpell spell = _state.FindSpell(action.ActionName);
+            int recast = spell != null ? _state.GetSpellRecast(spell.Index) : 0;
+            string addonState = Addon == null ? "not configured" : Addon.ConnectedFor(pl.Name) ? "connected" : "stale";
+            DateTime? lastPacketAt = Addon?.LastPacketFor(pl.Name);
+            string lastPacket = lastPacketAt.HasValue
+                ? Math.Max(0, (DateTime.UtcNow - lastPacketAt.Value).TotalSeconds).ToString("0.0") + "s ago"
+                : "never";
+            RaiseLog("Cast diagnostics (" + result.Outcome + "): " + action.ActionName
+                + " [id=" + (spell != null ? spell.Index : 0) + "] -> " + targetName
+                + " [" + targetState + "]; PL MP=" + pl.MP + ", recast=" + recast
+                + "s, moving=" + pl.IsMoving + "; addon=" + addonState + ", last packet=" + lastPacket);
+        }
+
+        private void TrackUnresolvedEmergency(
+            GameSnapshot snapshot, CurePleaseSettings settings, List<ActionCandidate> candidates)
+        {
+            ActionCandidate pending = _unresolvedEmergency;
+            if (pending == null)
+            {
+                return;
+            }
+
+            _unresolvedEmergency = null;
+            if (candidates.Any(c => c.IsEmergency
+                && c.TargetName.Equals(pending.TargetName, StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+
+            RaiseLog("Emergency cure no longer eligible: " + pending.ActionName + " -> " + pending.TargetName
+                + " (" + EmergencyUnavailableReason(snapshot, settings, pending) + ")");
+        }
+
+        private string EmergencyUnavailableReason(
+            GameSnapshot snapshot, CurePleaseSettings settings, ActionCandidate pending)
+        {
+            PlayerState pl = snapshot.Player;
+            if (HasAnyBuff(pl, StatusEffect.Silence, StatusEffect.Mute, StatusEffect.Omerta))
+            {
+                return "PL cannot currently cast spells";
+            }
+
+            PartyMemberState member = snapshot.PartyMembers.FirstOrDefault(m =>
+                m.Name.Equals(pending.TargetName, StringComparison.OrdinalIgnoreCase));
+            if (member == null)
+            {
+                return pending.TargetName.Equals(pl.Name, StringComparison.OrdinalIgnoreCase)
+                    || pending.TargetName == "<me>"
+                    ? "self target is outside the party snapshot"
+                    : "target is missing from the party snapshot";
+            }
+
+            if (!snapshot.PartyMemberSelections.IsEnabled(member.Name))
+            {
+                return "target is unchecked in the party grid";
+            }
+
+            if (!member.Active || member.CurrentHP == 0)
+            {
+                return "target is inactive or dead";
+            }
+
+            if (member.Zone != pl.ZoneId)
+            {
+                return "target is in another zone";
+            }
+
+            float distance = _state.GetEntityDistance(member.TargetIndex);
+            if (!member.Name.Equals(pl.Name, StringComparison.OrdinalIgnoreCase) && distance > 21f)
+            {
+                return "target is out of range (" + distance.ToString("0.0") + " yalms)";
+            }
+
+            int highestCureThreshold = Math.Max(settings.Cures.CurePercentage,
+                Math.Max(settings.Cures.PriorityCurePercentage, settings.Cures.MonitoredCurePercentage));
+            if (member.CurrentHPP > highestCureThreshold)
+            {
+                return "target recovered above the cure thresholds (HP=" + member.CurrentHPP + "%)";
+            }
+
+            EliteAPI.ISpell spell = _state.FindSpell(pending.ActionName);
+            if (spell == null)
+            {
+                return "spell resource is unavailable";
+            }
+
+            if (!_state.KnowsSpell(spell.Index) || !_state.MeetsSpellLevelRequirement(spell))
+            {
+                return "spell is not available to the current job";
+            }
+
+            if (pl.MP < spell.MPCost)
+            {
+                return "insufficient MP (" + pl.MP + "/" + spell.MPCost + ")";
+            }
+
+            int recast = _state.GetSpellRecast(spell.Index);
+            return recast > 0 ? "spell is on recast (" + recast + "s)"
+                : "no eligible candidate after state/capability filters (target HP=" + member.CurrentHPP + "%)";
         }
 
         private void AuditCapabilities(PlayerState player, CurePleaseSettings settings)

@@ -55,6 +55,25 @@ namespace CurePlease.Core.Modules
             public double Severity;
         }
 
+        private sealed class PendingRemoval
+        {
+            public DateTime VerifyUntil;
+            public DateTime RetryUntil;
+            public int RemainingReports;
+            public bool Reported;
+            public string SpellName;
+            public int AttemptId;
+            public string[] Recipients = Array.Empty<string>();
+        }
+
+        private sealed class AuraState
+        {
+            public DateTime FirstReportUtc;
+            public int ReportedAttempts;
+            public int LastAttemptId;
+            public DateTime SuppressUntil;
+        }
+
         private static readonly Removal[] Removals =
         {
             // --- Ailments (-na spells, Cursna) ---
@@ -183,6 +202,12 @@ namespace CurePlease.Core.Modules
 
         private static readonly TimeSpan RetryBackoff = TimeSpan.FromSeconds(15);
         private static readonly TimeSpan TransientRetry = TimeSpan.FromSeconds(3);
+        private static readonly TimeSpan SpellVerificationWindow = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan ItemVerificationWindow = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan MaximumRepeatedBackoff = TimeSpan.FromSeconds(12);
+        private static readonly TimeSpan AuraObservationWindow = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan AuraSuppressionWindow = TimeSpan.FromSeconds(30);
+        private const int AuraAttemptThreshold = 3;
 
         private readonly GameStateService _state;
 
@@ -194,6 +219,12 @@ namespace CurePlease.Core.Modules
 
         private readonly Dictionary<string, DateTime> _lastFailure = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, DateTime> _shortRetry = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, PendingRemoval> _pendingRemovals = new Dictionary<string, PendingRemoval>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, AuraState> _auraStates = new Dictionary<string, AuraState>(StringComparer.OrdinalIgnoreCase);
+        private int _nextRemovalAttemptId;
+        private string _selfName = string.Empty;
+
+        public event Action<string> Log;
 
         public DebuffModule(GameStateService state)
         {
@@ -208,6 +239,9 @@ namespace CurePlease.Core.Modules
             _jaAttempted.Clear();
             _lastFailure.Clear();
             _shortRetry.Clear();
+            _pendingRemovals.Clear();
+            _auraStates.Clear();
+            _nextRemovalAttemptId = 0;
         }
 
         public void AddCandidates(GameSnapshot snapshot, CurePleaseSettings settings, List<ActionCandidate> candidates)
@@ -218,6 +252,7 @@ namespace CurePlease.Core.Modules
             }
 
             PlayerState pl = snapshot.Player;
+            _selfName = pl.Name;
 
             // Stage removal candidates so the addendum gate and the group-AoE pass
             // can rewrite them before they join the shared list.
@@ -272,11 +307,13 @@ namespace CurePlease.Core.Modules
             // PL could cast would work (a silenced PL cannot cast Silena on itself).
             if (pl.HasBuff(StatusEffect.Silence) && settings.Debuffs.PlSilenceItemEnabled)
             {
-                OfferItem(snapshot, settings, candidates, settings.Debuffs.PlSilenceItem, 1.10, "Silence");
+                OfferItem(snapshot, settings, candidates, settings.Debuffs.PlSilenceItem, 1.10,
+                    "Silence", StatusEffect.Silence);
             }
             else if (pl.HasBuff(StatusEffect.Doom) && settings.Debuffs.PlDoomItemEnabled)
             {
-                OfferItem(snapshot, settings, candidates, settings.Debuffs.PlDoomItem, 1.05, "Doom");
+                OfferItem(snapshot, settings, candidates, settings.Debuffs.PlDoomItem, 1.05,
+                    "Doom", StatusEffect.Doom);
             }
 
             // Divine Caress (WHM JA): fire before a removal so the cured target also
@@ -321,7 +358,7 @@ namespace CurePlease.Core.Modules
                 return;
             }
 
-            if (candidate.Category != ActionCategory.DebuffRemoval)
+            if (candidate.Category != ActionCategory.DebuffRemoval && candidate.Category != ActionCategory.Item)
             {
                 return;
             }
@@ -331,6 +368,10 @@ namespace CurePlease.Core.Modules
             {
                 _lastFailure.Remove(key);
                 _shortRetry.Remove(key);
+                if (candidate.RemovalBuff != 0)
+                {
+                    MarkRemovalPending(candidate, result);
+                }
             }
             else if (result.Outcome == CastOutcome.NotStarted || result.Outcome == CastOutcome.Interrupted
                 || result.Outcome == CastOutcome.Unknown)
@@ -362,6 +403,113 @@ namespace CurePlease.Core.Modules
 
             return _shortRetry.TryGetValue(key, out DateTime retry)
                 && DateTime.UtcNow - retry < TransientRetry;
+        }
+
+        private string RemovalKey(string targetName, StatusEffect effect)
+        {
+            string target = targetName == "<me>" ? _selfName : targetName;
+            return target + "|" + (int)effect;
+        }
+
+        private void MarkRemovalPending(ActionCandidate candidate, CastResult result)
+        {
+            string key = RemovalKey(candidate.TargetName, candidate.RemovalBuff);
+            if (!_pendingRemovals.TryGetValue(key, out PendingRemoval pending))
+            {
+                pending = new PendingRemoval();
+                _pendingRemovals[key] = pending;
+            }
+
+            TimeSpan window = candidate.Category == ActionCategory.Item
+                ? ItemVerificationWindow
+                : SpellVerificationWindow;
+            pending.VerifyUntil = DateTime.UtcNow + window;
+            pending.RetryUntil = DateTime.MinValue;
+            pending.Reported = false;
+            pending.SpellName = candidate.ActionName;
+            pending.AttemptId = ++_nextRemovalAttemptId;
+            pending.Recipients = result.Recipients ?? Array.Empty<string>();
+        }
+
+        private bool RemovalPending(string targetName, StatusEffect effect, string spellName)
+        {
+            DateTime now = DateTime.UtcNow;
+            if (RemovalSuppressed(spellName, now))
+            {
+                return true;
+            }
+
+            string key = RemovalKey(targetName, effect);
+            if (!_pendingRemovals.TryGetValue(key, out PendingRemoval pending))
+            {
+                return false;
+            }
+
+            if (now < pending.VerifyUntil || now < pending.RetryUntil)
+            {
+                return true;
+            }
+
+            if (!pending.Reported)
+            {
+                pending.Reported = true;
+                pending.RemainingReports++;
+                double delay = Math.Min(MaximumRepeatedBackoff.TotalSeconds, pending.RemainingReports * 3);
+                pending.RetryUntil = now + TimeSpan.FromSeconds(delay);
+                string recipients = pending.Recipients.Length == 0 ? "none reported" : string.Join(",", pending.Recipients);
+                Log?.Invoke("Debuffs: " + effect + " still present on "
+                    + (targetName == "<me>" ? _selfName : targetName)
+                    + " after a completed removal; retry delay " + delay.ToString("0")
+                    + "s; landing targets: " + recipients + ".");
+                TrackAuraReport(pending, now);
+            }
+
+            return pending.RetryUntil > now;
+        }
+
+        private bool RemovalSuppressed(string spellName, DateTime now)
+        {
+            return spellName != null && _auraStates.TryGetValue(spellName, out AuraState state)
+                && now < state.SuppressUntil;
+        }
+
+        private void TrackAuraReport(PendingRemoval pending, DateTime now)
+        {
+            if (string.IsNullOrEmpty(pending.SpellName))
+            {
+                return;
+            }
+
+            if (!_auraStates.TryGetValue(pending.SpellName, out AuraState state))
+            {
+                state = new AuraState { FirstReportUtc = now };
+                _auraStates[pending.SpellName] = state;
+            }
+
+            if (now - state.FirstReportUtc > AuraObservationWindow)
+            {
+                state.FirstReportUtc = now;
+                state.ReportedAttempts = 0;
+                state.LastAttemptId = 0;
+            }
+
+            if (state.LastAttemptId == pending.AttemptId)
+            {
+                return;
+            }
+
+            state.LastAttemptId = pending.AttemptId;
+            state.ReportedAttempts++;
+            if (state.ReportedAttempts < AuraAttemptThreshold || now < state.SuppressUntil)
+            {
+                return;
+            }
+
+            state.SuppressUntil = now + AuraSuppressionWindow;
+            state.ReportedAttempts = 0;
+            Log?.Invoke("Debuffs: " + pending.SpellName + " suppressed for "
+                + AuraSuppressionWindow.TotalSeconds.ToString("0") + "s after " + AuraAttemptThreshold
+                + " completed removals left debuffs present; aura suspected. One probe will be allowed afterward.");
         }
 
         /// <summary>
@@ -574,10 +722,13 @@ namespace CurePlease.Core.Modules
             List<ActionCandidate> candidates,
             string itemName,
             double severity,
-            string debuff)
+            string debuff,
+            StatusEffect effect)
         {
             if (!RemovalItemIds.TryGetValue(itemName, out int itemId)
-                || !_state.GetOwnedItemIds().Contains(itemId))
+                || !_state.GetOwnedItemIds().Contains(itemId)
+                || RemovalPending(snapshot.Player.Name, effect, itemName)
+                || RemovalOnBackoff(itemName, "<me>"))
             {
                 return;
             }
@@ -588,6 +739,7 @@ namespace CurePlease.Core.Modules
                 Score = settings.Priorities.DebuffWeight * severity,
                 ActionName = itemName,
                 TargetName = "<me>",
+                RemovalBuff = effect,
                 Description = string.Format("{0} -> <me> ({1})", itemName, debuff),
             });
         }
@@ -618,13 +770,23 @@ namespace CurePlease.Core.Modules
             // Sleep/Sleep2: woken by any cure landing on the target. Never on the
             // PL — a sleeping PL cannot cast (the rest of the scan is pointless
             // then too: asleep means no spells at all).
+            bool sleep = HasBuff(buffs, StatusEffect.Sleep);
+            bool sleep2 = HasBuff(buffs, StatusEffect.Sleep2);
+            StatusEffect sleepEffect = sleep2 ? StatusEffect.Sleep2 : StatusEffect.Sleep;
+            if (!sleep && !sleep2)
+            {
+                _pendingRemovals.Remove(RemovalKey(targetName, StatusEffect.Sleep));
+                _pendingRemovals.Remove(RemovalKey(targetName, StatusEffect.Sleep2));
+            }
+
             if (!isSelf
                 && settings.Debuffs.WakeSleepEnabled
                 && settings.Debuffs.EnabledRemovals.Contains("Sleep")
-                && (HasBuff(buffs, StatusEffect.Sleep) || HasBuff(buffs, StatusEffect.Sleep2)))
+                && (sleep || sleep2))
             {
                 EliteAPI.ISpell wake = SpellBook.IsCastable(_state, settings.Debuffs.WakeSleepSpell, pl.MP);
-                if (wake != null && !RemovalOnBackoff(wake.Name[0], targetName))
+                if (wake != null && !RemovalOnBackoff(wake.Name[0], targetName)
+                    && !RemovalPending(targetName, sleepEffect, wake.Name[0]))
                 {
                     candidates.Add(new ActionCandidate
                     {
@@ -632,6 +794,7 @@ namespace CurePlease.Core.Modules
                         Score = settings.Priorities.DebuffWeight * 0.92 * priority,
                         ActionName = wake.Name[0],
                         TargetName = targetName,
+                        RemovalBuff = sleepEffect,
                         Description = string.Format("{0} -> {1} (wake)", wake.Name[0], targetName),
                     });
                 }
@@ -639,12 +802,14 @@ namespace CurePlease.Core.Modules
 
             foreach (Removal removal in Removals)
             {
-                if (!settings.Debuffs.EnabledRemovals.Contains(SettingName(removal)))
+                if (!HasBuff(buffs, removal.Debuff))
                 {
+                    _pendingRemovals.Remove(RemovalKey(targetName, removal.Debuff));
                     continue;
                 }
 
-                if (!HasBuff(buffs, removal.Debuff))
+                if (!settings.Debuffs.EnabledRemovals.Contains(SettingName(removal))
+                    || RemovalPending(targetName, removal.Debuff, removal.Spell))
                 {
                     continue;
                 }
@@ -669,6 +834,7 @@ namespace CurePlease.Core.Modules
                     Score = settings.Priorities.DebuffWeight * removal.Severity * priority,
                     ActionName = spell.Name[0],
                     TargetName = targetName,
+                    RemovalBuff = removal.Debuff,
                     Description = string.Format("{0} -> {1} ({2})", spell.Name[0], targetName, removal.Debuff),
                 };
 
