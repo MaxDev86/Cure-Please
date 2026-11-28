@@ -108,10 +108,10 @@ pianissimo targets already exist in legacy Form2).
   and a re-apply pass before SV wears (~20 s), party SV durations reach
   ~18 min.
 - The guide explicitly warns third-party timers are unreliable (gear not
-  picked up, lag). The bot must track **its own conservative duration
-  estimates per character** (base × known multipliers the *bot itself*
-  applied: Troubadour, Clarion, Marcato) and refresh with margin, rather
-  than trusting external timers.
+  picked up, lag). The bot tracks conservative duration estimates per recipient
+  and refreshes with margin rather than trusting external timers. Estimates apply
+  Troubadour to every song, but Soul Voice/Marcato duration multipliers only to
+  Hymnus, Mazurka, and Scherzo. Exact local memory/packet timers override estimates.
 - Relevant existing API surface: party-member song buffs are visible in
   buff data (same mechanism as debuff tracking — addon packet 0x076 today;
   see legacy-assessment.md section 3). Duration remaining is NOT in buff
@@ -156,156 +156,108 @@ they are always the lowest-duration song on the player.
   Lullaby should use Gjallarhorn/Marsyas (accuracy), not harp.
 - Song debuff duration also benefits from Song Duration+ gear.
 
-## Engine design implications (checklist for implementation)
+## Implemented engine architecture (V4)
 
-Implemented in `src/CurePlease/Core/Modules/BardModule.cs` (v2, headless-tested
-69 checks incl. engine gates). Deviations from the original checklist are noted.
+The current implementation is split across `BardModule.cs`,
+`BardModule.Plans.cs`, `BardModule.Maintenance.cs`, `BardModule.Recipients.cs`,
+`BardModule.Enemies.cs`, `BardSongPlan.cs`, and `BardSlotPlanner.cs`. The external
+`D:\Code\tmp\BardTest` harness covers the pure planner and the real executor.
 
-- [x] Per-character song-slot model: ordered slots, which song, estimated
-      expiry. Simplified: the "slot source" (base/Clarion/instrument) is not
-      tracked — presence is observed from real buff data every tick, and
-      trimming the tracked list to the observed family count enforces the
-      overwrite-lowest-duration rule implicitly.
-- [x] JA sequencing through the shared action queue: NiTro → songs;
-      Marcato → MarcatoSong; Clarion Call before 3rd-slot songs; Pianissimo →
-      single-target songs. Each step is verified by the JA buff appearing on
-      the PL (10 s verify window), not by a blind wait — a blocked JA falls
-      back to singing without it instead of stalling.
-- [x] Refresh policy: resing when estimated remaining < margin; resing
-      same song is always safe (overwrite-same rule). Estimates use only
-      multipliers the bot itself applied (Troubadour ×2).
-- [x] Recovery policy: missing configured songs are re-sung from observed
-      buff counts (PL from memory, own party via the addon); Pianissimo-based
-      single-target recovery for configured pairs; dummy songs are only
-      prepended when ALL song buffs are gone (death/zone/full dispel).
-- [x] Range gate: 9.9 yalms (configurable); member-triggered re-sings are
-      skipped for out-of-range members, Pianissimo pairs are range-checked.
-      Deviation: no central-target selection — party songs are always sung
-      on self.
-- [x] Config: ordered rotation + dummy list + clarion song + pianissimo
-      pairs (`BardSettings`), replacing the legacy flat combo boxes. Legacy
-      song1–4/dummy1–2 combo indices are mapped by the importer (separator
-      rows accounted for; "Godess's Hymnus" typo and trailing-space names
-      corrected). Note: the legacy clarionSong combo was never persisted
-      (dead UI), so there is nothing to import for it.
-- [x] Bard must not starve healing: songs/JAs are candidates with
-      `Priorities.SongWeight` (default 25, above buff upkeep 20, below
-      cures); JA prep steps score SongWeight + 10 so sequencing falls out of
-      the same scoring rule.
+- **Immutable plans, persistent execution.** Rebuilds, AoE maintenance,
+  single-member recovery, and Pianissimo overrides use immutable plan/step
+  definitions. Runtime state tracks dispatch, execution, JA verification,
+  landing verification, retry, completion, and cancellation. Losing global
+  arbitration reoffers the same step without consuming an attempt; Pause,
+  Stop, detach, shutdown, zone, profile changes, and BRD death cancel safely.
+- **Pure per-step slot simulation.** Every rebuild/recovery step carries an
+  explicit instrument role and expected next recipient state. Base, instrument,
+  and Clarion provenance is retained. A final-state proof rejects unintended
+  overwrites. Honor March requires Marsyas; Aria requires Loughnashade 119 II/III,
+  and its slot-opening effect counts only in a valid position.
+- **Canonical rebuilds.** `Middle` uses immediate NiTro and good x2 → dummies →
+  remaining real songs, including the post-Clarion dummy. `First` fills all base
+  slots, adds the Clarion dummy when needed, then applies Soul Voice/NiTro before
+  the real pass. Sequential dummy reuse is allowed; simultaneous dummy slots
+  require distinct names. Dummies are never used for routine maintenance.
+- **Conservative maintenance.** Same-song refreshes require current buff evidence.
+  A different song is allowed only when observed count and capacity prove that no
+  overwrite is possible, or the simulator proves the overwrite. Unknown full
+  capacity remains blocked with a bounded diagnostic. Clarion overflow cannot be
+  reopened while Clarion Call is unavailable, and stale tracking alone never
+  proves that its song is still active.
+- **Full-maintenance NiTro anchor.** The BRD's desired AoE set and exact family
+  timers determine a full refresh or Soul Voice upgrade pass. NiTro is offered only
+  for that pass and only when both Nightingale and Troubadour are ready. Live
+  recasts, including merit-reduced values, remain authoritative.
+- **Correct duration mechanics.** Troubadour doubles duration. Soul Voice and
+  Marcato multiply duration only for Hymnus, Mazurka, and Scherzo (2.0x and 1.5x);
+  Soul Voice's ordinary-song benefit is potency, not generic duration doubling.
+  Marcato is suppressed under Soul Voice and otherwise reserved for its configured
+  song. Lullaby estimates use 30/60-second bases. Exact local duplicate-family
+  timers are associated with tracked songs by estimated expiry order rather than
+  giving every tier the family's minimum timer.
+- **Per-recipient reconciliation.** `RecipientKey` uses server id plus display
+  name. Alive, selected, in-party, visible, zone, and range gates are checked before
+  targeted work. Zero-song and confidently known partial states can recover through
+  Pianissimo plans; unknown visibility, equal counts with unknown identities, and
+  uncertain displacement cannot become zero-song or overwrite evidence. Member
+  death clears only that member; BRD death clears self.
+- **Ordered Pianissimo continuation.** Fresh AoE plans link their configured target
+  overrides so restoration cannot be indefinitely preempted. Continuations wait for
+  a fresh post-AoE recipient observation. Maintenance simulates the recipient's
+  actual songs and restores only an override that the pass would displace; an
+  unaffected same-song refresh does not re-sing it. Intentional displacement is
+  remembered to prevent immediate AoE repair loops.
+- **Family-aware enemy state.** Active debuffs key by `(mob_id, family)`; cast
+  history keys by `(mob_id, spell_id)`. State survives A→B→A target switches.
+  Landed, resisted, no-effect, immune, and unknown action3 outcomes stay distinct:
+  resists get bounded per-spell backoff, no-effect preserves a stronger tier, and
+  only explicit immunity suppresses future casts. Death, expiry, zone, dispel, and
+  mob identity reuse clear the appropriate state.
+- **Shared engine boundaries.** All packet decoding stays in CurePlease3.lua. The
+  addon sends caster/spell-correlated cast outcomes and typed per-target `action3`
+  landings; `action2` remains a compatibility fallback. The cast bar is never read
+  for outcomes. Songs and JAs remain ordinary candidates in the serialized engine,
+  and this BRD's cures are suppressed only while its party rotation is active.
 
-## v2 additions (Singer addon parity — see "Singer comparison" below)
+### Current limits and live-QA gates
 
-- [x] Instrument-aware slot model (`BardSettings.OwnedInstruments`, empty =
-      auto-detect). Table: Daurdabla(90/99) +2; Daurdabla(75–85)/Blurred
-      Harp(+1)/Terpander/Loughnashade II +1; Loughnashade III +2.
-      **Marsyas and Gjallarhorn grant NO additional song slots** (+0 —
-      potency/duration instruments; an earlier draft of the table wrongly
-      credited them with +2). Honor March gated on Marsyas,
-      Aria of Passion on any Loughnashade (family `Aria` = buff 213).
-      The declared list is the source of truth (slots = 2 + best bonus in
-      the list; GearSwap equips per song). Auto-detect — equipped Range slot
-      via FFXI.Memory `GetEquippedItem` (live-verified), then best owned
-      instrument — only runs when nothing is declared. When the settings UI
-      gains an instrument control it should be a checkbox list, not a
-      dropdown. The legacy v2-alpha singular `Instrument` JSON key migrates
-      into the list on load.
-- [x] Dummy-fill trigger extended: dummies are also sung when the instrument
-      grants more slots than the real rotation fills (spare slots = permanent
-      padding, Singer parity), capped to the free slot count. Real songs are
-      capped to the base slots, plus one when Clarion Call is enabled/active.
-      Cold-start **Middle** with four base slots is good x2 → dummy x2 → good
-      x2; a fifth real song becomes good x2 → dummy x2 → good x2 → Clarion →
-      dummy → good 5. **First** with a fifth song uses dummy x4 → Clarion →
-      dummy 5 → NiTro → good x5, delaying NiTro so dummy casts do not consume
-      its 60-second window. First falls back to four real songs when Clarion
-      is unavailable, and to Middle when fewer than five dummies are configured.
-      The positional walk accepts confirmed landings or observed buff counts;
-      after the dummy phase it also re-sings tracked songs whose buffs were
-      overwritten, including the reused post-Clarion dummy.
-- [x] During any party-song rotation the engine suppresses this BRD's cures,
-      including BRD/WHM and Cure-based sleep recovery; they resume afterward.
-      Soul Voice suppresses Marcato because its +100% song effect is superior
-      and does not stack with Marcato's +50%. Otherwise Marcato carries a
-      named prep intent, preventing Pianissimo/enemy songs from consuming it.
-- [x] Soul Voice (`UseSoulVoice`, opt-in — 1 h recast): offered before a
-      refresh pass when enabled; songs tracked with `WithTroubadour` /
-      `WithSoulVoice` flags are re-sung while the JA is up when they predate
-      it (Singer's nt/sv upgrade flags). Duration estimate ×2 per active JA.
-- [x] Enemy debuff songs (`EnemyDebuffSongs`): Elegy/Nocturne/Threnody/
-      Lullaby families on the battle target (`<t>`). Timer-based tracking
-      with base durations (enemy debuffs are unreadable from memory);
-      re-sing on expiry or target switch. Magic Finale is not supported
-      (no trackable debuff). Sleep-lock via Lullaby works by configuration.
-- [x] Incapacitation gates (engine level): sleep/petrify/stun/charm/terror
-      block everything; silence/mute/Omerta block spells (items exempt);
-      amnesia/impairment block job abilities.
-- [x] Addon action landings (0x028): the Windower addon reports caster and
-      per-target recipients (`CUREPLEASE_action2_<caster>_<spellId>_<names>`),
-      routed only to that caster's instance. Spell-id correlation works whether
-      the landing arrives before or after cast feedback; a confirmed landing on
-      a member suppresses "member missing song" re-sings for 15 s while the
-      0x076 buff packet lags. Legacy anonymous action messages remain accepted.
-      Ashita addon does not send landing reports (raw packet parsing; landing
-      data degrades gracefully).
-- [x] Pianissimo per-target song lists: multiple `PianissimoTargets` entries
-      may share one target name; each song is tracked independently.
-
-Known v2 limits: instrument-granted songs (Honor March via Marsyas, Aria of
-Passion via Loughnashade) skip the known/level gates entirely — the client's
-known-spell mask only contains them while the instrument is equipped, and
-GearSwap equips it mid-cast, so the check can never pass at decision time; the
-instrument gate (declared/owned) is the availability check instead, with the
-recast timer still honored. Honor March is additionally absent from some
-resource DB versions, in which case it is offered with no DB checks at all.
-Either way a song that keeps failing is disabled for the session after 3
-consecutive failures. Pianissimo pairs require buff visibility on the
-target (self, monitored process, or addon party data) — timer-only tracking
-for outside targets was deliberately not built (unreliable per the guide).
-Enemy songs assume the battle target is a mob (`/ma ... <t>` on a player
-target is harmless but wasteful).
+- Three or more recipient deficits settle for two seconds and then remain safely
+  blocked with a diagnostic; an automatic party-wide destructive rebuild is not yet
+  implemented.
+- `GameSnapshot` does not carry addon observation timestamps. Recipient freshness
+  therefore distinguishes visible/unavailable data but is not a complete stale-age
+  model.
+- Instrument swaps, every Clarion persistence/loss case, retail slot-source behavior,
+  Pianissimo displacement, and live `action3` loading still require in-game QA. Lua
+  syntax cannot be checked by the .NET harness.
+- Instrument-granted songs skip the known/level mask because GearSwap equips their
+  instrument only mid-cast. Declared/equipped instrument capability and recast are
+  the gates; repeated genuine failures disable a song for the session.
+- Party packet `0x076` has no timestamps, so non-local recipients use landing-time
+  estimates. Out-of-party monitored characters are never assumed to be in range.
 
 ## Singer comparison (why the design diverges)
 
-Singer (Windower lua, Ivaar) is packet-driven: it estimates every song's
-expiry per target from 0x028/0x029 packets and a large gear/JP duration
-table (`song_timers.lua`). CurePlease instead observes real buff presence
-(PL from memory, party via the addon) and only estimates durations to
-refresh *ahead* of wear — dispels, zoning, and overwrite rules need no
-modeling. Singer's instrument tables predate Loughnashade (Prime weapon,
-item ids 22304–22307; stage II grants +1 song slot, stage III +2 and frees
-Aria of Passion outside Sortie), which is why it miscomputes slots for
-Loughnashade users — our table includes it, and the equipped stage is read
-directly from the equipment table.
+Singer (Windower lua, Ivaar) estimates expiry from packets and a gear/JP duration
+table. CurePlease observes real buff presence, uses exact local timers when
+available, and retains conservative per-recipient estimates elsewhere. Its slot
+planner additionally models instrument/Clarion provenance and refuses uncertain
+overwrites. Singer's instrument tables predate Loughnashade; CurePlease declares
+the exact stage (119 II = +1/Aria, 119 III = +2/Aria), with equipped-item reading
+only as the no-declaration fallback.
 
 ## GearSwap contract (dummy songs)
 
 CurePlease sends only /ma and /ja commands — equipment is the player-side
-lua's job. The cold-start pass depends on one contract:
+lua's job. Rebuild/recovery plans depend on one contract:
 
-**Dummy songs must be songs the player's GearSwap lua equips the multi-song
-instrument (Daurdabla etc.) for, WITHOUT duration gear.** Dummies are the
-overwrite targets; if a dummy gets the full duration set it outlives real
-songs and the positional overwrite math breaks.
+**Dummy songs must use the multi-song instrument WITHOUT duration gear.** Dummies
+are the overwrite targets; full-duration dummies invalidate the simulation.
 
-Reference implementation (user-verified): the user's Mote-Include v2 BRD lua
-(`<Character>_BRD.lua`) lines 423–424 —
-
-```lua
-sets.midcast['Army\'s Paeon']    = set_combine(sets.precast.FC.BardSong, {range=info.ExtraSongInstrument})
-sets.midcast['Army\'s Paeon II'] = set_combine(sets.precast.FC.BardSong, {range=info.ExtraSongInstrument})
-```
-
-with `info.ExtraSongInstrument = 'Daurdabla'` / `info.ExtraSongs = 2`
-(lines 177–179). Honor March routes to Marsyas (lines 407, 905–907,
-961–963); everything else gets Gjallarhorn + the duration set (429/450).
-
-Consequences:
-
-- The user's `DummySongs` setting must list exactly the songs their lua
-  special-cases (for this lua: `Army's Paeon`, `Army's Paeon II`).
-- Mote-Include's `state.SongMode` (None/Placeholder) macro toggle is NOT
-  required — the midcast overrides above apply regardless of mode.
-- Because GearSwap swaps Daurdabla in only mid-cast, the equipped slot
-  alone never shows the extra slots → the user must declare
-  `OwnedInstruments` in settings.json (e.g. `["Marsyas", "Daurdabla"]`)
-  for the engine to plan 4 slots and gate Honor March correctly.
+For the user's Mote-Include BRD lua, the named `sets.midcast['Army\'s Paeon']`
+overrides equip `info.ExtraSongInstrument` without the duration set. Configure the
+same dummy names in Cure-Please and declare the exact instrument stages GearSwap
+can use, for example `["Marsyas", "Daurdabla (99)"]`. Ambiguous `"Daurdabla"`
+and `"Loughnashade"` declarations intentionally block multi-slot plans until the
+user selects a stage. Cure-Please never scans inventory to infer GearSwap behavior.

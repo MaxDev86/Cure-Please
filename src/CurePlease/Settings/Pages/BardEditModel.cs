@@ -22,6 +22,9 @@ namespace CurePlease.Settings.Pages
         public ObservableCollection<string> EnemyDebuffSongs { get; }
         public ObservableCollection<PianissimoTarget> PianissimoTargets { get; }
 
+        public string MigrationWarning => string.Join(Environment.NewLine, BardSettingsMigration.GetIssues(Settings));
+        public bool HasMigrationWarning => MigrationWarning.Length != 0;
+
         public event PropertyChangedEventHandler PropertyChanged;
 
         public BardEditModel(BardSettings settings)
@@ -45,6 +48,13 @@ namespace CurePlease.Settings.Pages
                 .Where(p => !string.IsNullOrWhiteSpace(p.Song) && !string.IsNullOrWhiteSpace(p.Target))
                 .Select(p => new PianissimoTarget { Song = p.Song.Trim(), Target = p.Target.Trim() })
                 .ToList();
+        }
+
+        public void RefreshMigrationWarnings()
+        {
+            Commit();
+            Notify(nameof(MigrationWarning));
+            Notify(nameof(HasMigrationWarning));
         }
 
         private void Notify(string name)

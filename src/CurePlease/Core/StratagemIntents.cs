@@ -244,6 +244,12 @@ namespace CurePlease.Core
                 case StatusEffect.Marcato:
                     return BardModule.FamilyOf(spellName) != 0;
 
+                case StatusEffect.Pianissimo:
+                    StatusEffect family = BardModule.FamilyOf(spellName);
+                    return family != 0 && family != StatusEffect.Requiem && family != StatusEffect.Elegy
+                        && family != StatusEffect.Nocturne && family != StatusEffect.Threnody
+                        && family != StatusEffect.Lullaby;
+
                 default:
                     return false;
             }

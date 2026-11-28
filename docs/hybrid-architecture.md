@@ -78,6 +78,15 @@ attach handshake, anonymous packets, or another tab's traffic. Completed removal
 verify the intended debuff against fresh state before repeating; item removals use
 a five-second verification window so a stale Silence read cannot consume duplicates.
 
+CurePlease3.lua remains the only packet decoder. Its `casting3` feed correlates cast
+start/finish/interruption by caster and spell; `action3` adds target server id,
+result code, message id, and landed/resisted/no-effect/immune/unknown outcome for
+each recipient. The .NET listener parses that typed UDP payload but never decodes
+game packets. Bard plans use these reports for reconciliation: completion alone does
+not prove an enemy debuff landed, and unknown target outcomes never become dispel,
+immunity, or overwrite evidence. `action2` name-only reports remain a compatibility
+fallback.
+
 ## Risks and honest costs
 
 - **Monthly client updates** can break every FFXiMain anchor at once. Windower

@@ -96,6 +96,29 @@ grouped under non-selectable headers in the nav list:
   Scholar, Bard, Geomancy. Generic healing must never be filed
   under a job page — none of the cure/debuff modules check the job.
 
+## Bard page — plan capabilities (V4)
+
+The Bard page exposes the ordered **base** party rotation and a separate Clarion
+overflow song. Entries beyond base capacity are ignored with a diagnostic. Dummy
+placement selects the rebuild template only; routine maintenance never inserts
+dummies. Pianissimo rows remain ordered target overrides, and enemy rows accept
+only offensive debuff songs.
+
+Owned Instruments is a stage/version-aware declaration of what GearSwap can equip.
+Choices distinguish Daurdabla (90/95) from (99), and Loughnashade Incomplete, 119,
+119 II, and 119 III. Empty means **currently equipped Range item only**, never an
+inventory scan. Legacy ambiguous `"Daurdabla"` and `"Loughnashade"` entries show
+an inline migration warning and block affected multi-slot plans until resolved.
+Legacy five-song profiles migrate the fifth entry to Clarion Song only when that
+mapping is unambiguous; conflicts remain visible for user resolution.
+
+Timing controls retain the 180-second duration fallback and 30-second refresh
+margin. Troubadour doubles estimates; Soul Voice/Marcato duration scaling applies
+only to Hymnus, Mazurka, and Scherzo. Exact local timers take precedence. NiTro,
+Soul Voice, Marcato, Clarion Call, and Pianissimo are plan prerequisites verified
+through live buffs and recasts, not cast-bar timing. No additional settings panel
+is required for plan diagnostics; they use the existing bounded decision log.
+
 ## Scholar page — Rapture (shipped)
 
 Rapture (SCH 55 White Grimoire stratagem; from /SCH it additionally needs a

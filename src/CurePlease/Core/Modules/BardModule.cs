@@ -10,50 +10,32 @@ namespace CurePlease.Core.Modules
     /// Bard song engine (docs/bard-design-notes.md).
     ///
     /// Key mechanics implemented:
-    ///  - Songs are tracked per scope ("&lt;me&gt;" = party AoE rotation, otherwise a
-    ///    Pianissimo target) as an ordered list of (name, family, landed-at, duration) —
-    ///    the slot model in miniature. Trimming against the observed family buff count
-    ///    handles expiry/dispel; the overwrite-lowest-duration and overwrite-same rules
-    ///    make re-singing always safe.
-    ///  - Detection is presence-based, not timer-based: the bard's own buffs come from
-    ///    memory every tick, party members from the addon. Exact remaining times from
-    ///    local 0x63 packets drive PL refreshes when available; configured duration
-    ///    estimates are the fallback for other recipients. Estimates only refresh
-    ///    BEFORE a song wears (no gap), never as the sole source of truth.
-    ///  - JA sequencing is verified: a prep JA (Nightingale/Troubadour/Marcato/Clarion
-    ///    Call/Pianissimo) is offered, then the dependent song is held until the JA buff
-    ///    is actually visible on the PL — legacy flaw 2.11 (blind 1.5 s JA wait) is not
-    ///    repeated. If the JA never lands (blocked), its recast timer prevents spam and
-    ///    the songs proceed without it.
-    ///  - Range gate: AoE songs assume 9.9 yalms; a song offered only for an addon-visible
-    ///    member is skipped when that member is out of range.
-    ///  - Real songs are capped to the available slots; Clarion enables only one overflow
-    ///    song. Cold-start dummies are sacrificial: Middle uses good x2 → dummy x2 →
-    ///    good x2, with one dummy between Clarion and good song 5. First fills all base
-    ///    slots, adds the Clarion dummy, then delays NiTro until the real-song pass.
-    ///    The BRD's cures stay suppressed until the party rotation completes.
-    ///  - Instrument-aware slot model: the declared OwnedInstruments list (Marsyas,
-    ///    Gjallarhorn, Daurdabla, Blurred Harp, Terpander, Loughnashade) sets the slot
-    ///    count; Clarion Call adds one while active. Only Daurdabla, Terpander, Blurred
-    ///    Harp, and Loughnashade grant additional song slots — Marsyas and Gjallarhorn
-    ///    are potency/duration instruments. Honor March requires Marsyas, Aria of
-    ///    Passion requires Loughnashade. Cure-Please only sends /ma and /ja — the
-    ///    player's GearSwap lua owns equipment (including singing dummies WITHOUT the
-    ///    duration midcast set, which is what guarantees the overwrite targets the
-    ///    dummies), so declared instruments are trusted over the live equipped state.
-    ///  - Soul Voice (opt-in): offered before a refresh pass when enabled, and active
-    ///    songs not sung under Soul Voice / Troubadour are re-sung to lock in the
-    ///    doubled duration (Singer's sv/nt upgrade flags). Marcato is skipped under
-    ///    Soul Voice; otherwise its claim reserves it for the configured song.
-    ///  - Enemy songs (Elegy/Nocturne/Threnody/Lullaby on the battle target) are
-    ///    timer-tracked — enemy debuffs are not readable from memory.
-    ///  - Addon action landings (0x028) give a 15 s grace window before a member whose
-    ///    buff packet lags is treated as missing a song.
+    ///  - Songs are tracked per recipient as ordered (name, family, landed-at, duration,
+    ///    slot-source) records. Observed family counts reconcile expiry/dispel; the pure
+    ///    slot planner must prove every different-song overwrite. Unknown provenance or
+    ///    uncertain capacity blocks destructive maintenance rather than guessing.
+    ///  - Persistent plan definitions own rebuild, maintenance, recipient recovery, and
+    ///    Pianissimo continuation steps. Dispatch/execution correlation, observed JA buffs,
+    ///    action3 landings, retries, and lifecycle cancellation drive the shared executor.
+    ///  - Detection is presence-based, not cast-bar-based. Local exact remaining times come
+    ///    from client memory with the addon 0x63 feed as fallback; other recipients use
+    ///    configured landing-time estimates. Duplicate-family timers associate by expiry order.
+    ///  - Real songs are capped to the available slots; Clarion enables one overflow song.
+    ///    Dummies occur only in rebuild/recovery plans. Maintenance NiTro requires a full
+    ///    refresh/upgrade anchor and both component abilities ready.
+    ///  - Declared stage-aware instruments define GearSwap capability; an empty list reads
+    ///    only the currently equipped range item. Cure-Please sends /ma and /ja, never gear
+    ///    commands. Honor March requires Marsyas and Aria of Passion requires Loughnashade.
+    ///  - Troubadour doubles duration. Soul Voice/Marcato duration scaling applies only to
+    ///    Hymnus/Mazurka/Scherzo; Soul Voice potency upgrades suppress Marcato.
+    ///  - Enemy family state persists per mob across target switches. Per-spell action3
+    ///    outcomes distinguish landed, resisted, no-effect, immune, and unknown results.
+    ///  - The singing BRD's cures stay suppressed until the party rotation completes.
     ///
     /// Songs the resource DB cannot resolve (Honor March without Marsyas data) are still
     /// offered, but three consecutive failures disable that song for the session.
     /// </summary>
-    public sealed class BardModule : IDecisionModule
+    public sealed partial class BardModule : IDecisionModule
     {
         private const byte JobBard = 10;
 
@@ -87,11 +69,12 @@ namespace CurePlease.Core.Modules
             public StatusEffect Family;
             public DateTime LandedUtc;
             public double DurationSeconds;
+            public BardSlotSource SlotSource;
 
             /// <summary>Sung while Troubadour was up (double duration locked in).</summary>
             public bool WithTroubadour;
 
-            /// <summary>Sung while Soul Voice was up (double duration + potency locked in).</summary>
+            /// <summary>Sung while Soul Voice was up (potency locked in; duration only for Hymnus/Mazurka/Scherzo).</summary>
             public bool WithSoulVoice;
         }
 
@@ -102,16 +85,23 @@ namespace CurePlease.Core.Modules
             public double DurationSeconds;
             public bool WithTroubadour;
             public bool WithSoulVoice;
+            public BardSlotSource SlotSource;
 
             /// <summary>Enemy-song target server id (0 for party/pianissimo songs).</summary>
             public uint TargetId;
+            public int SongId;
+            public string TargetName;
         }
 
-        /// <summary>Believed state of one debuff song on the battle target (timer-based: enemy buffs are unreadable).</summary>
+        /// <summary>One confirmed active family tier on one mob.</summary>
         private sealed class EnemySongState
         {
-            public uint TargetId;
+            public int ActiveTierSongId;
+            public string SongName;
+            public string MobName;
             public DateTime ExpiresUtc;
+            public DateTime LastConfirmedUtc;
+            public int PotencyEvidence;
         }
 
         /// <summary>Per-tick song availability derived from the instrument model.</summary>
@@ -125,6 +115,7 @@ namespace CurePlease.Core.Modules
 
             public bool HonorMarch;
             public bool AriaOfPassion;
+            public bool HasUnresolvedInstrument;
             public string InstrumentName;
         }
 
@@ -150,12 +141,17 @@ namespace CurePlease.Core.Modules
 
         private readonly Dictionary<ActionCandidate, SongContext> _pending = new Dictionary<ActionCandidate, SongContext>();
 
-        /// <summary>Family -> believed debuff state on the battle target.</summary>
-        private readonly Dictionary<StatusEffect, EnemySongState> _enemySongs = new Dictionary<StatusEffect, EnemySongState>();
+        /// <summary>Confirmed active family state, retained independently for each mob.</summary>
+        private readonly Dictionary<(uint MobId, StatusEffect Family), EnemySongState> _enemySongs =
+            new Dictionary<(uint MobId, StatusEffect Family), EnemySongState>();
 
         /// <summary>Family -> (when, who received it) of the last addon-confirmed song landing.</summary>
         private readonly Dictionary<StatusEffect, KeyValuePair<DateTime, HashSet<string>>> _landings =
             new Dictionary<StatusEffect, KeyValuePair<DateTime, HashSet<string>>>();
+
+        private readonly object _actionEventGate = new object();
+        private readonly Queue<ActionLanding> _actionEvents = new Queue<ActionLanding>();
+        private const int MaxActionEvents = 64;
 
         /// <summary>Family and time of the last song this module executed (correlates addon landings).</summary>
         private StatusEffect _lastSongFamily;
@@ -217,6 +213,7 @@ namespace CurePlease.Core.Modules
         /// </summary>
         public void OnZoneChanged()
         {
+            ResetPlanExecution("Zone");
             _sung.Clear();
             _lastAttempt.Clear();
             _shortRetry.Clear();
@@ -224,7 +221,17 @@ namespace CurePlease.Core.Modules
             _jaAttempted.Clear();
             _pending.Clear();
             _enemySongs.Clear();
+            _enemyCastHistory.Clear();
+            _configuredEnemySongs.Clear();
+            _recipients.Clear();
             _landings.Clear();
+            _tickActionEvents = Array.Empty<ActionLanding>();
+            _partyDeficitSince = DateTime.MinValue;
+            lock (_actionEventGate)
+            {
+                _actionEvents.Clear();
+            }
+
             _lastSongFamily = 0;
             _lastSongCastUtc = DateTime.MinValue;
             _coldStartPass = false;
@@ -239,6 +246,7 @@ namespace CurePlease.Core.Modules
             // collection belonged to candidates that were not selected.
             _pending.Clear();
             IsPartyRotationActive = false;
+            _tickActionEvents = DrainActionEvents();
 
             BardSettings bard = settings.Bard;
             PlayerState pl = snapshot.Player;
@@ -249,6 +257,14 @@ namespace CurePlease.Core.Modules
             }
 
             SongAvailability availability = ComputeAvailability(bard, pl);
+            RefreshEnemySongCatalog(bard);
+            PruneEnemySongs(snapshot);
+            ProcessObservedActions(snapshot, settings);
+            ReconcileRecipients(snapshot, settings, availability);
+            if (TryAddPlanCandidates(snapshot, settings, availability, candidates))
+            {
+                return;
+            }
 
             // Single-target top-ups and enemy debuffs interleave freely with the party
             // rotation; the engine picks one action per tick by score.
@@ -339,10 +355,11 @@ namespace CurePlease.Core.Modules
 
             bool troubadour = pl.HasBuff(StatusEffect.Troubadour);
             bool soulVoice = pl.HasBuff(StatusEffect.Soul_Voice);
+            bool marcatoActive = pl.HasBuff(StatusEffect.Marcato);
             _pending[candidate] = new SongContext
             {
                 Family = FamilyOf(songName),
-                DurationSeconds = bard.BaseDurationSeconds * (troubadour ? 2 : 1) * (soulVoice ? 2 : 1),
+                DurationSeconds = EstimateSongDurationSeconds(songName, bard.BaseDurationSeconds, troubadour, soulVoice, marcatoActive),
                 WithTroubadour = troubadour,
                 WithSoulVoice = soulVoice,
             };
@@ -651,18 +668,14 @@ namespace CurePlease.Core.Modules
         private void AddEnemySongCandidates(GameSnapshot snapshot, CurePleaseSettings settings, SongAvailability availability, List<ActionCandidate> candidates)
         {
             BardSettings bard = settings.Bard;
-            if (bard.EnemyDebuffSongs.Count == 0)
-            {
-                return;
-            }
-
             PlayerState pl = snapshot.Player;
             if (pl.EntityStatus != EntityStatus.Engaged || snapshot.TargetId == 0 || snapshot.TargetHpp == 0)
             {
                 return;
             }
 
-            foreach (string configured in bard.EnemyDebuffSongs)
+            var offeredFamilies = new HashSet<StatusEffect>();
+            foreach (string configured in bard.EnemyDebuffSongs ?? new List<string>())
             {
                 if (string.IsNullOrWhiteSpace(configured))
                 {
@@ -677,19 +690,26 @@ namespace CurePlease.Core.Modules
                     continue;
                 }
 
-                bool newTarget = true;
-                if (_enemySongs.TryGetValue(family, out EnemySongState state))
+                if (_enemySongs.TryGetValue((snapshot.TargetId, family), out EnemySongState state)
+                    && DateTime.UtcNow < state.ExpiresUtc.AddSeconds(-10))
                 {
-                    newTarget = state.TargetId != snapshot.TargetId;
-                    if (!newTarget && DateTime.UtcNow < state.ExpiresUtc.AddSeconds(-10))
-                    {
-                        continue; // believed still up on this target
-                    }
+                    continue;
                 }
 
-                string key = songName + "|<t>";
-                // Backoff does not apply on a target switch: the debuff is per-mob.
-                if ((!newTarget && OnBackoff(key)) || IsDisabled(key))
+                int spellId = SpellIdFor(songName);
+                if (spellId == 0)
+                {
+                    continue;
+                }
+
+                if (_enemyCastHistory.TryGetValue((snapshot.TargetId, spellId), out EnemyCastHistory history)
+                    && (history.ImmuneConfirmed || DateTime.UtcNow < history.NextRetryUtc))
+                {
+                    continue;
+                }
+
+                string key = songName + "|" + snapshot.TargetId;
+                if (IsDisabled(key))
                 {
                     continue;
                 }
@@ -703,7 +723,7 @@ namespace CurePlease.Core.Modules
                 var candidate = new ActionCandidate
                 {
                     Category = ActionCategory.Song,
-                    Score = settings.Priorities.SongWeight + 3,
+                    Score = settings.Priorities.SongWeight - 10,
                     ActionName = songName,
                     TargetName = "<t>",
                     Description = songName + " -> " + snapshot.TargetName + " (enemy song)",
@@ -714,10 +734,37 @@ namespace CurePlease.Core.Modules
                     Family = family,
                     DurationSeconds = EnemySongDurationSeconds(songName, family),
                     TargetId = snapshot.TargetId,
+                    TargetName = snapshot.TargetName,
+                    SongId = spellId,
                 };
 
-                candidates.Add(candidate);
+                if (offeredFamilies.Add(family))
+                {
+                    candidates.Add(candidate);
+                }
             }
+        }
+
+        private static double EstimateSongDurationSeconds(
+            string songName,
+            double baseDuration,
+            bool troubadour,
+            bool soulVoice,
+            bool marcato)
+        {
+            bool durationSong = songName.IndexOf("Hymnus", StringComparison.OrdinalIgnoreCase) >= 0
+                || songName.IndexOf("Mazurka", StringComparison.OrdinalIgnoreCase) >= 0
+                || songName.IndexOf("Scherzo", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (durationSong && soulVoice)
+            {
+                baseDuration *= 2;
+            }
+            else if (durationSong && marcato)
+            {
+                baseDuration *= 1.5;
+            }
+
+            return troubadour ? baseDuration * 2 : baseDuration;
         }
 
         /// <summary>Base (unmodified) durations; underestimates only cause an early re-sing, which is safe.</summary>
@@ -730,8 +777,7 @@ namespace CurePlease.Core.Modules
 
             if (songName.IndexOf("Lullaby", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                // Foe/Horde Lullaby II last 90 s, base Lullabies 45 s.
-                return songName.IndexOf("II", StringComparison.OrdinalIgnoreCase) >= 0 ? 90 : 45;
+                return songName.IndexOf("II", StringComparison.OrdinalIgnoreCase) >= 0 ? 60 : 30;
             }
 
             if (family == StatusEffect.Threnody)
@@ -740,6 +786,34 @@ namespace CurePlease.Core.Modules
             }
 
             return 120; // Elegy (Battlefield), Nocturne, Requiem
+        }
+
+        /// <summary>Retains bounded, ordered action3 events until the plan executor reconciles them.</summary>
+        public void OnActionObserved(ActionLanding action)
+        {
+            if (action == null)
+            {
+                return;
+            }
+
+            lock (_actionEventGate)
+            {
+                _actionEvents.Enqueue(action);
+                while (_actionEvents.Count > MaxActionEvents)
+                {
+                    _actionEvents.Dequeue();
+                }
+            }
+        }
+
+        private ActionLanding[] DrainActionEvents()
+        {
+            lock (_actionEventGate)
+            {
+                ActionLanding[] events = _actionEvents.ToArray();
+                _actionEvents.Clear();
+                return events;
+            }
         }
 
         /// <summary>
@@ -786,7 +860,7 @@ namespace CurePlease.Core.Modules
             return landing.Value.Contains(memberName);
         }
 
-        public void OnActionExecuted(ActionCandidate candidate, CastResult result)
+        private void OnActionExecutedCore(ActionCandidate candidate, CastResult result)
         {
             if (candidate.IsJobAbility)
             {
@@ -799,14 +873,19 @@ namespace CurePlease.Core.Modules
                 return;
             }
 
-            string key = candidate.ActionName + "|" + candidate.TargetName;
             SongContext ctx = _pending.TryGetValue(candidate, out SongContext c) ? c : null;
             _pending.Remove(candidate);
+            bool enemy = ctx != null && ctx.TargetId != 0;
+            string key = candidate.ActionName + "|" + (enemy ? ctx.TargetId.ToString() : candidate.TargetName);
+            if (enemy)
+            {
+                RecordEnemyCastResult(candidate, ctx, result);
+            }
 
             if (!result.Succeeded)
             {
                 if (result.Outcome == CastOutcome.NotStarted || result.Outcome == CastOutcome.Interrupted
-                    || result.Outcome == CastOutcome.Unknown)
+                    || result.Outcome == CastOutcome.Unknown || result.Outcome == CastOutcome.Timeout)
                 {
                     // Transient: the game rejected the command, the song was interrupted,
                     // or no matching completion arrived. Live buffs/recasts reconcile
@@ -825,14 +904,10 @@ namespace CurePlease.Core.Modules
             _shortRetry.Remove(key);
             _failures.Remove(key);
 
-            // Enemy debuff song: timer-based tracking keyed to the target it was cast on.
-            if (ctx != null && ctx.TargetId != 0)
+            // Completion alone is not landing evidence for enemy debuffs. action3 decides
+            // whether to create/replace the active family state or apply result backoff.
+            if (enemy)
             {
-                _enemySongs[ctx.Family] = new EnemySongState
-                {
-                    TargetId = ctx.TargetId,
-                    ExpiresUtc = DateTime.UtcNow.AddSeconds(ctx.DurationSeconds),
-                };
                 return;
             }
 
@@ -860,6 +935,7 @@ namespace CurePlease.Core.Modules
                     existing.DurationSeconds = ctx.DurationSeconds;
                     existing.WithTroubadour = ctx.WithTroubadour;
                     existing.WithSoulVoice = ctx.WithSoulVoice;
+                    existing.SlotSource = ctx.SlotSource;
                 }
             }
             else
@@ -872,6 +948,7 @@ namespace CurePlease.Core.Modules
                     DurationSeconds = ctx != null ? ctx.DurationSeconds : 180,
                     WithTroubadour = ctx != null && ctx.WithTroubadour,
                     WithSoulVoice = ctx != null && ctx.WithSoulVoice,
+                    SlotSource = ctx != null ? ctx.SlotSource : BardSlotSource.Unknown,
                 });
 
                 // Overwrite-lowest-duration rule: the oldest estimate drops past the
@@ -1149,25 +1226,8 @@ namespace CurePlease.Core.Modules
                     continue;
                 }
 
-                double remaining = (s.LandedUtc.AddSeconds(s.DurationSeconds) - DateTime.UtcNow).TotalSeconds;
-                if (scope == "<me>")
-                {
-                    int? exact = null;
-                    foreach (BuffTimeRemaining buff in snapshot.PlayerBuffTimes)
-                    {
-                        if (buff.BuffId == (short)family && (!exact.HasValue || buff.Seconds < exact.Value))
-                        {
-                            exact = buff.Seconds;
-                        }
-                    }
-
-                    if (exact.HasValue)
-                    {
-                        remaining = exact.Value;
-                    }
-                }
-
-                if (remaining < marginSeconds && (earliest == null || s.LandedUtc < earliest.LandedUtc))
+                double remaining = RemainingSongSeconds(snapshot, scope, sung, s);
+                if (remaining < marginSeconds && (earliest == null || remaining < RemainingSongSeconds(snapshot, scope, sung, earliest)))
                 {
                     earliest = s;
                 }
@@ -1222,13 +1282,13 @@ namespace CurePlease.Core.Modules
 
             if (songName.Equals("Honor March", StringComparison.OrdinalIgnoreCase) && !availability.HonorMarch)
             {
-                reason = "requires Marsyas (not declared in settings and not found in inventory)";
+                reason = "requires Marsyas (not declared in settings or currently equipped)";
                 return false;
             }
 
             if (songName.Equals("Aria of Passion", StringComparison.OrdinalIgnoreCase) && !availability.AriaOfPassion)
             {
-                reason = "requires Loughnashade (not declared in settings and not found in inventory)";
+                reason = "requires Loughnashade (not declared in settings or currently equipped)";
                 return false;
             }
 
@@ -1275,57 +1335,23 @@ namespace CurePlease.Core.Modules
 
         // ---------- instrument / slot model ----------
 
-        /// <summary>
-        /// Known instruments: item id, name, ADDITIONAL SONG SLOTS granted.
-        /// Marsyas and Gjallarhorn are potency/duration instruments and grant NO extra
-        /// song slots — they remain in the table so Honor March (Marsyas only) and
-        /// named declaration/detection resolve. The slot-granting instruments are
-        /// Daurdabla (+2 at 90/99, +1 below), Terpander, Blurred Harp/+1, and
-        /// Loughnashade (stage-dependent: 22305/22306/22307 = stage I/II/III).
-        /// Honor March requires Marsyas; Aria of Passion requires any Loughnashade.
-        /// </summary>
-        private static readonly (int ItemId, string Name, int BonusSlots)[] Instruments =
-        {
-            (21398, "Marsyas", 0),
-            (18342, "Gjallarhorn", 0),
-            (18572, "Gjallarhorn", 0),
-            (18577, "Gjallarhorn", 0),
-            (18578, "Gjallarhorn", 0),
-            (18579, "Gjallarhorn", 0),
-            (18580, "Gjallarhorn", 0),
-            (18840, "Gjallarhorn", 0),
-            (18571, "Daurdabla", 2),
-            (18839, "Daurdabla", 2),
-            (18574, "Daurdabla", 1),
-            (18575, "Daurdabla", 1),
-            (18576, "Daurdabla", 1),
-            (21400, "Blurred Harp", 1),
-            (21401, "Blurred Harp +1", 1),
-            (21407, "Terpander", 1),
-            (22305, "Loughnashade", 0),
-            (22306, "Loughnashade", 1),
-            (22307, "Loughnashade", 2),
-        };
-
-        private const int MarsyasItemId = 21398;
-
-        /// <summary>Distinct known instrument names, for the settings UI pickers.</summary>
-        public static readonly IReadOnlyList<string> KnownInstrumentNames =
-            Instruments.Select(i => i.Name).Distinct().ToList();
+        /// <summary>Backward-compatible picker alias; canonical names resolve through <see cref="BardInstrumentCatalog"/>.</summary>
+        public static readonly IReadOnlyList<string> KnownInstrumentNames = BardInstrumentCatalog.KnownNames;
 
         /// <summary>
-        /// Resolves the slot count and instrument-gated song availability. A declared
-        /// <see cref="BardSettings.OwnedInstruments"/> list wins: slots = 2 + best bonus
-        /// in the list, Honor March / Aria of Passion from list membership. Cure-Please
-        /// never touches equipment — the player's GearSwap lua equips the right
-        /// instrument per song, so the live equipped state is NOT consulted when a
-        /// declaration exists (it is transient GearSwap output, not input). With no
-        /// declaration: equipped Range slot first, then best known instrument found in
-        /// the owned-items scan.
+        /// Declared instruments are the GearSwap capability contract. With no declaration,
+        /// only the currently equipped instrument is used; inventory ownership does not prove
+        /// that GearSwap is configured to swap it. Ambiguous legacy versions never guess slots.
         /// </summary>
         private SongAvailability ComputeAvailability(BardSettings bard, PlayerState pl)
         {
             var availability = new SongAvailability { BaseSlots = 2, InstrumentName = "none (2 slots)" };
+            if (pl.MainJob != JobBard && pl.SubJob == JobBard)
+            {
+                availability.InstrumentName = "subjob BRD (2 slots)";
+                availability.EffectiveSlots = 2;
+                return availability;
+            }
 
             if (bard.OwnedInstruments != null && bard.OwnedInstruments.Count > 0)
             {
@@ -1339,102 +1365,47 @@ namespace CurePlease.Core.Modules
                         continue;
                     }
 
-                    bool matched = false;
-                    foreach ((int itemId, string name, int bonus) in Instruments)
+                    BardInstrumentDefinition instrument = BardInstrumentCatalog.ResolveDeclared(trimmed);
+                    if (instrument == null)
                     {
-                        if (trimmed.Equals(name, StringComparison.OrdinalIgnoreCase))
-                        {
-                            if (bonus > bestBonus)
-                            {
-                                bestBonus = bonus;
-                            }
-                            availability.HonorMarch = availability.HonorMarch || itemId == MarsyasItemId;
-                            availability.AriaOfPassion = availability.AriaOfPassion
-                                || name.Equals("Loughnashade", StringComparison.OrdinalIgnoreCase);
-                            if (!matchedNames.Contains(name))
-                            {
-                                matchedNames.Add(name);
-                            }
-                            matched = true;
-                            break;
-                        }
+                        availability.HasUnresolvedInstrument = true;
+                        LogSkip("instr|" + trimmed, BardInstrumentCatalog.IsAmbiguousLegacyName(trimmed)
+                            ? "Bard: select the exact " + trimmed + " version in settings; multi-slot plans are disabled"
+                            : "Bard: declared instrument \"" + trimmed + "\" is not known — ignored");
+                        continue;
                     }
 
-                    if (!matched)
+                    bestBonus = Math.Max(bestBonus, instrument.BonusSlots);
+                    availability.HonorMarch |= instrument.GrantsHonorMarch;
+                    availability.AriaOfPassion |= instrument.GrantsAria;
+                    if (!matchedNames.Contains(instrument.Name))
                     {
-                        LogSkip("instr", "Bard: declared instrument \"" + trimmed + "\" is not a known slot instrument — ignored");
+                        matchedNames.Add(instrument.Name);
                     }
                 }
 
-                if (matchedNames.Count > 0)
-                {
-                    availability.BaseSlots = 2 + bestBonus;
-                    availability.InstrumentName = string.Join("+", matchedNames) + " (declared, +" + bestBonus + ")";
-                }
+                availability.BaseSlots = 2 + bestBonus;
+                availability.InstrumentName = matchedNames.Count > 0
+                    ? string.Join("+", matchedNames) + " (declared, +" + bestBonus + ")"
+                    : "unresolved (2 slots)";
             }
             else
             {
-                // Auto-detect. The equipped Range-slot instrument is the best guess for
-                // players without GearSwap; fall back to the owned-items scan when the
-                // equipment table or the slot itself is unreadable.
-                int equippedId = EquippedRangeItemId();
-                bool resolved = false;
-                if (equippedId > 0)
+                BardInstrumentDefinition equipped = BardInstrumentCatalog.ResolveItem(EquippedRangeItemId());
+                if (equipped != null)
                 {
-                    foreach ((int itemId, string name, int bonus) in Instruments)
-                    {
-                        if (itemId == equippedId)
-                        {
-                            availability.BaseSlots = 2 + bonus;
-                            availability.InstrumentName = name + " (equipped, +" + bonus + ")";
-                            availability.HonorMarch = itemId == MarsyasItemId;
-                            availability.AriaOfPassion = name.Equals("Loughnashade", StringComparison.OrdinalIgnoreCase);
-                            resolved = true;
-                            break;
-                        }
-                    }
-
-                    if (!resolved)
-                    {
-                        // A non-slot instrument is equipped (or id unknown): 2 slots.
-                        resolved = true;
-                    }
+                    availability.BaseSlots = 2 + equipped.BonusSlots;
+                    availability.InstrumentName = equipped.Name + " (equipped, +" + equipped.BonusSlots + ")";
+                    availability.HonorMarch = equipped.GrantsHonorMarch;
+                    availability.AriaOfPassion = equipped.GrantsAria;
                 }
-
-                if (!resolved)
-                {
-                    int bestBonus = -1;
-                    foreach ((int itemId, string name, int bonus) in Instruments)
-                    {
-                        if (bonus > bestBonus && Owns(itemId))
-                        {
-                            bestBonus = bonus;
-                            availability.BaseSlots = 2 + bonus;
-                            availability.InstrumentName = name + " (detected, +" + bonus + ")";
-                            availability.HonorMarch = itemId == MarsyasItemId;
-                            availability.AriaOfPassion = name.Equals("Loughnashade", StringComparison.OrdinalIgnoreCase);
-                        }
-                    }
-                }
-
-                // Covers "Marsyas owned but not equipped/detected" in auto-detect mode.
-                availability.HonorMarch = availability.HonorMarch || Owns(MarsyasItemId);
             }
 
             availability.EffectiveSlots = availability.BaseSlots + (pl.HasBuff(StatusEffect.Clarion_Call) ? 1 : 0);
             return availability;
         }
 
-        private bool Owns(int itemId)
-        {
-            return _state.GetOwnedItemIds().Contains(itemId);
-        }
-
-        /// <summary>
-        /// Item id in the Range equipment slot, or 0 when empty/unreadable (a 0 also
-        /// covers "equipment table unavailable", so callers must fall back to the
-        /// owned-items scan in that case).
-        /// </summary>
+        /// <summary>Item id in the Range equipment slot, or 0 when empty, unknown, or unreadable.</summary>
         private int EquippedRangeItemId()
         {
             IReadOnlyDictionary<int, int> equipped = _state.GetEquippedItemIds();
@@ -1516,10 +1487,8 @@ namespace CurePlease.Core.Modules
                 }
             }
 
-            // Monitored character may be out of party; without an entity index we cannot
-            // measure it — assume in range (it is typically the character being played).
-            return !string.IsNullOrEmpty(snapshot.MonitoredName)
-                && targetName.Equals(snapshot.MonitoredName, StringComparison.OrdinalIgnoreCase);
+            // An out-of-party monitored character has no verified party-entity distance.
+            return false;
         }
 
         private static short[] BuffsFor(GameSnapshot snapshot, string name)

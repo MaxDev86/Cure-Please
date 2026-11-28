@@ -370,13 +370,13 @@ namespace CurePlease.Settings
         public bool UseSoulVoice { get; set; }
 
         /// <summary>
-        /// Declared owned instruments (e.g. "Marsyas", "Daurdabla", "Gjallarhorn",
-        /// "Blurred Harp +1", "Terpander", "Loughnashade"). Determines song-slot count
+        /// Declared stage/version-specific instruments (for example Marsyas,
+        /// Daurdabla (99), or Loughnashade (119 III)). Determines song-slot count
         /// (2 + best bonus in the list) and Honor March (Marsyas) / Aria of Passion
-        /// (Loughnashade) availability. Cure-Please only sends /ma and /ja commands —
-        /// the player's own GearSwap lua is expected to equip the right instrument per
-        /// song, so this list declares what GearSwap has to work with. Empty = auto-detect:
-        /// equipped Range slot first, then best known instrument from owned items.
+        /// (Loughnashade 119 II/III) availability. Cure-Please only sends /ma and
+        /// /ja commands; GearSwap owns equipment. Empty = currently equipped Range
+        /// item only. Inventory ownership and ambiguous legacy stage names never
+        /// imply a GearSwap capability or extra slots.
         /// </summary>
         public List<string> OwnedInstruments { get; set; } = new List<string>();
 
@@ -396,9 +396,10 @@ namespace CurePlease.Settings
         }
 
         /// <summary>
-        /// Offensive songs kept on the battle target while engaged (Elegy, Nocturne,
-        /// Threnody, Requiem, Lullaby families). Enemy debuffs cannot be read from memory,
-        /// so these are re-sung on a conservative timer; target switches reset tracking.
+        /// Offensive songs kept on engaged enemies (Elegy, Nocturne, Threnody,
+        /// Requiem, Lullaby families). Enemy debuffs cannot be read from memory,
+        /// so action3-confirmed family state uses conservative timers per mob and
+        /// survives target switches until death, expiry, dispel, zone, or identity reuse.
         /// </summary>
         public List<string> EnemyDebuffSongs { get; set; } = new List<string>();
 

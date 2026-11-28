@@ -9,10 +9,23 @@
             <CheckBox Content="Enable Bard support (main or sub job BRD)"
                       IsChecked="{Binding Settings.Enabled, UpdateSourceTrigger=PropertyChanged}"
                       FontWeight="Bold"/>
+            <Border Margin="0,8,0,0" Padding="8" BorderThickness="1" BorderBrush="DarkOrange" Background="#2D2A20">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasMigrationWarning}" Value="True">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <TextBlock Text="{Binding MigrationWarning}" TextWrapping="Wrap" Foreground="Orange"/>
+            </Border>
 
             <!-- Party rotation -->
             <TextBlock Text="Party song rotation" FontWeight="Bold" Margin="0,14,0,4"/>
-            <TextBlock Text="Sung in order on yourself (AoE). Entries beyond the available slots are not cast; Clarion Call permits one extra song."
+            <TextBlock Text="Ordered base songs sung on yourself (AoE). Entries beyond available base slots are not cast; choose the separate Clarion Song below for the overflow slot."
                        TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -58,7 +71,7 @@
 
             <!-- Instruments -->
             <TextBlock Text="Owned instruments" FontWeight="Bold" Margin="0,14,0,4"/>
-            <TextBlock Text="Declares what your GearSwap lua has to work with: sets the song-slot count and gates Honor March (Marsyas) / Aria of Passion (Loughnashade). Empty = auto-detect from the equipped instrument. Cure-Please never equips anything itself."
+            <TextBlock Text="Declares the exact instruments GearSwap can use, setting song slots and Honor March / Aria of Passion access. Empty = currently equipped instrument only (no inventory scan). Loughnashade 119's Sortie-only Aria is not supported; use 119 II/III for Aria. Cure-Please never equips gear."
                        TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -68,7 +81,7 @@
                 <ListBox x:Name="InstrumentsList" ItemsSource="{Binding OwnedInstruments}" Height="70"/>
                 <StackPanel Grid.Column="1" Margin="8,0,0,0">
                     <ComboBox x:Name="InstrumentPicker" Width="180" IsEditable="True"
-                              ItemsSource="{Binding Source={x:Static core:BardModule.KnownInstrumentNames}}"/>
+                              ItemsSource="{Binding Source={x:Static core:BardInstrumentCatalog.KnownNames}}"/>
                     <Button Content="Add" Click="AddInstrument_Click" Margin="0,4,0,0"/>
                     <Button Content="Remove" Click="RemoveInstrument_Click" Margin="0,4,0,0"/>
                 </StackPanel>
@@ -135,8 +148,8 @@
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="Song duration (s):" VerticalAlignment="Center" Width="170"/>
                 <TextBox Text="{Binding Settings.BaseDurationSeconds, UpdateSourceTrigger=PropertyChanged}" Width="70"
-                         ToolTip="Fallback for recipients without exact timers. The PL uses memory timers first, then addon packets; Troubadour and Soul Voice modifiers are applied to estimates."/>
-                <TextBlock Text="Fallback before Troubadour/Soul Voice doubling; exact PL expiry is used when available."
+                         ToolTip="Fallback for recipients without exact timers. Troubadour doubles all song estimates; Soul Voice affects duration only for Hymnus, Mazurka, and Scherzo."/>
+                <TextBlock Text="Fallback before Troubadour and eligible Soul Voice duration modifiers; exact PL expiry wins."
                            VerticalAlignment="Center" Margin="10,0,0,0" Foreground="Gray" TextWrapping="Wrap"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">

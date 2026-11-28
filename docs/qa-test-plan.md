@@ -190,9 +190,21 @@ Open via "Character Info…" (visible only while attached).
 
 ### 5h. Bard
 - [UI] Party/dummy/debuff song lists; enemy debuff dropdown filtered to debuff
-  songs only; Pianissimo target dropdowns present.
-- [ENG] Honor March (Marsyas-gated) is still sent even though it is "not
-  learned" — verify the cast fires in game.
+  songs only; Pianissimo target dropdowns contain beneficial songs only.
+- [UI] Party Songs is the ordered base set and Clarion Song is separate. Confirm
+  excess base entries show a bounded diagnostic and are not cast.
+- [UI] Owned Instruments distinguishes Daurdabla (90/95)/(99) and every
+  Loughnashade stage. Empty uses only the equipped Range item, never inventory.
+  Legacy ambiguous Daurdabla/Loughnashade names show the migration warning and
+  block affected multi-slot plans until an exact stage is selected.
+- [CFG] Import legacy four/five-song profiles. An unambiguous fifth song migrates
+  to Clarion Song; duplicate, blank, conflicting, and >5-entry cases preserve the
+  required user decision rather than silently dropping songs.
+- [ENG] Honor March (Marsyas-gated) and Aria of Passion (Loughnashade 119 II/III)
+  are sent despite the idle known-spell mask; verify GearSwap equips the declared
+  instrument and the casts fire in game.
+- [UI] Timing text must not claim generic Soul Voice duration doubling: only
+  Hymnus, Mazurka, and Scherzo receive Soul Voice/Marcato duration scaling.
 
 ### 5i. Priority
 - [UI] Page ordering: per-member priority list editable and persists.
@@ -248,8 +260,33 @@ Setup: party with at least one damaged member; PL attached and started.
     repeatedly reapplies one debuff, three distinct completed removals with still-present
     reports within 15 seconds must suppress that removal spell for 30 seconds across all
     targets; one probe is allowed afterward and other removal spells remain usable.
-15. [ENG] Bard: song rotation upkept; Pianissimo single-target songs land on the
-    configured targets; enemy debuff songs cast on the engaged enemy only.
+15. [ENG] Bard: verify the complete V4 plan behavior in game:
+    - Without Clarion, a four-song Middle rebuild uses real x2 → dummy x2 → real x2;
+      First uses dummy x4 → NiTro → real x4. The final state contains only real songs.
+    - With Clarion, Middle inserts Clarion plus the reusable post-Clarion dummy before
+      song five; First uses dummy x4 → Clarion → dummy five → NiTro → real x5. Test
+      Clarion ready, on recast, expired intact, and expired after losing one song.
+    - Routine maintenance never casts dummies or guesses a full-capacity overwrite.
+      NiTro fires only for a full expiring/Soul Voice pass with both components ready;
+      one ready component is not spent alone. Merited recasts must match the client.
+    - Attach to an already-buffed BRD with unknown provenance. Same-song refreshes may
+      proceed, but a different song at uncertain full capacity must remain blocked.
+      Two same-family tiers with different exact timers refresh independently.
+    - Dispel one member and confirm targeted Pianissimo recovery; dead, unselected,
+      invisible, out-of-party, or out-of-range members do not spend JAs. Three-member
+      deficits settle and then remain safely blocked with a diagnostic.
+    - Fresh AoE plans restore ordered Pianissimo overrides after a fresh recipient
+      observation. Same-song maintenance must not re-sing an unaffected override;
+      intentional displacement must not cause an AoE repair loop.
+    - Enemy A→B→A retains A's family timer. Verify landed tier replacement, resist
+      backoff, no-effect preserving a stronger tier, explicit immunity suppression,
+      and unknown outcomes not creating debuff state.
+    - Pause/Stop/detach/zone/profile change cancel the active plan and release prep
+      intents. BRD/WHM cures remain suppressed during party rotations and resume after
+      completion/cancellation. Ordinary member death must not clear other recipients.
+    - With two game instances, action3 reports route by caster and target server id;
+      completion before landing, landing before completion, and late landing all
+      reconcile without blind duplicate casts.
 16. [ENG] GEO: luopon placed on the configured enemy list; hate-establish spell
     fires first (cure on the configured player OR offensive cast on the enemy,
     per mode); indi bubble upkept.
@@ -317,3 +354,10 @@ Setup: party with at least one damaged member; PL attached and started.
 - Exemplar points display only for a mastered main job (client struct tracks
   the current main job only).
 - Alliance member buffs are not detectable (HP is).
+- Three or more BRD recipients with persistent deficits remain safely blocked after
+  the settling window; automatic party-wide destructive rebuilding is not implemented.
+- BRD recipient freshness currently distinguishes visible/unavailable addon data but
+  does not carry a complete observation-age model.
+- Instrument swaps, all Clarion persistence/loss cases, retail slot provenance,
+  Pianissimo displacement, and live action3 routing require retail verification;
+  the .NET harness does not validate Lua syntax or live packet behavior.

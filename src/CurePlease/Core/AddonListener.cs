@@ -45,6 +45,8 @@ namespace CurePlease.Core
     ///   CUREPLEASE_casting_finished|interrupted|blocked   legacy cast events (sender null)
     ///   CUREPLEASE_action2_&lt;CharName&gt;_&lt;spellId&gt;_&lt;name1,...&gt;
     ///                                                     caster-keyed landing report (0x028)
+    ///   CUREPLEASE_action3_&lt;CharName&gt;_&lt;casterId&gt;_&lt;spellId&gt;_&lt;targetId:result:message,...&gt;
+    ///                                                     per-target ids and outcomes (0x028)
     ///   CUREPLEASE_action_&lt;spellId&gt;_&lt;name1,...&gt;       legacy anonymous landing report
     ///   CUREPLEASE_command_&lt;Name&gt;_start|stop|pause      PL outgoing-chat control
     /// </summary>
@@ -91,6 +93,9 @@ namespace CurePlease.Core
         /// (null for the legacy anonymous format), spell id, and recipient display names.
         /// </summary>
         public event Action<string, int, string[]> SpellLanded;
+
+        /// <summary>Fires for action3 reports with caster/target ids and per-target outcomes.</summary>
+        public event Action<ActionLanding> ActionObserved;
 
         /// <summary>Fires on a name-keyed PL control command. Anonymous command packets are never emitted.</summary>
         public event Action<string, AddonCommand> Command;
@@ -322,6 +327,13 @@ namespace CurePlease.Core
                 return;
             }
 
+            if (TryParseAction3Message(message, out ActionLanding action))
+            {
+                MarkNamePacket(action.CasterName);
+                ActionObserved?.Invoke(action);
+                return;
+            }
+
             if (TryParseActionMessage(message, out string actor, out int spellId, out string[] recipients))
             {
                 MarkNamePacket(actor);
@@ -483,6 +495,82 @@ namespace CurePlease.Core
                 case "blocked": kind = CastEventKind.Blocked; return true;
                 case "rejected": kind = CastEventKind.Rejected; return true;
                 default: kind = default; return false;
+            }
+        }
+
+        /// <summary>Parses action3's name-routed, id-correlated per-target spell outcomes.</summary>
+        public static bool TryParseAction3Message(string message, out ActionLanding action)
+        {
+            action = null;
+            if (message == null || !message.StartsWith("CUREPLEASE_action3_", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            string[] parts = message.Split('_');
+            if (parts.Length != 6 || parts[2].Length == 0
+                || !uint.TryParse(parts[3], out uint casterId)
+                || !int.TryParse(parts[4], out int spellId) || parts[5].Length == 0)
+            {
+                return false;
+            }
+
+            var targets = new List<ActionTargetResult>();
+            foreach (string encoded in parts[5].Split(','))
+            {
+                string[] fields = encoded.Split(':');
+                if (fields.Length != 3
+                    || !uint.TryParse(fields[0], out uint targetId) || targetId == 0
+                    || !int.TryParse(fields[1], out int resultCode)
+                    || !int.TryParse(fields[2], out int messageId))
+                {
+                    return false;
+                }
+
+                targets.Add(new ActionTargetResult
+                {
+                    TargetId = targetId,
+                    ResultCode = resultCode,
+                    MessageId = messageId,
+                    Outcome = ClassifyActionMessage(messageId),
+                });
+            }
+
+            action = new ActionLanding
+            {
+                CasterName = parts[2],
+                CasterId = casterId,
+                SpellId = spellId,
+                ReceivedUtc = DateTime.UtcNow,
+                Targets = targets,
+            };
+            return true;
+        }
+
+        private static ActionTargetOutcome ClassifyActionMessage(int messageId)
+        {
+            switch (messageId)
+            {
+                case 85:
+                case 284:
+                case 655:
+                case 656:
+                    return ActionTargetOutcome.Resisted;
+                case 75:
+                case 283:
+                case 423:
+                case 659:
+                    return ActionTargetOutcome.NoEffect;
+                case 230:
+                case 266:
+                case 267:
+                case 268:
+                case 270:
+                case 271:
+                case 272:
+                    return ActionTargetOutcome.Landed;
+                default:
+                    return ActionTargetOutcome.Unknown;
             }
         }
 

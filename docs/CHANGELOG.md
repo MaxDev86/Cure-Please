@@ -95,11 +95,21 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 - An out-of-party PL can display and single-target cure the monitored client's
   party, matching legacy cross-client behavior. An opt-in also allows Accession
   party cures through an injured monitored-party target; native AoEs stay blocked.
-- BRD rotations now enforce four/five-song caps, add the required post-Clarion dummy,
-  delay NiTro until the real-song pass for dummies-first rebuilds, and fall back cleanly
-  when Clarion is unavailable. Soul Voice skips Marcato; otherwise Marcato is reserved
-  for its configured song. The singing BRD's cures wait until the party rotation ends.
-- BRD NiTro now continues with Troubadour alone when Nightingale is unavailable.
+- BRD now uses persistent, immutable rebuild/maintenance/recovery plans with a pure
+  per-step slot simulator, dispatch correlation, action3 landing verification, and
+  lifecycle cancellation. Stage-specific Daurdabla/Loughnashade declarations replace
+  inventory guessing; ambiguous legacy instruments require an explicit migration.
+  Canonical Middle/First rebuilds retain the post-Clarion dummy and delayed-NiTro paths.
+- BRD maintenance anchors NiTro to the PL's full expiring/Soul Voice set, requires both
+  NiTro components ready, never schedules dummies, and refuses unknown full-capacity
+  overwrites. Duplicate-family exact timers associate by expiry order. Troubadour
+  doubles duration; Soul Voice/Marcato duration scaling is limited to Hymnus, Mazurka,
+  and Scherzo. Soul Voice still suppresses the weaker Marcato.
+- BRD recipients reconcile by stable server-id/name keys with alive/selected/party/
+  visibility/range gates. Known zero/partial states recover through Pianissimo; ordered
+  overrides link into fresh AoE plans, while maintenance restores only overrides it
+  actually displaces. Enemy family state persists per mob across target switches and
+  distinguishes landed/resisted/no-effect/immune/unknown action3 outcomes.
 - Debuff removal skips out-of-range targets and backs off failed casts instead of
   repeatedly winning the action queue.
 - A monitored client exiting detaches monitoring and stops the engine until both
@@ -107,8 +117,8 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 - Corrupt/unreadable profiles no longer activate or report a successful switch.
 - Legacy import honors singing/debuff master switches and no longer restores
   default removals when the legacy configuration had none selected.
-- BRD landing reports are caster-keyed and spell-id correlated even when they
-  arrive before cast feedback; unselected song contexts no longer accumulate.
+- BRD landing reports are caster/spell/target correlated through action3 even when they
+  arrive before cast feedback; action2 remains a compatibility fallback.
 - Curaga counts only reachable own-party members; alliance injuries no longer
   trigger party-only Majesty; Clarion overflow songs wait for their extra slot.
 - GEO Entrust works without a luopan, and GEO spells check their MP cost.

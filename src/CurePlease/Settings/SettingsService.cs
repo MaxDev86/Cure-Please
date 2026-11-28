@@ -169,6 +169,8 @@ namespace CurePlease.Settings
                 settings.Version = 1;
             }
 
+            BardSettingsMigration.Migrate(settings.Bard);
+
             // JSON load replaces Entries wholesale; re-add catalog spells introduced
             // after the profile was written.
             settings.Buffs.EnsureSeeded();

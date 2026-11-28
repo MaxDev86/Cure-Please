@@ -55,6 +55,7 @@ namespace CurePlease.Core
     public sealed class PlayerState
     {
         public string Name { get; set; } = string.Empty;
+        public uint ServerId { get; set; }
         public uint HP { get; set; }
         public uint MP { get; set; }
         public uint HPP { get; set; }

@@ -340,6 +340,7 @@ namespace CurePlease.Core
                 PlayerState player = new PlayerState
                 {
                     Name = _pl.Player.Name ?? string.Empty,
+                    ServerId = _pl.Player.ServerID,
                     HP = _pl.Player.HP,
                     MP = _pl.Player.MP,
                     HPP = _pl.Player.HPP,

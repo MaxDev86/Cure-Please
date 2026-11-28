@@ -36,6 +36,9 @@ namespace CurePlease.Core
         public string TargetName { get; set; } = string.Empty;
         public TimeSpan Elapsed { get; set; }
         public string[] Recipients { get; set; } = Array.Empty<string>();
+        public Guid PlanId { get; set; }
+        public int StepId { get; set; } = -1;
+        public Guid AttemptId { get; set; }
 
         /// <summary>Diagnostic context for a failed outcome (why the watcher decided), empty on success.</summary>
         public string Detail { get; set; } = string.Empty;

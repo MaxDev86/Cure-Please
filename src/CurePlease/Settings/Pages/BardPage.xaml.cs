@@ -14,11 +14,13 @@ namespace CurePlease.Settings.Pages
         private void AddPartySong_Click(object sender, System.Windows.RoutedEventArgs e)
         {
             AddTo(Model.PartySongs, PartySongPicker);
+            Model.RefreshMigrationWarnings();
         }
 
         private void RemovePartySong_Click(object sender, System.Windows.RoutedEventArgs e)
         {
             RemoveSelected(Model.PartySongs, PartySongsList);
+            Model.RefreshMigrationWarnings();
         }
 
         private void MovePartySongUp_Click(object sender, System.Windows.RoutedEventArgs e)
@@ -44,11 +46,13 @@ namespace CurePlease.Settings.Pages
         private void AddInstrument_Click(object sender, System.Windows.RoutedEventArgs e)
         {
             AddTo(Model.OwnedInstruments, InstrumentPicker);
+            Model.RefreshMigrationWarnings();
         }
 
         private void RemoveInstrument_Click(object sender, System.Windows.RoutedEventArgs e)
         {
             RemoveSelected(Model.OwnedInstruments, InstrumentsList);
+            Model.RefreshMigrationWarnings();
         }
 
         private void AddEnemySong_Click(object sender, System.Windows.RoutedEventArgs e)

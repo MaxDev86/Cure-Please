@@ -271,6 +271,12 @@ namespace CurePlease
             _bard.OnSpellLanded(spellId, recipients);
         }
 
+        /// <summary>Action3 reports carry ids and per-target outcomes for Bard reconciliation.</summary>
+        public void HandleActionObserved(ActionLanding action)
+        {
+            _bard.OnActionObserved(action);
+        }
+
         /// <summary>Thread-safe log line from the shell (addon events arrive on the UDP thread).</summary>
         public void PostLog(string message)
         {

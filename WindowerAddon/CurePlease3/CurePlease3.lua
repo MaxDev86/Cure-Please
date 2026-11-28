@@ -8,6 +8,7 @@ _addon.commands = {'cp3'}
 --   CUREPLEASE_buffs_<Name>_<id1,id2,...>            own-party buff dump (from 0x076)
 --   CUREPLEASE_bufftimes_<Name>_<id:seconds,...>     local buff remaining times (from 0x63)
 --   CUREPLEASE_action2_<CharName>_<spellId>_<names>  caster-keyed landing report (who a cast hit)
+--   CUREPLEASE_action3_<CharName>_<casterId>_<spellId>_<targetId:result:message,...>
 --   CUREPLEASE_casting3_<CharName>_<spellId>_started|finished|interrupted|rejected
 --   CUREPLEASE_casting2_<CharName>_finished|interrupted (legacy consumers)
 --   CUREPLEASE_confirmed_<CharName>                  handshake reply to //cp3 verify (name-keyed)
@@ -214,14 +215,25 @@ windower.register_event('action', function(data)
         -- Per-target landing report: exactly who the cast hit (AoE coverage data).
         if data.targets ~= nil then
             local names = {}
+            local results = {}
             for _, target in pairs(data.targets) do
                 local mob = windower.ffxi.get_mob_by_id(target.id)
                 if mob and mob.name then
                     table.insert(names, mob.name)
                 end
+                for _, action in pairs(target.actions or {}) do
+                    table.insert(results, table.concat({
+                        tostring(target.id), tostring(action.param or 0), tostring(action.message or 0)
+                    }, ':'))
+                end
             end
             if #names > 0 then
                 send('CUREPLEASE_action2_' .. player_name() .. '_' .. tostring(spell_id) .. '_' .. table.concat(names, ','))
+            end
+            if #results > 0 then
+                local player = windower.ffxi.get_player()
+                send('CUREPLEASE_action3_' .. player_name() .. '_' .. tostring(player.id) .. '_'
+                    .. tostring(spell_id) .. '_' .. table.concat(results, ','))
             end
         end
     elseif data.category == 8 or data.category == 9 then

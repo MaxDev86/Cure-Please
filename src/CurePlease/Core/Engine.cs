@@ -45,6 +45,10 @@ namespace CurePlease.Core
         /// <summary>For prep JAs: the spell the buff is intended for (empty = not fixed at prep time).</summary>
         public string PrepForSpell { get; set; }
 
+        public Guid PlanId { get; set; }
+        public int StepId { get; set; } = -1;
+        public Guid AttemptId { get; set; }
+
         /// <summary>
         /// Life-or-death candidate (cure target at/below CureSettings.IntentEmergencyHpPercent):
         /// may consume another module's claimed stratagem buff — the claim owner re-preps.
@@ -65,12 +69,22 @@ namespace CurePlease.Core
 
         void AddCandidates(GameSnapshot snapshot, CurePleaseSettings settings, List<ActionCandidate> candidates);
 
+        /// <summary>Called after arbitration selects an action but before CastingService executes it.</summary>
+        void OnActionDispatched(ActionCandidate candidate)
+        {
+        }
+
         /// <summary>
         /// Called after the engine executes an action, so modules can confirm state
         /// (e.g. record a buff's landing time only when the cast actually succeeded).
         /// Default no-op for modules that do not need feedback.
         /// </summary>
         void OnActionExecuted(ActionCandidate candidate, CastResult result)
+        {
+        }
+
+        /// <summary>Cancels persistent plans and prep locks on Pause/Stop/detach/settings changes.</summary>
+        void OnLifecycleReset(string reason)
         {
         }
 
@@ -122,8 +136,11 @@ namespace CurePlease.Core
         private volatile bool _pausedByZone;
         private volatile bool _pausedByDeath;
         private CurePleaseSettings _auditedSettings;
+        private CurePleaseSettings _observedSettings;
         private string _auditContextKey;
         private ActionCandidate _unresolvedEmergency;
+        private bool _wasPaused;
+        private bool _wasDead;
 
         public Engine(GameStateService state, CastingService casting, SettingsService settings)
         {
@@ -214,6 +231,24 @@ namespace CurePlease.Core
             }
         }
 
+        private void ResetModules(string reason)
+        {
+            _intents.Clear();
+            _unresolvedEmergency = null;
+            foreach (IDecisionModule module in _modules)
+            {
+                try
+                {
+                    module.OnLifecycleReset(reason);
+                }
+                catch (Exception ex)
+                {
+                    RaiseLog(module.Name + " lifecycle-reset error: " + ex.GetType().Name + ": " + ex.Message);
+                    Serilog.Log.Error(ex, "Module {Module} lifecycle reset failed for {Reason}", module.Name, reason);
+                }
+            }
+        }
+
         public void RegisterModule(IDecisionModule module)
         {
             if (IsRunning)
@@ -235,6 +270,8 @@ namespace CurePlease.Core
 
                 _auditedSettings = null;
                 _auditContextKey = null;
+                _observedSettings = null;
+                _wasPaused = false;
 
                 // A previous loop may still be unwinding (Stop() is fire-and-forget).
                 // Chain onto it rather than racing it, and dispose its CTS once done.
@@ -266,6 +303,7 @@ namespace CurePlease.Core
         public void Stop()
         {
             _cts?.Cancel();
+            ResetModules("Stop");
             Follow.Reset();
             if (_pausedByZone)
             {
@@ -387,6 +425,16 @@ namespace CurePlease.Core
             SnapshotReady?.Invoke(snapshot);
 
             CurePleaseSettings settings = _settings.Current;
+            if (_observedSettings == null)
+            {
+                _observedSettings = settings;
+            }
+            else if (!ReferenceEquals(_observedSettings, settings))
+            {
+                _observedSettings = settings;
+                ResetModules("SettingsChanged");
+            }
+
             AuditCapabilities(snapshot.Player, settings);
 
             // Merge only this instance's addon-provided party buffs. The listener is
@@ -412,6 +460,12 @@ namespace CurePlease.Core
             }
 
             bool dead = snapshot.Player.HP == 0;
+            if (dead && !_wasDead)
+            {
+                ResetModules("BRDDeath");
+            }
+
+            _wasDead = dead;
             if (dead && settings.General.PauseOnDeath && !_pausedByDeath)
             {
                 _pausedByDeath = true;
@@ -420,6 +474,12 @@ namespace CurePlease.Core
             }
 
             bool paused = settings.General.PauseActions || _pausedByZone || _pausedByDeath;
+            if (paused && !_wasPaused)
+            {
+                ResetModules("Pause");
+            }
+
+            _wasPaused = paused;
 
             // Full incapacitation: no actions of any kind are possible.
             bool fullyLocked = HasAnyBuff(snapshot.Player, StatusEffect.Sleep, StatusEffect.Petrification, StatusEffect.Stun,
@@ -501,6 +561,19 @@ namespace CurePlease.Core
 
             ActionCandidate best = PlActionPriority.SelectBest(settings, candidates);
 
+            foreach (IDecisionModule module in _modules)
+            {
+                try
+                {
+                    module.OnActionDispatched(best);
+                }
+                catch (Exception ex)
+                {
+                    RaiseLog(module.Name + " dispatch error: " + ex.GetType().Name + ": " + ex.Message);
+                    Serilog.Log.Error(ex, "Module {Module} OnActionDispatched failed", module.Name);
+                }
+            }
+
             // Movement interrupts casts — stand still before the command goes out.
             Follow.SuspendForAction();
 
@@ -510,6 +583,9 @@ namespace CurePlease.Core
                     ? await _casting.JobAbilityAsync(best.ActionName, best.TargetName, ct).ConfigureAwait(false)
                     : await _casting.CastAsync(best.ActionName, best.TargetName, ct,
                         TimeSpan.FromSeconds(settings.General.CastGracePeriodSeconds)).ConfigureAwait(false);
+            result.PlanId = best.PlanId;
+            result.StepId = best.StepId;
+            result.AttemptId = best.AttemptId;
 
             RaiseLog(string.Format("[{0:0.0}] {1} — {2}{3}", best.Score, best.Description, result.Outcome,
                 result.Detail.Length > 0 ? " (" + result.Detail + ")" : string.Empty));
