@@ -185,11 +185,6 @@ namespace CurePlease.Core.Modules
                 {
                     return false;
                 }
-
-                LogSkip("party-deficit", "Bard: " + deficient.Count
-                    + " recipients have persistent song deficits; automatic AoE rebuilding is blocked unless the per-recipient simulator proves it safe");
-                _partyDeficitSince = DateTime.UtcNow;
-                return false;
             }
 
             _partyDeficitSince = DateTime.MinValue;
@@ -253,7 +248,9 @@ namespace CurePlease.Core.Modules
                 {
                     int displaced = state.IntentionalDisplaced.Count(song => FamilyOf(song) == group.Key);
                     int expected = Math.Max(0, group.Count() - displaced);
-                    if (CountFamily(buffs, group.Key) < expected && !RecentlyLandedOn(group.Key, state.Key.DisplayName))
+                    int recentlyLanded = group.Count(song =>
+                        RecentlyLandedOn(group.Key, state.Key.DisplayName, SpellIdFor(song)));
+                    if (CountFamily(buffs, group.Key) + recentlyLanded < expected)
                     {
                         missing = true;
                         break;

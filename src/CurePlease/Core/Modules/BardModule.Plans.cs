@@ -518,12 +518,12 @@ namespace CurePlease.Core.Modules
             string targetName = targeted ? step.TargetName : snapshot.Player.Name;
             int expected = step.SimulatedNextState == null ? 1
                 : step.SimulatedNextState.Songs.Count(song => song.Family == (int)family);
-            if (buffs != null && (CountFamily(buffs, family) >= expected || RecentlyLandedOn(family, targetName)))
+            int spellId = SpellIdFor(step.ActionName);
+            if (buffs != null && (CountFamily(buffs, family) >= expected
+                || RecentlyLandedOn(family, targetName, spellId)))
             {
                 return true;
             }
-
-            int spellId = SpellIdFor(step.ActionName);
             foreach (ActionLanding action in _tickActionEvents)
             {
                 if (action.SpellId != spellId)

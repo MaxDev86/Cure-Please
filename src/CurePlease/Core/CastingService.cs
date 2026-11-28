@@ -40,6 +40,9 @@ namespace CurePlease.Core
         public int StepId { get; set; } = -1;
         public Guid AttemptId { get; set; }
 
+        /// <summary>Lowest valid max-HP value observed while the spell command was in flight.</summary>
+        public uint MinimumObservedHpMax { get; set; }
+
         /// <summary>Diagnostic context for a failed outcome (why the watcher decided), empty on success.</summary>
         public string Detail { get; set; } = string.Empty;
 
@@ -89,35 +92,80 @@ namespace CurePlease.Core
         /// </summary>
         private static readonly TimeSpan BlockedGrace = TimeSpan.FromMilliseconds(1500);
 
-        // Latest addon cast event, stored as (int)CastEventKind + 1 so that 0 means
-        // "no event" (Interlocked works on ints, not Nullable<CastEventKind>).
-        // Always go through TakeAddonEvent to decode.
-        private int _addonCastEventRaw;
+        private readonly object _addonCastEventGate = new object();
+        private readonly System.Collections.Generic.Queue<System.Collections.Generic.KeyValuePair<CastEventKind, int>>
+            _addonCastEvents = new System.Collections.Generic.Queue<System.Collections.Generic.KeyValuePair<CastEventKind, int>>();
+
+        private readonly object _actionCompletionGate = new object();
+        private readonly System.Collections.Generic.Queue<System.Collections.Generic.KeyValuePair<int, int>>
+            _actionCompletions = new System.Collections.Generic.Queue<System.Collections.Generic.KeyValuePair<int, int>>();
 
         public CastingService(GameStateService state)
         {
             _state = state;
         }
 
-        /// <summary>
-        /// Feeds an addon cast event into the state machine. Unlike legacy (two racing
-        /// unlock paths), this is just another input to the single WatchCastEvents loop —
-        /// the cast slot is still released exactly once, in finally.
-        /// </summary>
-        private int _addonCastEventSpellId;
-
+        /// <summary>Feeds an ordered addon event into the single cast watcher.</summary>
         public void NotifyCastEvent(CastEventKind kind, int spellId = 0)
         {
-            Interlocked.Exchange(ref _addonCastEventSpellId, spellId);
-            Interlocked.Exchange(ref _addonCastEventRaw, (int)kind + 1);
+            lock (_addonCastEventGate)
+            {
+                _addonCastEvents.Enqueue(new System.Collections.Generic.KeyValuePair<CastEventKind, int>(kind, spellId));
+            }
         }
 
-        /// <summary>Consumes the pending addon cast event, or null when none has arrived.</summary>
+        /// <summary>Feeds an item/ability action packet, keyed by action category and resource id.</summary>
+        public void NotifyActionCompleted(int category, int actionId)
+        {
+            lock (_actionCompletionGate)
+            {
+                _actionCompletions.Enqueue(new System.Collections.Generic.KeyValuePair<int, int>(category, actionId));
+            }
+        }
+
         private CastEventKind? TakeAddonEvent(out int spellId)
         {
-            int raw = Interlocked.Exchange(ref _addonCastEventRaw, 0);
-            spellId = raw == 0 ? 0 : Interlocked.Exchange(ref _addonCastEventSpellId, 0);
-            return raw == 0 ? (CastEventKind?)null : (CastEventKind)(raw - 1);
+            lock (_addonCastEventGate)
+            {
+                if (_addonCastEvents.Count == 0)
+                {
+                    spellId = 0;
+                    return null;
+                }
+
+                System.Collections.Generic.KeyValuePair<CastEventKind, int> item = _addonCastEvents.Dequeue();
+                spellId = item.Value;
+                return item.Key;
+            }
+        }
+
+        private bool TakeActionCompletion(int expectedCategory, int expectedActionId)
+        {
+            lock (_actionCompletionGate)
+            {
+                if (_actionCompletions.Count == 0)
+                {
+                    return false;
+                }
+
+                System.Collections.Generic.KeyValuePair<int, int> item = _actionCompletions.Dequeue();
+                return item.Value == expectedActionId
+                    && (item.Key == expectedCategory
+                        || expectedCategory == 6 && (item.Key == 14 || item.Key == 15));
+            }
+        }
+
+        private void ClearAddonEvents()
+        {
+            lock (_addonCastEventGate)
+            {
+                _addonCastEvents.Clear();
+            }
+
+            lock (_actionCompletionGate)
+            {
+                _actionCompletions.Clear();
+            }
         }
 
         private readonly object _landingGate = new object();
@@ -187,7 +235,7 @@ namespace CurePlease.Core
                 // Drop stale addon events as late as possible: anything that arrived
                 // during the stationary wait belongs to someone else's cast, and
                 // clearing here keeps it from being misattributed to ours.
-                Interlocked.Exchange(ref _addonCastEventRaw, 0);
+                ClearAddonEvents();
                 ClearLandings();
 
                 if (!_state.SendCommand("/ma \"" + spellName + "\" " + targetName))
@@ -213,29 +261,72 @@ namespace CurePlease.Core
             }
         }
 
-        /// <summary>Sends /item "name" target and waits out the use delay (no cast bar for items).</summary>
+        /// <summary>Sends /item and requires the matching category-5 action packet.</summary>
         public async Task<CastResult> UseItemAsync(string itemName, string target, CancellationToken ct)
         {
             CastResult result = new CastResult { SpellName = itemName, TargetName = target };
             Stopwatch sw = Stopwatch.StartNew();
+            bool commandSent = false;
 
             await _castSlot.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                Interlocked.Exchange(ref _addonCastEventRaw, 0);
+                ClearAddonEvents();
                 ClearLandings();
 
-                if (!_state.SendCommand("/item \"" + itemName + "\" " + target))
+                commandSent = _state.SendCommand("/item \"" + itemName + "\" " + target);
+                if (!commandSent)
                 {
                     result.Outcome = CastOutcome.SendFailed;
                     result.Detail = "SendCommand returned false (detached?)";
                     return result;
                 }
 
-                // Item use animation is 1-2 s; also covers the post-use lockout so a
-                // follow-up /ma is not rejected (same reasoning as JobAbilityAsync).
-                await Task.Delay(TimeSpan.FromSeconds(2.5), ct).ConfigureAwait(false);
-                result.Outcome = CastOutcome.Success;
+                result.Outcome = await WatchActionCompletion(
+                    result, ct, 5, _state.FindItemId(itemName), 0, false).ConfigureAwait(false);
+                return result;
+            }
+            catch (OperationCanceledException)
+            {
+                result.Outcome = CastOutcome.Cancelled;
+                return result;
+            }
+            finally
+            {
+                if (commandSent)
+                {
+                    _state.InvalidateOwnedItemCache();
+                }
+
+                sw.Stop();
+                result.Elapsed = sw.Elapsed;
+                _castSlot.Release();
+            }
+        }
+
+        /// <summary>Sends /ja and requires action-packet, recast, or expected-buff evidence.</summary>
+        public async Task<CastResult> JobAbilityAsync(
+            string abilityName, string target, CancellationToken ct, FFXI.Memory.StatusEffect expectedBuff = 0)
+        {
+            CastResult result = new CastResult { SpellName = abilityName, TargetName = target };
+            Stopwatch sw = Stopwatch.StartNew();
+
+            await _castSlot.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                ClearAddonEvents();
+                ClearLandings();
+                int initialRecast = _state.GetAbilityRecast(abilityName);
+
+                if (!_state.SendCommand("/ja \"" + abilityName + "\" " + target))
+                {
+                    result.Outcome = CastOutcome.SendFailed;
+                    result.Detail = "SendCommand returned false (detached?)";
+                    return result;
+                }
+
+                result.Outcome = await WatchActionCompletion(
+                    result, ct, 6, _state.FindAbilityId(abilityName), expectedBuff, true, initialRecast).ConfigureAwait(false);
                 return result;
             }
             catch (OperationCanceledException)
@@ -251,48 +342,71 @@ namespace CurePlease.Core
             }
         }
 
-        /// <summary>Sends a job ability (/ja "name" &lt;me&gt;) and verifies the buff appears or recast starts.</summary>
-        public async Task<CastResult> JobAbilityAsync(string abilityName, string target, CancellationToken ct)
+        private async Task<CastOutcome> WatchActionCompletion(
+            CastResult result,
+            CancellationToken ct,
+            int expectedCategory,
+            int expectedActionId,
+            FFXI.Memory.StatusEffect expectedBuff,
+            bool allowMemoryEvidence,
+            int initialRecast = 0)
         {
-            CastResult result = new CastResult { SpellName = abilityName, TargetName = target };
-            Stopwatch sw = Stopwatch.StartNew();
-
-            await _castSlot.WaitAsync(ct).ConfigureAwait(false);
-            try
+            Stopwatch total = Stopwatch.StartNew();
+            while (total.Elapsed < NoStartTimeout)
             {
-                // JAs generate no cast events themselves, but a stale event left over
-                // from an earlier cast would poison the next CastAsync — keep the
-                // slot clean here too.
-                Interlocked.Exchange(ref _addonCastEventRaw, 0);
-                ClearLandings();
-
-                if (!_state.SendCommand("/ja \"" + abilityName + "\" " + target))
+                ct.ThrowIfCancellationRequested();
+                if (expectedActionId != 0 && TakeActionCompletion(expectedCategory, expectedActionId))
                 {
-                    result.Outcome = CastOutcome.SendFailed;
-                    result.Detail = "SendCommand returned false (detached?)";
-                    return result;
+                    // Covers the item/JA animation and the post-use spell lockout.
+                    await Task.Delay(TimeSpan.FromSeconds(2.5), ct).ConfigureAwait(false);
+                    return CastOutcome.Success;
                 }
 
-                // JAs have no cast bar; give the server a moment to apply the effect.
-                // The wait also covers the post-JA casting lockout — a /ma sent too
-                // soon after a JA is rejected with "Unable to cast spells at this
-                // time" (category 8 / param 24931). Observed live: JA and a blocked
-                // /ma landing in the same second at a 1.5 s gap; 2.5 s clears it.
-                await Task.Delay(TimeSpan.FromSeconds(2.5), ct).ConfigureAwait(false);
-                result.Outcome = CastOutcome.Success;
-                return result;
+                CastEventKind? addonEvent = TakeAddonEvent(out _);
+                if (addonEvent == CastEventKind.Blocked || addonEvent == CastEventKind.Rejected)
+                {
+                    result.Detail = "game rejected the command before its action packet";
+                    await Task.Delay(FailureRecovery, ct).ConfigureAwait(false);
+                    return CastOutcome.NotStarted;
+                }
+
+                if (addonEvent == CastEventKind.Interrupted)
+                {
+                    await Task.Delay(FailureRecovery, ct).ConfigureAwait(false);
+                    return CastOutcome.Interrupted;
+                }
+
+                if (allowMemoryEvidence && total.Elapsed >= TimeSpan.FromSeconds(2.5)
+                    && JobAbilityMemoryEvidence(result.SpellName, expectedBuff, initialRecast))
+                {
+                    return CastOutcome.Success;
+                }
+
+                await Task.Delay(50, ct).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+
+            result.Detail = "no matching action-packet completion within "
+                + NoStartTimeout.TotalSeconds.ToString("0") + "s (category=" + expectedCategory
+                + ", action id=" + expectedActionId + (allowMemoryEvidence ? "; no recast/expected-buff evidence" : string.Empty)
+                + ")";
+            return CastOutcome.Unknown;
+        }
+
+        private bool JobAbilityMemoryEvidence(
+            string abilityName, FFXI.Memory.StatusEffect expectedBuff, int initialRecast)
+        {
+            if (initialRecast == 0 && _state.GetAbilityRecast(abilityName) > 0)
             {
-                result.Outcome = CastOutcome.Cancelled;
-                return result;
+                return true;
             }
-            finally
+
+            if (expectedBuff == 0)
             {
-                sw.Stop();
-                result.Elapsed = sw.Elapsed;
-                _castSlot.Release();
+                return false;
             }
+
+            GameSnapshot snapshot = _state.TakeSnapshot();
+            return snapshot?.Player != null && snapshot.Player.HasBuff(expectedBuff);
         }
 
         /// <summary>
@@ -320,6 +434,15 @@ namespace CurePlease.Core
                 await Task.Delay(50, ct).ConfigureAwait(false);
             }
             return true;
+        }
+
+        private void TrackObservedHpMax(CastResult result)
+        {
+            uint hpMax = _state.GetCurrentHpMax();
+            if (hpMax > 0 && (result.MinimumObservedHpMax == 0 || hpMax < result.MinimumObservedHpMax))
+            {
+                result.MinimumObservedHpMax = hpMax;
+            }
         }
 
         /// <summary>
@@ -351,9 +474,11 @@ namespace CurePlease.Core
             TimeSpan completionTimeout = TimeSpan.FromSeconds(Math.Min(MaxCastDuration.TotalSeconds,
                 baseCastSeconds + graceSeconds + CompletionPacketAllowance.TotalSeconds));
 
+            TrackObservedHpMax(result);
             while (total.Elapsed < MaxCastDuration)
             {
                 ct.ThrowIfCancellationRequested();
+                TrackObservedHpMax(result);
 
                 CastEventKind? addonEvent = TakeAddonEvent(out int eventSpellId);
                 if (addonEvent.HasValue

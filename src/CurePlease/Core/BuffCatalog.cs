@@ -213,7 +213,7 @@ namespace CurePlease.Core
             new BuffCatalogEntry("Boost-AGI", 122, 5, false, false, "Boost (AGI)", notes: "WHM 90 main"),
             new BuffCatalogEntry("Boost-INT", 123, 5, false, false, "Boost (INT)", notes: "WHM 96 main"),
             new BuffCatalogEntry("Boost-MND", 124, 5, false, false, "Boost (MND)", notes: "WHM 84 main"),
-            new BuffCatalogEntry("Boost-CHR", 86, 5, false, false, "Boost (CHR)", notes: "WHM 87 main"),
+            new BuffCatalogEntry("Boost-CHR", 125, 5, false, false, "Boost (CHR)", notes: "WHM 87 main"),
             new BuffCatalogEntry("Gain-STR", 119, 5, false, false, "Gain (STR)", notes: "RDM 93 main"),
             new BuffCatalogEntry("Gain-DEX", 120, 5, false, false, "Gain (DEX)", notes: "RDM 99 main"),
             new BuffCatalogEntry("Gain-VIT", 121, 5, false, false, "Gain (VIT)", notes: "RDM 81 main"),

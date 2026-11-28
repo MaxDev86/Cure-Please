@@ -218,16 +218,16 @@ namespace CurePlease.Settings
                 return false;
             }
 
-            _lastContextKey = contextKey;
-
             string candidate = FindProfileFor(player);
             if (candidate == null)
             {
+                _lastContextKey = contextKey;
                 return false;
             }
 
             if (!AutoSwitchEnabled)
             {
+                _lastContextKey = contextKey;
                 if (!candidate.Equals(ActiveName, StringComparison.OrdinalIgnoreCase))
                 {
                     SwitchSuppressed?.Invoke(candidate);
@@ -236,7 +236,13 @@ namespace CurePlease.Settings
                 return false;
             }
 
-            return SwitchTo(candidate);
+            if (!SwitchTo(candidate))
+            {
+                return false;
+            }
+
+            _lastContextKey = contextKey;
+            return true;
         }
 
         /// <summary>Character-specific file first, then the job-combo file; null when neither exists.</summary>

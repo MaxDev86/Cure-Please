@@ -80,7 +80,12 @@ namespace CurePlease.Core
                 return 0;
             }
 
-            if (combinedRecastSeconds <= 0)
+            if (combinedRecastSeconds < 0)
+            {
+                return 0;
+            }
+
+            if (combinedRecastSeconds == 0)
             {
                 return maxCharges;
             }

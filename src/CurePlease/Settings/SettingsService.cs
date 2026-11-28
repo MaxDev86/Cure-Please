@@ -174,7 +174,9 @@ namespace CurePlease.Settings
             // JSON load replaces Entries wholesale; re-add catalog spells introduced
             // after the profile was written.
             settings.Buffs.EnsureSeeded();
-            settings.Curaga.RequiredMembers = Math.Max(1, settings.Curaga.RequiredMembers);
+
+            settings.General.TickIntervalMs = Math.Clamp(settings.General.TickIntervalMs, 50, 10000);
+            settings.General.FollowDistance = Math.Clamp(settings.General.FollowDistance, 1, 50);
             double legacyGrace = settings.Bard.LegacySongGracePeriodSeconds;
             if (!double.IsNaN(legacyGrace))
             {
@@ -182,18 +184,91 @@ namespace CurePlease.Settings
                 settings.Bard.LegacySongGracePeriodSeconds = double.NaN;
             }
 
-            if (double.IsNaN(settings.General.CastGracePeriodSeconds)
-                || double.IsInfinity(settings.General.CastGracePeriodSeconds)
-                || settings.General.CastGracePeriodSeconds < 0)
+            double grace = settings.General.CastGracePeriodSeconds;
+            settings.General.CastGracePeriodSeconds = Math.Round(
+                Finite(grace < 0 ? double.NaN : grace, 0.4, 0, 60), 2);
+
+            settings.Cures.CurePercentage = Percent(settings.Cures.CurePercentage);
+            settings.Cures.PriorityCurePercentage = Percent(settings.Cures.PriorityCurePercentage);
+            settings.Cures.MonitoredCurePercentage = Percent(settings.Cures.MonitoredCurePercentage);
+            settings.Cures.DivineSealHpBelowPercent = Percent(settings.Cures.DivineSealHpBelowPercent);
+            settings.Cures.IntentEmergencyHpPercent = Percent(settings.Cures.IntentEmergencyHpPercent);
+            settings.Curaga.CurePercentage = Percent(settings.Curaga.CurePercentage);
+            settings.Curaga.RequiredMembers = Math.Clamp(settings.Curaga.RequiredMembers, 1, 6);
+            settings.Rdm.ConvertMpBelowPercent = Percent(settings.Rdm.ConvertMpBelowPercent);
+            settings.Sch.RaptureCureHpBelowPercent = Percent(settings.Sch.RaptureCureHpBelowPercent);
+            settings.Sch.RaptureReserveCharges = Math.Min(settings.Sch.RaptureReserveCharges, (byte)5);
+
+            ValidateTiers(settings.Cures.Tiers);
+            ValidateTiers(settings.Curaga.Tiers);
+            settings.Geo.RadialArcanaMpBelow = Math.Min(settings.Geo.RadialArcanaMpBelow, 99999u);
+            settings.Sch.SublimationMpDeficit = Math.Min(settings.Sch.SublimationMpDeficit, 99999u);
+            settings.Sch.RaptureMinimumHpLoss = Math.Min(settings.Sch.RaptureMinimumHpLoss, 999999u);
+            settings.Whm.DevotionMpBelow = Math.Min(settings.Whm.DevotionMpBelow, 99999u);
+
+            settings.Priorities.MonitoredWeight = Finite(settings.Priorities.MonitoredWeight, 2.0, 0, 10000);
+            settings.Priorities.HighPriorityWeight = Finite(settings.Priorities.HighPriorityWeight, 1.5, 0, 10000);
+            settings.Priorities.CureWeight = Finite(settings.Priorities.CureWeight, 100.0, 0, 10000);
+            settings.Priorities.CuragaWeight = Finite(settings.Priorities.CuragaWeight, 80.0, 0, 10000);
+            settings.Priorities.DebuffWeight = Finite(settings.Priorities.DebuffWeight, 120.0, 0, 10000);
+            settings.Priorities.BuffWeight = Finite(settings.Priorities.BuffWeight, 20.0, 0, 10000);
+            settings.Priorities.SongWeight = Finite(settings.Priorities.SongWeight, 25.0, 0, 10000);
+            settings.Priorities.GeoWeight = Finite(settings.Priorities.GeoWeight, 24.0, 0, 10000);
+            settings.Priorities.SchWeight = Finite(settings.Priorities.SchWeight, 22.0, 0, 10000);
+            settings.Priorities.WhmWeight = Finite(settings.Priorities.WhmWeight, 22.0, 0, 10000);
+            settings.Priorities.RdmWeight = Finite(settings.Priorities.RdmWeight, 22.0, 0, 10000);
+
+            foreach (BuffEntry entry in settings.Buffs.Entries)
             {
-                settings.General.CastGracePeriodSeconds = 0.4;
-            }
-            else
-            {
-                settings.General.CastGracePeriodSeconds = Math.Round(settings.General.CastGracePeriodSeconds, 2);
+                if (entry == null)
+                {
+                    continue;
+                }
+
+                var catalog = CurePlease.Core.BuffCatalog.Find(entry.Spell);
+                double fallback = catalog != null ? catalog.DefaultMinutes : 30;
+                entry.DurationMinutes = Finite(entry.DurationMinutes, fallback, 0.1, 1440);
             }
 
+            settings.Bard.BaseDurationSeconds = Finite(settings.Bard.BaseDurationSeconds, 180, 1, 3600);
+            settings.Bard.RefreshMarginSeconds = Finite(
+                settings.Bard.RefreshMarginSeconds, 30, 0, settings.Bard.BaseDurationSeconds);
+            settings.Bard.SongRangeYalms = Finite(settings.Bard.SongRangeYalms, 9.9, 0, 21);
+            settings.Geo.EnmitySubJobId = Math.Clamp(settings.Geo.EnmitySubJobId, 0, 22);
+            settings.Geo.EnmityRefreshSeconds = Math.Clamp(settings.Geo.EnmityRefreshSeconds, 0, 3600);
+            settings.Sch.PerpetuanceMultiplier = Finite(settings.Sch.PerpetuanceMultiplier, 2.0, 1, 3);
+            settings.Addon.Port = Math.Clamp(settings.Addon.Port, 1024, 65535);
+            settings.Addon.StaleSeconds = Math.Clamp(settings.Addon.StaleSeconds, 1, 300);
+            settings.Debuffs.GroupRemovalMinCount = Math.Clamp(settings.Debuffs.GroupRemovalMinCount, 0, 6);
+
             // Future: if (settings.Version < 2) { ... settings.Version = 2; }
+        }
+
+        private static byte Percent(byte value)
+        {
+            return Math.Min(value, (byte)100);
+        }
+
+        private static double Finite(double value, double fallback, double minimum, double maximum)
+        {
+            return Math.Clamp(double.IsNaN(value) || double.IsInfinity(value) ? fallback : value,
+                minimum, maximum);
+        }
+
+        private static void ValidateTiers(System.Collections.Generic.List<CureTierSettings> tiers)
+        {
+            if (tiers == null)
+            {
+                return;
+            }
+
+            foreach (CureTierSettings tier in tiers)
+            {
+                if (tier != null)
+                {
+                    tier.MinimumHpLoss = Math.Min(tier.MinimumHpLoss, 999999u);
+                }
+            }
         }
     }
 }

@@ -9,6 +9,7 @@ _addon.commands = {'cp3'}
 --   CUREPLEASE_bufftimes_<Name>_<id:seconds,...>     local buff remaining times (from 0x63)
 --   CUREPLEASE_action2_<CharName>_<spellId>_<names>  caster-keyed landing report (who a cast hit)
 --   CUREPLEASE_action3_<CharName>_<casterId>_<spellId>_<targetId:result:message,...>
+--   CUREPLEASE_action4_<CharName>_<category>_<actionId>  item/JA execution evidence
 --   CUREPLEASE_casting3_<CharName>_<spellId>_started|finished|interrupted|rejected
 --   CUREPLEASE_casting2_<CharName>_finished|interrupted (legacy consumers)
 --   CUREPLEASE_confirmed_<CharName>                  handshake reply to //cp3 verify (name-keyed)
@@ -236,6 +237,9 @@ windower.register_event('action', function(data)
                     .. tostring(spell_id) .. '_' .. table.concat(results, ','))
             end
         end
+    elseif data.category == 5 or data.category == 6 or data.category == 14 or data.category == 15 then
+        -- Item and JA completion packets prove execution; command acceptance alone does not.
+        send('CUREPLEASE_action4_' .. player_name() .. '_' .. tostring(data.category) .. '_' .. tostring(data.param or 0))
     elseif data.category == 8 or data.category == 9 then
         local spell_id = action_spell_id(data)
         if data.param == 24931 then

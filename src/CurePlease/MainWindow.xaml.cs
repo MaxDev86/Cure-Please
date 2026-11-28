@@ -48,6 +48,7 @@ namespace CurePlease
             _addon.CastEvent += OnAddonCastEvent;
             _addon.SpellLanded += OnAddonSpellLanded;
             _addon.ActionObserved += OnAddonActionObserved;
+            _addon.ActionCompleted += OnAddonActionCompleted;
             _addon.Command += OnAddonCommand;
             _addon.Handshake += OnAddonHandshake;
             _addon.Error += OnAddonError;
@@ -235,6 +236,17 @@ namespace CurePlease
                 if (action.CasterName.Equals(view.CharacterName, StringComparison.OrdinalIgnoreCase))
                 {
                     view.HandleActionObserved(action);
+                }
+            }
+        }
+
+        private void OnAddonActionCompleted(string caster, int category, int actionId)
+        {
+            foreach (InstanceView view in SnapshotViews())
+            {
+                if (caster.Equals(view.CharacterName, StringComparison.OrdinalIgnoreCase))
+                {
+                    view.NotifyActionCompleted(category, actionId);
                 }
             }
         }

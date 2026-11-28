@@ -79,15 +79,14 @@ namespace CurePlease.Core.Modules
                         TrackRecipientLanding(snapshot, settings, recipient, songName);
                     }
 
-                    if (!_landings.TryGetValue(family, out KeyValuePair<DateTime, HashSet<string>> landing)
-                        || DateTime.UtcNow - landing.Key > TimeSpan.FromSeconds(15))
+                    if (!_landings.TryGetValue((family, action.SpellId), out SongLanding landing))
                     {
-                        landing = new KeyValuePair<DateTime, HashSet<string>>(DateTime.UtcNow,
-                            new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                        landing = new SongLanding();
+                        _landings[(family, action.SpellId)] = landing;
                     }
 
-                    landing.Value.Add(recipient.Key.DisplayName);
-                    _landings[family] = new KeyValuePair<DateTime, HashSet<string>>(DateTime.UtcNow, landing.Value);
+                    landing.ReceivedUtc = DateTime.UtcNow;
+                    landing.Recipients.Add(recipient.Key.DisplayName);
                 }
 
                 if (songName != null && songName.Equals("Magic Finale", StringComparison.OrdinalIgnoreCase))

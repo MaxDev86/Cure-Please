@@ -57,6 +57,11 @@ namespace CurePlease.Core
             {
                 for (int i = matched + 1; i < count; i++)
                 {
+                    if (!tiers[i].Enabled)
+                    {
+                        continue;
+                    }
+
                     EliteAPI.ISpell spell = IsCastable(state, tierNames[i], availableMp);
                     if (spell != null)
                     {
@@ -69,6 +74,11 @@ namespace CurePlease.Core
             {
                 for (int i = matched - 1; i >= 0; i--)
                 {
+                    if (!tiers[i].Enabled)
+                    {
+                        continue;
+                    }
+
                     EliteAPI.ISpell spell = IsCastable(state, tierNames[i], availableMp);
                     if (spell != null)
                     {

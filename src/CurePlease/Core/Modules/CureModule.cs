@@ -11,10 +11,10 @@ namespace CurePlease.Core.Modules
     /// times priority weight (monitored / high-priority / normal). Highest score wins,
     /// so a dying normal member outranks a scratched monitored one — no starvation.
     /// Self-targeting always uses direct local HP/HPP/HPMax reads instead of party-slot
-    /// estimates. If gear changes make a self-cure restore less than half the reported
-    /// deficit, another non-emergency self-cure waits for at least 100 HP or 5% of
-    /// current max HP in additional damage. This detects gear-capped healing from
-    /// actual progress rather than predicting equipment sets.
+    /// estimates. Completed self-cures also learn the healing set's max HP; after a
+    /// gear-capped result, later non-emergency tier selection uses that lower ceiling.
+    /// A low-progress result still waits for at least 100 HP or 5% of max HP in additional
+    /// damage. Emergencies always use the direct deficit and bypass the guard.
     /// </summary>
     public sealed class CureModule : IDecisionModule
     {
@@ -34,6 +34,7 @@ namespace CurePlease.Core.Modules
         private bool _selfCureNeedsDamage;
         private uint _selfCureHpAfter;
         private uint _selfCureDamageRequired;
+        private uint _selfCureHpMax;
 
         public event Action<string> Log;
 
@@ -55,6 +56,7 @@ namespace CurePlease.Core.Modules
             _selfCureNeedsDamage = false;
             _selfCureHpAfter = 0;
             _selfCureDamageRequired = 0;
+            _selfCureHpMax = 0;
         }
 
         public void AddCandidates(GameSnapshot snapshot, CurePleaseSettings settings, List<ActionCandidate> candidates)
@@ -111,7 +113,9 @@ namespace CurePlease.Core.Modules
                     continue;
                 }
 
-                uint hpLoss = HpLossFor(pl, member);
+                uint hpLoss = isSelf
+                    ? SelfHpLossFor(pl, hpp <= settings.Cures.IntentEmergencyHpPercent)
+                    : HpLossFor(pl, member);
 
                 bool isMonitored = monitored.Length != 0
                                    && member.Name.Equals(monitored, StringComparison.OrdinalIgnoreCase);
@@ -187,7 +191,7 @@ namespace CurePlease.Core.Modules
             {
                 if (pl.HPP <= settings.Cures.MonitoredCurePercentage)
                 {
-                    uint hpLoss = DirectHpLoss(pl);
+                    uint hpLoss = SelfHpLossFor(pl, pl.HPP <= settings.Cures.IntentEmergencyHpPercent);
                     EliteAPI.ISpell spell = ResolveCure(hpLoss, pl.MP, settings.Cures.Overcure);
 
                     if (spell != null)
@@ -314,12 +318,19 @@ namespace CurePlease.Core.Modules
                 return;
             }
 
+            uint hpMax = result.MinimumObservedHpMax > 0
+                ? result.MinimumObservedHpMax
+                : _state.GetCurrentHpMax();
+            if (hpMax > 0)
+            {
+                _selfCureHpMax = hpMax;
+            }
+
             uint healed = currentHp > _pendingSelfHp ? currentHp - _pendingSelfHp : 0;
             if ((ulong)healed * 2 < _pendingSelfHpLoss)
             {
                 _selfCureNeedsDamage = true;
                 _selfCureHpAfter = currentHp;
-                uint hpMax = _state.GetCurrentHpMax();
                 _selfCureDamageRequired = (uint)Math.Max(100, Math.Ceiling(hpMax * 0.05));
                 Log?.Invoke("Cures: self-cure restored " + healed + " HP against a " + _pendingSelfHpLoss
                     + " HP deficit; waiting for " + _selfCureDamageRequired
@@ -392,6 +403,17 @@ namespace CurePlease.Core.Modules
         private static uint DirectHpLoss(PlayerState pl)
         {
             return pl.HP == 0 || pl.HPMax <= pl.HP ? 0 : pl.HPMax - pl.HP;
+        }
+
+        private uint SelfHpLossFor(PlayerState pl, bool emergency)
+        {
+            uint direct = DirectHpLoss(pl);
+            if (emergency || _selfCureHpMax == 0 || _selfCureHpMax >= pl.HPMax)
+            {
+                return direct;
+            }
+
+            return _selfCureHpMax <= pl.HP ? 0 : Math.Min(direct, _selfCureHpMax - pl.HP);
         }
 
         private void TrackSelfCure(ActionCandidate candidate, uint hp, uint hpLoss)

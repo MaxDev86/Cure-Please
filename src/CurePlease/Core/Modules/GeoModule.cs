@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CurePlease.Settings;
 using FFXI.Memory;
 
@@ -195,13 +196,39 @@ namespace CurePlease.Core.Modules
             bool luopanUp = snapshot.PetIndex != 0 && snapshot.PetHealthPercent >= 1;
             bool engaged = IsEngaged(snapshot, geo);
 
+            bool TryGetEntrustTarget(out string target)
+            {
+                target = !string.IsNullOrWhiteSpace(geo.EntrustTarget)
+                    ? geo.EntrustTarget.Trim()
+                    : !string.IsNullOrEmpty(snapshot.MonitoredName) ? snapshot.MonitoredName : "<me>";
+                if (target == "<me>" || target.Equals(pl.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    target = "<me>";
+                    return true;
+                }
+
+                if (snapshot.PartyFromMonitored)
+                {
+                    return false;
+                }
+
+                string targetName = target;
+                PartyMemberState member = snapshot.PartyMembers.FirstOrDefault(m => m.Active
+                    && m.CurrentHP > 0 && m.Zone == pl.ZoneId && m.PartyIndex == 0
+                    && m.Name.Equals(targetName, StringComparison.OrdinalIgnoreCase));
+                return member != null && snapshot.PartyMemberSelections.IsEnabled(member.Name)
+                    && _state.GetEntityDistance(member.TargetIndex) <= 21f;
+            }
+
             // 1. Entrust pending: the next Indicolure lands single-target on the entrust
             //    target. Highest GEO priority — the buff is short-lived and consumed by the cast.
             if (pl.HasBuff(StatusEffect.Entrust) && !string.IsNullOrWhiteSpace(geo.EntrustSpell))
             {
-                string target = !string.IsNullOrWhiteSpace(geo.EntrustTarget)
-                    ? geo.EntrustTarget.Trim()
-                    : !string.IsNullOrEmpty(snapshot.MonitoredName) ? snapshot.MonitoredName : "<me>";
+                if (!TryGetEntrustTarget(out string target))
+                {
+                    LogSkip("entrust-target", "Geo: entrusted Indi held; the recipient is not an alive, enabled own-party member in range");
+                    return;
+                }
 
                 OfferSpell(geo.EntrustSpell.Trim(), target, score + 5, pl.MP, "entrusted indi", candidates);
                 return;
@@ -215,7 +242,8 @@ namespace CurePlease.Core.Modules
             }
 
             if (geo.UseEntrust && !string.IsNullOrWhiteSpace(geo.EntrustSpell)
-                && !pl.HasBuff(StatusEffect.Entrust) && (engaged || !geo.LuopanOnlyWhenEngaged))
+                && !pl.HasBuff(StatusEffect.Entrust) && (engaged || !geo.LuopanOnlyWhenEngaged)
+                && TryGetEntrustTarget(out _))
             {
                 OfferJa(pl, "Entrust", score + 10, candidates);
             }

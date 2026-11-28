@@ -179,7 +179,7 @@ namespace CurePlease.Core.Modules
         {
             foreach (PartyMemberState member in snapshot.PartyMembers)
             {
-                if (member.Active && member.Zone == zone
+                if (member.Active && member.CurrentHP > 0 && member.Zone == zone
                     && member.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
                 {
                     return member;

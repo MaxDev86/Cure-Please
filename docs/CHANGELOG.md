@@ -10,6 +10,28 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 .NET 10, driven by FFXI.Memory.
 
 ### Priority fixes (uncommitted)
+- Cure-tier undercure/overcure fallback now honors disabled tiers. Curaga and grouped
+  -na/Erase removal select verified target-centered 10-yalm AoE clusters instead of
+  counting everyone in PL casting range; uncovered debuff recipients remain eligible
+  for single-target removal. Convert now requires post-swap HP above the Cure emergency
+  threshold, and its settings text explains the safeguard.
+- Added `docs/code-review-issues.md`, consolidating prioritized static-review findings
+  and November 27 runtime evidence, including residual low-value self-cure limitations.
+- Cast events and item/ability completions now use ordered evidence queues; items and
+  abilities no longer report success without packet, expected-buff, or fresh-recast proof.
+  Bard distinguishes complete immunity and exact same-family song landings, recovers
+  known three-or-more-recipient deficits, and uses the correct Boost-CHR buff. Assigned
+  buffs reject dead targets, Devotion/Entrust enforce own-party eligibility, failed
+  profile loads retry in context, and unreadable job/recast state fails closed.
+- Self-cures learn the lowest max HP observed during a cast so aftercast idle gear cannot
+  overwrite the healing-set ceiling. Later non-emergency self-cures use that learned cap;
+  the first-ever equipment mismatch remains reactive without a GearSwap set feed.
+- Sublimation no longer underflows when current MP exceeds max MP during gear changes.
+  Settings validation now covers all numeric behavior fields with finite/range limits.
+  Main-window logs retain at most 2,000 lines, and tab shutdown closes Character Info
+  and Buffs popups. Item-use attempts invalidate cached ownership after resolution.
+- The regression harness now lives in `tests/BardTest` and `CurePlease.slnx`, using
+  project references rather than absolute build-output paths.
 - Repeated completed removals that leave debuffs present now trigger a spell-wide
   30-second aura circuit breaker after three distinct attempts within 15 seconds;
   one probe is allowed afterward. Addon health now uses sender-keyed packets per

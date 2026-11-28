@@ -117,7 +117,8 @@ namespace CurePlease.Core.Modules
                 bool complete = pl.HasBuff(StatusEffect.Sublimation_Complete);
 
                 bool charge = !charging && !complete && !pl.HasBuff(StatusEffect.Refresh);
-                bool recover = complete && pl.MPMax - pl.MP >= sch.SublimationMpDeficit;
+                uint mpDeficit = pl.MPMax > pl.MP ? pl.MPMax - pl.MP : 0;
+                bool recover = complete && mpDeficit >= sch.SublimationMpDeficit;
 
                 if ((charge || recover)
                     && AbilityStateOf(pl, "Sublimation", 0) == AbilityState.Ready)

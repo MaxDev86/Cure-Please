@@ -10,8 +10,8 @@ namespace CurePlease.Core.Modules
     ///  - Composure is presence-based off the player's own buffs and MAIN JOB ONLY
     ///    in-game (a RDM sub job never has it);
     ///  - Convert (swap HP and MP) fires when MPP drops to the configured percent,
-    ///    works from a sub job, and never fires while weakened (legacy rule —
-    ///    converting at weakness HP is usually fatal).
+    ///    works from a sub job, and never fires while weakened or when current MP
+    ///    would become HP at or below the configured emergency-HP threshold.
     /// Verified like the other JA modules (see SchModule).
     /// </summary>
     public sealed class RdmModule : IDecisionModule
@@ -54,9 +54,13 @@ namespace CurePlease.Core.Modules
                 return;
             }
 
-            // Convert first: at single-digit MP nothing else matters.
+            // Convert first: at single-digit MP nothing else matters. Current MP
+            // becomes current HP, so do not convert into an emergency HP state.
+            bool convertLeavesSafeHp = pl.HP > 0 && pl.HPMax > 0 && pl.MP > 0
+                && (ulong)pl.MP * 100 > (ulong)pl.HPMax * settings.Cures.IntentEmergencyHpPercent;
             if (rdm.UseConvert
                 && pl.MPP <= rdm.ConvertMpBelowPercent
+                && convertLeavesSafeHp
                 && !pl.HasBuff(StatusEffect.Weakness)
                 && Ready("Convert"))
             {

@@ -14,7 +14,7 @@
                   IsChecked="{Binding UseComposure, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0"/>
 
         <TextBlock Text="Convert" FontWeight="Bold" Margin="0,14,0,4"/>
-        <TextBlock Text="Swap HP and MP when your MP drops to the threshold (works from a sub job). Never fires while weakened — converting at weakness HP is usually fatal. Note: legacy used an absolute MP value (default 300); this is a percent so it scales with gear and level."
+        <TextBlock Text="Swap HP and MP when your MP drops to the threshold (works from a sub job). Never fires while weakened or when your current MP would become HP at or below the Cure emergency-HP threshold. Note: legacy used an absolute MP value (default 300); this is a percent so it scales with gear and level."
                    TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
         <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
             <CheckBox Content="Convert when MP at or below:"

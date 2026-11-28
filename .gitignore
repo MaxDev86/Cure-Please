@@ -175,3 +175,6 @@ FakesAssemblies/
 
 # Modern VS
 .vs/
+
+# Local documentation scratch files
+/docs/temp/

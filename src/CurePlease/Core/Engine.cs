@@ -580,7 +580,7 @@ namespace CurePlease.Core
             CastResult result = best.Category == ActionCategory.Item
                 ? await _casting.UseItemAsync(best.ActionName, best.TargetName, ct).ConfigureAwait(false)
                 : best.IsJobAbility
-                    ? await _casting.JobAbilityAsync(best.ActionName, best.TargetName, ct).ConfigureAwait(false)
+                    ? await _casting.JobAbilityAsync(best.ActionName, best.TargetName, ct, best.PrepBuff).ConfigureAwait(false)
                     : await _casting.CastAsync(best.ActionName, best.TargetName, ct,
                         TimeSpan.FromSeconds(settings.General.CastGracePeriodSeconds)).ConfigureAwait(false);
             result.PlanId = best.PlanId;

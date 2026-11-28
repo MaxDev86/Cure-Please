@@ -145,9 +145,15 @@ namespace CurePlease.Core.Modules
         private readonly Dictionary<(uint MobId, StatusEffect Family), EnemySongState> _enemySongs =
             new Dictionary<(uint MobId, StatusEffect Family), EnemySongState>();
 
-        /// <summary>Family -> (when, who received it) of the last addon-confirmed song landing.</summary>
-        private readonly Dictionary<StatusEffect, KeyValuePair<DateTime, HashSet<string>>> _landings =
-            new Dictionary<StatusEffect, KeyValuePair<DateTime, HashSet<string>>>();
+        private sealed class SongLanding
+        {
+            public DateTime ReceivedUtc;
+            public HashSet<string> Recipients = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Exact family/spell landings retained independently for plan verification.</summary>
+        private readonly Dictionary<(StatusEffect Family, int SpellId), SongLanding> _landings =
+            new Dictionary<(StatusEffect Family, int SpellId), SongLanding>();
 
         private readonly object _actionEventGate = new object();
         private readonly Queue<ActionLanding> _actionEvents = new Queue<ActionLanding>();
@@ -844,20 +850,37 @@ namespace CurePlease.Core.Modules
                 family = _lastSongFamily;
             }
 
-            _landings[family] = new KeyValuePair<DateTime, HashSet<string>>(
-                DateTime.UtcNow, new HashSet<string>(recipientNames, StringComparer.OrdinalIgnoreCase));
+            _landings[(family, spellId)] = new SongLanding
+            {
+                ReceivedUtc = DateTime.UtcNow,
+                Recipients = new HashSet<string>(recipientNames, StringComparer.OrdinalIgnoreCase),
+            };
         }
 
-        /// <summary>True when the addon confirmed this family landed on the member within the last 15 s.</summary>
-        private bool RecentlyLandedOn(StatusEffect family, string memberName)
+        /// <summary>True when this exact song (or any family song when id is zero) recently landed.</summary>
+        private bool RecentlyLandedOn(StatusEffect family, string memberName, int spellId = 0)
         {
-            if (!_landings.TryGetValue(family, out KeyValuePair<DateTime, HashSet<string>> landing)
-                || DateTime.UtcNow - landing.Key > TimeSpan.FromSeconds(15))
+            if (spellId != 0)
             {
-                return false;
+                return _landings.TryGetValue((family, spellId), out SongLanding landing)
+                    && LandingMatches(landing, memberName);
             }
 
-            return landing.Value.Contains(memberName);
+            foreach (KeyValuePair<(StatusEffect Family, int SpellId), SongLanding> pair in _landings)
+            {
+                if (pair.Key.Family == family && LandingMatches(pair.Value, memberName))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool LandingMatches(SongLanding landing, string memberName)
+        {
+            return DateTime.UtcNow - landing.ReceivedUtc <= TimeSpan.FromSeconds(15)
+                && landing.Recipients.Contains(memberName);
         }
 
         private void OnActionExecutedCore(ActionCandidate candidate, CastResult result)

@@ -97,6 +97,9 @@ namespace CurePlease.Core
         /// <summary>Fires for action3 reports with caster/target ids and per-target outcomes.</summary>
         public event Action<ActionLanding> ActionObserved;
 
+        /// <summary>Fires for item/JA execution evidence: caster, action category, and resource id.</summary>
+        public event Action<string, int, int> ActionCompleted;
+
         /// <summary>Fires on a name-keyed PL control command. Anonymous command packets are never emitted.</summary>
         public event Action<string, AddonCommand> Command;
 
@@ -327,6 +330,13 @@ namespace CurePlease.Core
                 return;
             }
 
+            if (TryParseActionCompletion(message, out string completedBy, out int category, out int actionId))
+            {
+                MarkNamePacket(completedBy);
+                ActionCompleted?.Invoke(completedBy, category, actionId);
+                return;
+            }
+
             if (TryParseAction3Message(message, out ActionLanding action))
             {
                 MarkNamePacket(action.CasterName);
@@ -498,6 +508,30 @@ namespace CurePlease.Core
             }
         }
 
+        /// <summary>Parses action4's name-routed item/JA completion evidence.</summary>
+        public static bool TryParseActionCompletion(
+            string message, out string caster, out int category, out int actionId)
+        {
+            caster = null;
+            category = 0;
+            actionId = 0;
+            if (message == null || !message.StartsWith("CUREPLEASE_action4_", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            string[] parts = message.Split('_');
+            if (parts.Length != 5 || parts[2].Length == 0
+                || !int.TryParse(parts[3], out category) || !int.TryParse(parts[4], out actionId)
+                || actionId == 0)
+            {
+                return false;
+            }
+
+            caster = parts[2];
+            return true;
+        }
+
         /// <summary>Parses action3's name-routed, id-correlated per-target spell outcomes.</summary>
         public static bool TryParseAction3Message(string message, out ActionLanding action)
         {
@@ -553,9 +587,10 @@ namespace CurePlease.Core
             {
                 case 85:
                 case 284:
+                    return ActionTargetOutcome.Resisted;
                 case 655:
                 case 656:
-                    return ActionTargetOutcome.Resisted;
+                    return ActionTargetOutcome.Immune;
                 case 75:
                 case 283:
                 case 423:

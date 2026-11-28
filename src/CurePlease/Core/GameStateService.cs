@@ -665,12 +665,12 @@ namespace CurePlease.Core
             }
             catch
             {
-                return true; // job unreadable — don't block what we can't evaluate
+                return false;
             }
 
             if (info == null || info.MainJob == 0)
             {
-                return true; // job unreadable — don't block what we can't evaluate
+                return false;
             }
 
             return LevelOk(spell.LevelRequired, info.MainJob, info.MainJobLevel, isMainJob: true)
@@ -994,6 +994,13 @@ namespace CurePlease.Core
             return ids;
         }
 
+        /// <summary>Forces the next ownership check to rescan after an item-use attempt.</summary>
+        public virtual void InvalidateOwnedItemCache()
+        {
+            _ownedItemIds = null;
+            _ownedItemsScannedUtc = DateTime.MinValue;
+        }
+
         private Dictionary<int, int> _equippedItemIds;
         private DateTime _equippedItemsScannedUtc = DateTime.MinValue;
 
@@ -1034,6 +1041,44 @@ namespace CurePlease.Core
             _equippedItemIds = ids;
             _equippedItemsScannedUtc = DateTime.UtcNow;
             return ids;
+        }
+
+        /// <summary>Resource id used to correlate a local ability's action packet; 0 when unresolved.</summary>
+        public virtual int FindAbilityId(string abilityName)
+        {
+            if (_pl == null || string.IsNullOrWhiteSpace(abilityName))
+            {
+                return 0;
+            }
+
+            try
+            {
+                EliteAPI.IAbility ability = _pl.Resources.GetAbility(abilityName.Trim(), 0);
+                return ability == null ? 0 : ability.ID;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        /// <summary>Resource id used to correlate a local item's action packet; 0 when unresolved.</summary>
+        public virtual int FindItemId(string itemName)
+        {
+            if (_pl == null || string.IsNullOrWhiteSpace(itemName))
+            {
+                return 0;
+            }
+
+            try
+            {
+                EliteAPI.IItem item = _pl.Resources.GetItem(itemName.Trim(), 0);
+                return item == null ? 0 : (int)item.ItemID;
+            }
+            catch
+            {
+                return 0;
+            }
         }
 
         /// <summary>True when the local player has the named job ability learned/available.</summary>
@@ -1140,12 +1185,12 @@ namespace CurePlease.Core
             }
         }
 
-        /// <summary>Raw recast remaining for the named job ability; 0 when ready or unknown.</summary>
+        /// <summary>Raw recast remaining; 0 when ready, -1 when detached or unreadable.</summary>
         public virtual int GetAbilityRecast(string abilityName)
         {
             if (_pl == null || string.IsNullOrWhiteSpace(abilityName))
             {
-                return 0;
+                return -1;
             }
 
             try
@@ -1153,7 +1198,7 @@ namespace CurePlease.Core
                 EliteAPI.IAbility ability = _pl.Resources.GetAbility(abilityName.Trim(), 0);
                 if (ability == null || ability.ID == 0)
                 {
-                    return 0;
+                    return -1;
                 }
 
                 List<int> timerIds = _pl.Recast.GetAbilityIds();
@@ -1169,20 +1214,21 @@ namespace CurePlease.Core
             }
             catch
             {
-                return 0;
+                return -1;
             }
         }
 
         /// <summary>
         /// Raw recast remaining for a recast TIMER id (e.g. Stratagems.TimerId). Needed
         /// because several abilities share one timer — a name-based lookup resolves to
-        /// the shared timer and cannot tell individual charges apart.
+        /// the shared timer and cannot tell individual charges apart. Returns -1 when
+        /// detached or unreadable so charge calculations fail closed.
         /// </summary>
         public virtual int GetAbilityRecastByTimerId(int timerId)
         {
             if (_pl == null)
             {
-                return 0;
+                return -1;
             }
 
             try
@@ -1200,7 +1246,7 @@ namespace CurePlease.Core
             }
             catch
             {
-                return 0;
+                return -1;
             }
         }
 

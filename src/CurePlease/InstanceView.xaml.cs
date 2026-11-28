@@ -37,6 +37,8 @@ namespace CurePlease
 
         /// <summary>Open Buffs popups by member name — one per member.</summary>
         private readonly Dictionary<string, PlayerBuffsPopup> _buffPopups = new Dictionary<string, PlayerBuffsPopup>(StringComparer.OrdinalIgnoreCase);
+        private const int UiLogLineLimit = 2000;
+        private int _logLineCount;
         private string _lastPlayerName = "";
         private readonly System.Windows.Threading.DispatcherTimer _previewTimer;
         private PlayerJobsWindow _jobsWindow;
@@ -258,10 +260,16 @@ namespace CurePlease
 
         // ----- shell-facing API -----
 
-        /// <summary>Cast event routed from the shared addon listener (thread-safe — Interlocked inside).</summary>
+        /// <summary>Cast event routed from the shared addon listener (thread-safe queue inside).</summary>
         public void NotifyCastEvent(CastEventKind kind, int spellId)
         {
             _casting.NotifyCastEvent(kind, spellId);
+        }
+
+        /// <summary>Item/JA completion evidence routed from the shared addon listener.</summary>
+        public void NotifyActionCompleted(int category, int actionId)
+        {
+            _casting.NotifyActionCompleted(category, actionId);
         }
 
         /// <summary>Spell-landed report routed from the shared addon listener (bard song tracking).</summary>
@@ -284,11 +292,20 @@ namespace CurePlease
         }
 
         /// <summary>
-        /// Stops the engine, unloads the addon from the client, detaches and
-        /// releases the claimed process id. Called on tab close and app shutdown.
+        /// Closes auxiliary windows, stops the engine, unloads the addon from the client,
+        /// detaches and releases the claimed process id. Called on tab close and app shutdown.
         /// </summary>
         public async Task ShutdownAsync()
         {
+            try
+            {
+                CloseAuxiliaryWindows();
+            }
+            catch (Exception ex)
+            {
+                _log.Warning(ex, "Auxiliary-window cleanup during shutdown failed");
+            }
+
             try
             {
                 _previewTimer.Stop();
@@ -313,6 +330,20 @@ namespace CurePlease
                 // Shutdown must not crash on a dead client — the process is exiting anyway.
                 _log.Warning(ex, "Detach/cleanup during shutdown failed");
             }
+        }
+
+        private void CloseAuxiliaryWindows()
+        {
+            PlayerJobsWindow jobs = _jobsWindow;
+            _jobsWindow = null;
+            jobs?.Close();
+
+            foreach (PlayerBuffsPopup popup in _buffPopups.Values.ToList())
+            {
+                popup.Close();
+            }
+
+            _buffPopups.Clear();
         }
 
         // ----- attach / detach -----
@@ -940,12 +971,35 @@ namespace CurePlease
 
         private void AppendLog(string message)
         {
+            if (_logLineCount >= UiLogLineLimit)
+            {
+                LogBox.Text = TrimLogText(LogBox.Text, UiLogLineLimit / 2);
+                _logLineCount = UiLogLineLimit / 2;
+            }
+
             LogBox.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + message + Environment.NewLine);
+            _logLineCount += 1 + (message?.Count(c => c == '\n') ?? 0);
             LogBox.ScrollToEnd();
 
-            // Mirror everything the UI log shows to the rolling file (quoted — log
-            // lines are plain text, not message templates).
+            // Mirror every new entry to the rolling file (quoted — log lines are
+            // plain text, not message templates). Trimming the UI never trims the file.
             _log.Information("{LogLine}", message);
+        }
+
+        internal static string TrimLogText(string text, int maximumLines)
+        {
+            if (string.IsNullOrEmpty(text) || maximumLines < 1)
+            {
+                return string.Empty;
+            }
+
+            string[] lines = text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
+            int lineCount = lines.Length > 0 && lines[lines.Length - 1].Length == 0
+                ? lines.Length - 1
+                : lines.Length;
+            return lineCount <= maximumLines
+                ? text
+                : string.Join(Environment.NewLine, lines.Skip(lineCount - maximumLines));
         }
 
         private sealed class PartyRow

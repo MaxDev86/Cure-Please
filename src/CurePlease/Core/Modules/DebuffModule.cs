@@ -26,8 +26,9 @@ namespace CurePlease.Core.Modules
     /// Mute and Amnesia are intentionally not handled — neither can be removed
     /// by any means (Amnesia was Esuna-removable once; SE removed that).
     ///
-    /// Group removals (N+ members sharing an ailment) are handled by one AoE cast,
-    /// mechanism picked automatically: Yagrush's always-on Divine Veil (free) when
+    /// Group removals (N+ members sharing an ailment within 10 yalms of the target)
+    /// are handled by one AoE cast; uncovered recipients remain single-target casts.
+    /// The mechanism is picked automatically: Yagrush's always-on Divine Veil (free) when
     /// enabled on WHM main and equipped/owned (GearSwap equips it), then Accession
     /// (SCH, 1 stratagem charge), then Divine Seal (WHM
     /// main 50+ Divine Veil trait, 10-minute recast shared with the critical-cure
@@ -533,22 +534,62 @@ namespace CurePlease.Core.Modules
                 return;
             }
 
+            const float groupAoERadius = 10f;
+            bool WithinAoE(string centerName, string memberName)
+            {
+                if (centerName.Equals(memberName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                PartyMemberState center = snapshot.PartyMembers.FirstOrDefault(m => m.Active
+                    && m.Name.Equals(centerName, StringComparison.OrdinalIgnoreCase));
+                PartyMemberState member = snapshot.PartyMembers.FirstOrDefault(m => m.Active
+                    && m.Name.Equals(memberName, StringComparison.OrdinalIgnoreCase));
+                return center != null && member != null && center.Zone == member.Zone
+                    && _state.GetDistanceBetweenEntities((int)center.TargetIndex, (int)member.TargetIndex)
+                        <= groupAoERadius;
+            }
+
             foreach (IGrouping<string, ActionCandidate> group in staged
                 .Where(c => AddendumWhiteSpells.Contains(c.ActionName))
                 .GroupBy(c => c.ActionName, StringComparer.OrdinalIgnoreCase)
                 .ToList())
             {
-                if (group.Select(c => c.TargetName).Distinct(StringComparer.OrdinalIgnoreCase).Count() < min)
+                ActionCandidate best = null;
+                List<ActionCandidate> bestGroup = null;
+                double bestGroupScore = double.MinValue;
+                foreach (ActionCandidate possibleCenter in group)
+                {
+                    List<ActionCandidate> covered = group
+                        .Where(c => WithinAoE(possibleCenter.TargetName, c.TargetName))
+                        .ToList();
+                    if (covered.Select(c => c.TargetName).Distinct(StringComparer.OrdinalIgnoreCase).Count() < min)
+                    {
+                        continue;
+                    }
+
+                    double groupScore = covered.Max(c => c.Score);
+                    if (bestGroup == null || groupScore > bestGroupScore
+                        || groupScore == bestGroupScore && covered.Count > bestGroup.Count
+                        || groupScore == bestGroupScore && covered.Count == bestGroup.Count
+                            && possibleCenter.Score > best.Score)
+                    {
+                        best = possibleCenter;
+                        bestGroup = covered;
+                        bestGroupScore = groupScore;
+                    }
+                }
+
+                if (bestGroup == null)
                 {
                     continue;
                 }
 
-                ActionCandidate best = group.OrderByDescending(c => c.Score).First();
-
                 // Yagrush: always-on Divine Veil, no JA — the plain cast is the AoE.
                 if (HasYagrush(pl, settings))
                 {
-                    DropGroup(staged, group, best, " (AoE: Yagrush)");
+                    DropGroup(staged, bestGroup, best, " (AoE: Yagrush)");
                     continue;
                 }
 
@@ -557,24 +598,24 @@ namespace CurePlease.Core.Modules
                 {
                     if (pl.HasBuff(StatusEffect.Accession))
                     {
-                        DropGroup(staged, group, best, " (Accession)");
+                        DropGroup(staged, bestGroup, best, " (Accession)");
                         continue;
                     }
 
                     if (RecentlyAttempted("Accession"))
                     {
-                        // JA fired — hold the group until the buff lands.
-                        staged.RemoveAll(c => group.Contains(c));
+                        // JA fired — hold the covered group until the buff lands.
+                        staged.RemoveAll(c => bestGroup.Contains(c));
                         continue;
                     }
 
                     if (AccessionReady(pl))
                     {
-                        staged.RemoveAll(c => group.Contains(c));
+                        staged.RemoveAll(c => bestGroup.Contains(c));
                         candidates.Add(new ActionCandidate
                         {
                             Category = ActionCategory.JobAbility,
-                            Score = best.Score + 5,
+                            Score = bestGroupScore + 5,
                             ActionName = "Accession",
                             TargetName = "<me>",
                             IsJobAbility = true,
@@ -594,25 +635,25 @@ namespace CurePlease.Core.Modules
                 {
                     if (pl.HasBuff(StatusEffect.Divine_Seal))
                     {
-                        DropGroup(staged, group, best, " (Divine Seal)");
+                        DropGroup(staged, bestGroup, best, " (Divine Seal)");
                         continue;
                     }
 
                     if (RecentlyAttempted("Divine Seal"))
                     {
-                        // JA fired — hold the group until the buff lands.
-                        staged.RemoveAll(c => group.Contains(c));
+                        // JA fired — hold the covered group until the buff lands.
+                        staged.RemoveAll(c => bestGroup.Contains(c));
                         continue;
                     }
 
                     if (_state.HasAbility("Divine Seal")
                         && _state.GetAbilityRecast("Divine Seal") == 0)
                     {
-                        staged.RemoveAll(c => group.Contains(c));
+                        staged.RemoveAll(c => bestGroup.Contains(c));
                         candidates.Add(new ActionCandidate
                         {
                             Category = ActionCategory.JobAbility,
-                            Score = best.Score + 5,
+                            Score = bestGroupScore + 5,
                             ActionName = "Divine Seal",
                             TargetName = "<me>",
                             IsJobAbility = true,
@@ -625,7 +666,7 @@ namespace CurePlease.Core.Modules
             }
         }
 
-        /// <summary>Keeps one cast of a group (it lands AoE) and drops the rest.</summary>
+        /// <summary>Keeps the verified AoE center and its covered group; uncovered candidates remain.</summary>
         private static void DropGroup(
             List<ActionCandidate> staged, IEnumerable<ActionCandidate> group, ActionCandidate keep, string note)
         {

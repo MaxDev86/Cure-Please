@@ -8,9 +8,10 @@ namespace CurePlease.Core.Modules
 {
     /// <summary>
     /// Party-wide cures. Fires when enough reachable, same-zone party members
-    /// are below the Curaga threshold, centered on the lowest-HPP member. Scored against single-target
-    /// cures, so it no longer pre-empts an emergency heal the way the legacy fixed
-    /// order did. A self center uses direct local HP/HPP/HPMax rather than the party slot.
+    /// are below the Curaga threshold within 10 yalms of the selected center. The
+    /// best-scoring verified cluster competes with single-target cures, so it does
+    /// not pre-empt an emergency heal the way the legacy fixed order did. A self
+    /// center uses direct local HP/HPP/HPMax rather than the party slot.
     ///
     /// Two ways to heal the PL's party: the native Curaga line (WHM), or — on SCH main
     /// or sub — Accession + Cure I–IV (Cure V/VI are not Accession-compatible).
@@ -24,6 +25,7 @@ namespace CurePlease.Core.Modules
     public sealed class CuragaModule : IDecisionModule
     {
         private const float CuragaRange = 21f;
+        private const float CuragaAoERadius = 10f;
 
         private const byte JobScholar = 20;
 
@@ -92,17 +94,42 @@ namespace CurePlease.Core.Modules
                 return;
             }
 
-            PartyMemberState center = injured[0];
+            bool WithinAoE(PartyMemberState center, PartyMemberState member)
+            {
+                return center.Name.Equals(member.Name, StringComparison.OrdinalIgnoreCase)
+                    || _state.GetDistanceBetweenEntities((int)center.TargetIndex, (int)member.TargetIndex)
+                        <= CuragaAoERadius;
+            }
 
-            if (_state.GetEntityDistance(center.TargetIndex) > CuragaRange
-                && !center.Name.Equals(pl.Name, StringComparison.OrdinalIgnoreCase))
+            PartyMemberState center = null;
+            List<PartyMemberState> coveredInjured = null;
+            double score = double.MinValue;
+            foreach (PartyMemberState possibleCenter in injured)
+            {
+                List<PartyMemberState> covered = injured.Where(m => WithinAoE(possibleCenter, m)).ToList();
+                if (covered.Count < requiredMembers)
+                {
+                    continue;
+                }
+
+                double avgUrgency = covered.Average(m => (100.0 - CureModule.HppFor(pl, m)) / 100.0);
+                double coverage = (double)covered.Count / requiredMembers;
+                double coveredScore = settings.Priorities.CuragaWeight * avgUrgency * Math.Min(coverage, 2.0);
+                if (coveredInjured == null || coveredScore > score
+                    || coveredScore == score && CureModule.HppFor(pl, possibleCenter) < CureModule.HppFor(pl, center))
+                {
+                    center = possibleCenter;
+                    coveredInjured = covered;
+                    score = coveredScore;
+                }
+            }
+
+            if (coveredInjured == null)
             {
                 return;
             }
 
-            double avgUrgency = injured.Average(m => (100.0 - CureModule.HppFor(pl, m)) / 100.0);
-            double coverage = (double)injured.Count / requiredMembers;
-            double score = settings.Priorities.CuragaWeight * avgUrgency * Math.Min(coverage, 2.0);
+            injured = coveredInjured;
 
             // Accession path (SCH main or sub): Cure I–IV as the party heal. The
             // cure must actually be castable before a charge is prepped. Casting on

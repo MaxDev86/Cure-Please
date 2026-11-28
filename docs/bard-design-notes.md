@@ -160,8 +160,8 @@ they are always the lowest-duration song on the player.
 
 The current implementation is split across `BardModule.cs`,
 `BardModule.Plans.cs`, `BardModule.Maintenance.cs`, `BardModule.Recipients.cs`,
-`BardModule.Enemies.cs`, `BardSongPlan.cs`, and `BardSlotPlanner.cs`. The external
-`D:\Code\tmp\BardTest` harness covers the pure planner and the real executor.
+`BardModule.Enemies.cs`, `BardSongPlan.cs`, and `BardSlotPlanner.cs`. The repository's
+`tests/BardTest` harness covers the pure planner and the real executor.
 
 - **Immutable plans, persistent execution.** Rebuilds, AoE maintenance,
   single-member recovery, and Pianissimo overrides use immutable plan/step
