@@ -111,12 +111,15 @@ namespace CurePlease.Settings.Pages
             })
             .ToList();
 
-        /// <summary>Beneficial songs only; enemy-target songs and instant effects are not valid Pianissimo choices.</summary>
-        public static readonly IReadOnlyList<string> KnownPianissimoSongs = KnownSongs
+        /// <summary>Beneficial party songs; enemy-target songs and instant effects are excluded.</summary>
+        public static readonly IReadOnlyList<string> KnownPartySongs = KnownSongs
             .Where(s => !KnownEnemySongs.Contains(s)
                         && s != "Maiden's Virelai"
                         && s != "Magic Finale")
             .ToList();
+
+        /// <summary>Beneficial songs are valid Pianissimo choices for a single party member.</summary>
+        public static readonly IReadOnlyList<string> KnownPianissimoSongs = KnownPartySongs;
 
         public static readonly IReadOnlyList<string> DummyPlacements = new[] { "Middle", "First" };
     }

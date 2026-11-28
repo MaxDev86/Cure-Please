@@ -66,8 +66,8 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
   -na/Erase without Accession; the setting is opt-out and GearSwap must equip it.
 - PL Buff Upkeep now offers Reraise I–IV with 60-minute tracking and job-level filtering;
   resource levels above 99 correctly require main-job level 99 instead of becoming uncastable.
-- Pianissimo's song picker now lists beneficial songs only, excluding Requiem,
-  Elegy, Threnody, Lullaby, Virelai, and Magic Finale.
+- Party rotation, dummy, and Pianissimo song pickers now list beneficial songs only,
+  excluding Requiem, Elegy, Threnody, Lullaby, Virelai, and Magic Finale.
 - Settings now has an existing-profile dropdown that reloads every editor page,
   with unsaved-change confirmation and failed-load state preservation.
 - Added concise tooltips for attachment roles, cure tiers, song timing, MP thresholds,

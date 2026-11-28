@@ -35,7 +35,7 @@
                 <ListBox x:Name="PartySongsList" ItemsSource="{Binding PartySongs}" Height="110"/>
                 <StackPanel Grid.Column="1" Margin="8,0,0,0">
                     <ComboBox x:Name="PartySongPicker" Width="180" IsEditable="True"
-                              ItemsSource="{Binding Source={x:Static local:BardEditModel.KnownSongs}}"/>
+                              ItemsSource="{Binding Source={x:Static local:BardEditModel.KnownPartySongs}}"/>
                     <Button Content="Add" Click="AddPartySong_Click" Margin="0,4,0,0"/>
                     <Button Content="Remove" Click="RemovePartySong_Click" Margin="0,4,0,0"/>
                     <Button Content="Move up" Click="MovePartySongUp_Click" Margin="0,8,0,0"/>
@@ -55,7 +55,7 @@
                 <ListBox x:Name="DummySongsList" ItemsSource="{Binding DummySongs}" Height="70"/>
                 <StackPanel Grid.Column="1" Margin="8,0,0,0">
                     <ComboBox x:Name="DummySongPicker" Width="180" IsEditable="True"
-                              ItemsSource="{Binding Source={x:Static local:BardEditModel.KnownSongs}}"/>
+                              ItemsSource="{Binding Source={x:Static local:BardEditModel.KnownPartySongs}}"/>
                     <Button Content="Add" Click="AddDummySong_Click" Margin="0,4,0,0"/>
                     <Button Content="Remove" Click="RemoveDummySong_Click" Margin="0,4,0,0"/>
                 </StackPanel>
