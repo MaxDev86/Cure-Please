@@ -21,8 +21,8 @@ you saw.
 
 ## Before you start
 
-1. Attach CurePlease3 to your geomancer and open **Settings**.
-2. On the **Geomancer** page, turn Geomancer support **on**.
+1. Attach both the PL and monitored characters and open **Settings**.
+2. On the **Geomancy** page, turn Geomancer support **on**.
 3. Pick an **Indi spell** (e.g. Indi-Fury) and a **Geo spell** (e.g. Geo-Frailty
    for offense, or Geo-Haste for support).
 4. Save the profile and press **Start**.
@@ -43,7 +43,8 @@ you saw.
 ## Test 2 — Beneficial bubble on a player
 
 1. Set the Geo spell to a beneficial one (e.g. Geo-Haste) and set
-   "center beneficial luopan on" to a party member's name (blank = yourself).
+   "center beneficial luopan on" to a party member's name. Blank uses the monitored
+   character, falling back to yourself if no monitored name is available.
 2. **You should see:** the bubble appears next to that player, and party members
    near it get the buff icon.
 3. Have everyone move away and regroup. **You should see:** when the bubble ends up
@@ -127,15 +128,18 @@ right situations.
 
 ---
 
-## Test 8 — Re-probe timer
+## Test 8 — Hate-spell re-probe timer
 
-1. Set "re-probe every" to 0. Kill the monster and fight another of the same kind.
-   **You should see:** the bubble is placed once per enemy (plus once per fresh
-   bubble) — no constant re-casting.
-2. Set it to 300 seconds. **You should see:** on long fights the bubble is
-   refreshed on that timer even if nothing else changed.
+1. Set "re-probe every" to 0 and use the offensive-bubble setup from Test 3 or 4.
+   Kill the monster and fight another of the same kind. **You should see:** the hate spell
+   runs once for each new enemy and once after each fresh bubble placement. It is not cast
+   repeatedly while the same enemy and bubble remain active.
+2. Set it to 300 seconds and remain on the same enemy with the same bubble. **You should
+   see:** after 300 seconds, the hate-establish spell is run again even if nothing else
+   changed. The existing luopan is NOT consumed, refreshed, or replaced merely because this
+   timer elapsed; normal death, reclaim, and Full Circle rules still control its lifecycle.
 
-**Pass:** re-cast pacing follows the timer setting.
+**Pass:** the timer controls hate-spell probes, not luopan recasting.
 
 ---
 

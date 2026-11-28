@@ -19,7 +19,7 @@ test number and what you saw.
 
 ## Before you start
 
-1. Attach CurePlease3 to your white mage and open **Settings**.
+1. Attach both the PL (your white mage) and monitored characters, then open **Settings**.
 2. On the **Healing** page, turn cures **on** and set simple starting values:
    party members cure at 75%, only 1 injured member needed, Curaga off for now.
 3. On the **White Mage** page, turn WHM job abilities **on**.
@@ -58,10 +58,12 @@ test number and what you saw.
 4. Self-cure with a cure set whose max HP is lower than the idle set. If the actual HP
    gain is less than half the deficit that triggered the cast (for example 88 HP gained
    against a 500 HP deficit), the log reports the low gain and another self-cure waits
-   for further damage. At the same or higher HP, no repeat is offered; taking damage
-   immediately re-enables self-curing. A normal partial cure gaining at least half the
-   deficit does not arm this guard. At or below the emergency HP threshold, self-cures
-   remain eligible even while the guard is active.
+   for further damage. At the same or higher HP, no repeat is offered. The required new
+   damage is at least 100 HP or 5% of the learned in-cast/healing-set max HP, whichever
+   is greater; smaller damage does not clear the guard, and reaching that amount does.
+   A normal partial cure gaining at least half the deficit does not arm this guard.
+   At or below the emergency HP threshold, self-cures remain eligible even while the
+   guard is active.
 
 **Pass:** low-yield gear-capped cures do not repeat without new damage, while genuine
 injury, emergencies, and normal partial cures continue to heal; a missing tier never stalls healing.

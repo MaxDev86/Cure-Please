@@ -13,15 +13,17 @@ client, **[ENG]** engine behavior while Started, **[CFG]** settings persistence.
 
 1. [UI] Launch CurePlease3 with no game running. Expect: one instance tab, PL and
    Monitored dropdowns empty or showing nothing attachable, status "Detached",
-   Start disabled, Pause disabled, Character Info hidden.
+   Start/Pause/Resume disabled, Character Info hidden.
 2. [MEM] With one client logged in: open the PL dropdown — the character name/PID
    appears. Attach. Expect: status "Connected", title bar becomes
-   `CurePlease3 - <name> <MAIN><lvl>/<SUB><lvl>`, Start and Pause become enabled,
-   Character Info button appears.
-3. [MEM] On attach, the game client receives `lua load CurePlease3` — confirm the
+   `CurePlease3 - <name> <MAIN><lvl>/<SUB><lvl>`, Character Info button appears, and
+   Start remains disabled. Attach the monitored character too; once both are attached
+   and the PL is Connected, the shared Start/Pause/Resume button becomes enabled.
+3. [MEM] On PL attach, the game client receives `lua load CurePlease3` — confirm the
    addon greeting in the FFXI chat log.
 4. [ENG] Press Start, then Pause: no new actions fire, but HP/buff displays keep
-   updating. Unpause resumes actions. Pause is disabled while detached or stopped.
+   updating. Press Resume to resume actions. The shared button is disabled whenever
+   either attachment is lost; detaching either character stops the engine.
 5. [MEM] Detach: addon receives `lua unload CurePlease3` (chat confirms unload),
    title resets to `CurePlease3`, Start/Pause disabled, Character Info hidden.
 6. [MEM] Close the app while attached: the addon is unloaded on the way out
@@ -238,7 +240,9 @@ Setup: party with at least one damaged member; PL attached and started.
    without a qualifying cure; charges are never drained below the reserve.
 9. [ENG] Divine Seal: fires ahead of a big cure per settings; never double-
    burned (recast respected).
-10. [ENG] Convert (RDM): fires at the configured MP threshold only.
+10. [ENG] Convert (RDM): fires at the configured MP threshold only when not Weakened
+    and current MP would become HP above the emergency-HP threshold. Verify the unsafe-HP
+    guard separately; meeting the MP threshold alone must not cause a fatal swap.
 11. [ENG] Stratagem bookkeeping: charges regenerate per the level/JP table
     (1/2/3/4/5 charges; 4:00 → 0:33 recharge); the engine never queues a
     stratagem with zero charges.
@@ -273,8 +277,10 @@ Setup: party with at least one damaged member; PL attached and started.
       proceed, but a different song at uncertain full capacity must remain blocked.
       Two same-family tiers with different exact timers refresh independently.
     - Dispel one member and confirm targeted Pianissimo recovery; dead, unselected,
-      invisible, out-of-party, or out-of-range members do not spend JAs. Three-member
-      deficits settle and then remain safely blocked with a diagnostic.
+      invisible, out-of-party, or out-of-range members do not spend JAs. With three or
+      more deficient recipients, confirm the two-second settle and then per-recipient
+      recovery for known safe states. Unknown or unsafe song/slot identities must remain
+      blocked with a diagnostic rather than causing a destructive overwrite.
     - Fresh AoE plans restore ordered Pianissimo overrides after a fresh recipient
       observation. Same-song maintenance must not re-sing an unaffected override;
       intentional displacement must not cause an AoE repair loop.
@@ -320,9 +326,10 @@ Setup: party with at least one damaged member; PL attached and started.
     jobs and levels remain; disable it to restore the full target-eligible list without
     losing assignments.
 23. [ENG] With a lower-HP cure set, take damage and confirm a low-progress self-cure
-    arms the guard. Chip damage below both 100 HP and 5% of current max HP must not
-    trigger another non-emergency cure. Crossing that threshold re-enables curing;
-    dropping to the emergency HP threshold bypasses it immediately.
+    arms the guard. Additional damage below 100 HP or below 5% of the learned in-cast/
+    healing-set max HP must not trigger another non-emergency cure; the requirement is
+    whichever of those two amounts is greater. Reaching it re-enables curing, while
+    dropping to the emergency HP threshold bypasses the guard immediately.
 
 ## Part 7 — Follow & Misc
 
@@ -354,8 +361,9 @@ Setup: party with at least one damaged member; PL attached and started.
 - Exemplar points display only for a mastered main job (client struct tracks
   the current main job only).
 - Alliance member buffs are not detectable (HP is).
-- Three or more BRD recipients with persistent deficits remain safely blocked after
-  the settling window; automatic party-wide destructive rebuilding is not implemented.
+- BRD recipient recovery refuses uncertain song/slot identities and unproven destructive
+  overwrites. Three or more known safe deficits can recover per recipient after settling;
+  only unknown or unsafe states remain blocked with a diagnostic.
 - BRD recipient freshness currently distinguishes visible/unavailable addon data but
   does not carry a complete observation-age model.
 - Instrument swaps, all Clarion persistence/loss cases, retail slot provenance,

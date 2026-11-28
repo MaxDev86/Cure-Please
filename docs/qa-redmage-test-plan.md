@@ -18,7 +18,7 @@ write down the test number and what you saw.
 
 ## Before you start
 
-1. Attach CurePlease3 to your red mage and open **Settings**.
+1. Attach both the PL (your red mage) and monitored characters, then open **Settings**.
 2. On the **Red Mage** page, turn RDM job abilities **on**.
 3. On the **PL Buff Upkeep** page, pick a couple of simple buffs: `Refresh` and
    `Haste`. Save the profile and press **Start**.
@@ -54,15 +54,23 @@ off — you get no "wore off" message, so the program must rely on its timer.*
 
 1. On the Red Mage page, enable **Convert** and set it to 10% MP.
 2. Burn your MP (cast spells) until you drop below 10%.
-   **You should see:** Convert is used — your HP and MP swap — and the log notes it.
+   **You should see:** Convert is used — your HP and MP swap — and the log notes it,
+   provided the swap leaves you safely above the emergency-HP threshold.
 3. Repeat with the threshold at 25%: Convert should now fire earlier.
-4. Turn Convert off. Burn your MP again. **You should see:** Convert is never used.
+4. Arrange for current MP to be so low that swapping it into HP would put you at or below
+   the emergency-HP threshold configured on the Healing page. **You should see:** Convert
+   is withheld even though its MP threshold is met. Adjust the setup so current MP remains
+   below the Convert MP threshold but would become HP safely above the emergency threshold;
+   Convert becomes eligible again.
+5. Repeat while Weakened. **You should see:** Convert is withheld regardless of MP.
+6. Turn Convert off. Burn your MP again. **You should see:** Convert is never used.
 
-**Pass:** Convert fires exactly at the configured MP level, and never when off.
+**Pass:** Convert fires at the configured MP level only when the HP swap is safe and the
+character is not Weakened; it never fires when off.
 
-> Safety note for the tester: Convert leaves you with low HP. Run this test in a
-> safe area, or make sure cures are enabled so the program (or a friend) heals you
-> right after.
+> Safety note for the tester: even with the emergency-HP guard, Convert can leave you with
+> low HP. Run this test in a safe area, or make sure cures are enabled so the program
+> (or a friend) heals you right after.
 
 ---
 
@@ -111,7 +119,8 @@ The red mage passes overall if:
 
 - Refresh/Haste (and any other chosen buffs) never lapse, with or without the
   game's wear-off messages.
-- Convert fires at exactly the configured MP threshold.
+- Convert fires at the configured MP threshold only when the HP swap is safe and the
+  character is not Weakened.
 - Composure runs on main RDM only; longer buff durations are respected.
 - The spell lists never offer spells your job combo cannot cast.
 - The game chat is never flooded with errors; every skip in the log has a reason.

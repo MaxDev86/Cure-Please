@@ -19,8 +19,8 @@ write down the test number and what you saw.
 
 ## Before you start
 
-1. Attach CurePlease3 to your scholar (or to any job using /SCH) and open
-   **Settings**.
+1. Attach both the PL (your scholar, or any job using /SCH) and monitored characters,
+   then open **Settings**.
 2. On the **Scholar** page, turn Scholar support **on**.
 3. Turn on **Light Arts** upkeep. Save the profile and press **Start**.
 
