@@ -5798,6 +5798,48 @@ namespace BardTest
                 Check(pureState.MeetsSpellLevelRequirement(pureSpell, purePlayer),
                     "MEMVAL10 snapshot spell-level check needs no second live player read");
 
+                var partyPlayer = new PlayerState
+                {
+                    Name = "Alternate",
+                    ServerId = 1234,
+                    MainJob = 3,
+                    MainJobLevel = 99,
+                    SubJob = 20,
+                    SubJobLevel = 59,
+                };
+                var partyRoster = new List<PartyMemberState>
+                {
+                    new PartyMemberState
+                    {
+                        MemberNumber = 0,
+                        Active = true,
+                        Name = "Alternate",
+                        ServerId = 1234,
+                        MainJob = 3,
+                        MainJobLevel = 99,
+                        SubJob = 20,
+                        SubJobLevel = 59,
+                    },
+                };
+                Check(GameStateService.TryValidatePlayerPartyIdentity(partyPlayer, partyRoster, out _),
+                    "MEMVAL11 matching player and party identity accepted");
+                partyRoster[0].MainJobLevel = 1;
+                Check(!GameStateService.TryValidatePlayerPartyIdentity(partyPlayer, partyRoster, out string mismatchReason)
+                    && mismatchReason.Contains("job mismatch"),
+                    "MEMVAL12 valid-looking player data rejected on party job mismatch: " + mismatchReason);
+
+                var diagnosticState = (GameStateService)System.Runtime.CompilerServices.RuntimeHelpers
+                    .GetUninitializedObject(typeof(GameStateService));
+                var diagnostics = new List<string>();
+                diagnosticState.PlayerDataDiagnostic += diagnostics.Add;
+                var secondaryLogger = typeof(GameStateService).GetMethod("LogSecondaryJobReadFailure",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                secondaryLogger.Invoke(diagnosticState, new object[] { "synthetic read failure", null });
+                secondaryLogger.Invoke(diagnosticState, new object[] { "synthetic read failure", null });
+                Check(diagnostics.Count == 1 && diagnostics[0].Contains("Secondary job/level memory read failed")
+                    && diagnostics[0].Contains("party slot 0"),
+                    "MEMVAL13 secondary job-read failure logs explicit rate-limited diagnostics");
+
                 var state = new FakeState { NextSnapshot = Snapshot(new short[0]) };
                 var service = new SettingsService();
                 service.Current.General.TickIntervalMs = 50;

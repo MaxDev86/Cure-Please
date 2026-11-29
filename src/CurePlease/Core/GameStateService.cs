@@ -120,6 +120,7 @@ namespace CurePlease.Core
         private const int PlayerDataDiagnosticIntervalMs = 30000;
         private bool _playerDataUnavailable;
         private DateTime _lastPlayerDataDiagnosticUtc = DateTime.MinValue;
+        private DateTime _lastSecondaryJobReadDiagnosticUtc = DateTime.MinValue;
 
         /// <summary>True while logged-in player data is unreadable and new decisions must be held.</summary>
         public virtual bool PlayerDataUnavailable => _playerDataUnavailable;
@@ -225,6 +226,7 @@ namespace CurePlease.Core
                 _pl = null;
                 _plProcessId = 0;
                 ResetPlayerDataAvailability();
+                _lastSecondaryJobReadDiagnosticUtc = DateTime.MinValue;
                 ResetMovementTracking();
                 SetState(ConnectionState.Detached);
             }
@@ -397,6 +399,12 @@ namespace CurePlease.Core
                 player.StationaryFor = StationaryFor;
 
                 List<PartyMemberState> plMembers = ReadPartyMembers(_pl);
+                if (!TryValidatePlayerPartyIdentity(player, plMembers, out string partyReason))
+                {
+                    SetPlayerDataUnavailable(partyReason, info);
+                    return null;
+                }
+
                 List<PartyMemberState> monitoredMembers = null;
                 string monitoredName = null;
                 if (_monitored != null && _monitored.Player.LoginStatus == (int)LoginStatus.LoggedIn)
@@ -701,13 +709,20 @@ namespace CurePlease.Core
             {
                 info = _pl.Player.GetPlayerInfo();
             }
-            catch
+            catch (Exception ex)
             {
+                LogSecondaryJobReadFailure("read threw " + ex.GetType().Name + ": " + ex.Message, null);
                 return false;
             }
 
-            if (info == null || info.MainJob == 0)
+            if (info == null)
             {
+                LogSecondaryJobReadFailure("native player read failed", null);
+                return false;
+            }
+            if (!TryValidatePlayerInfo(info, out string reason))
+            {
+                LogSecondaryJobReadFailure(reason, info);
                 return false;
             }
 
@@ -1598,6 +1613,59 @@ namespace CurePlease.Core
 
             reason = null;
             return true;
+        }
+
+        /// <summary>Cross-checks the player record against the independent party-slot identity and levels.</summary>
+        public static bool TryValidatePlayerPartyIdentity(
+            PlayerState player, IReadOnlyList<PartyMemberState> partyMembers, out string reason)
+        {
+            PartyMemberState self = partyMembers?.FirstOrDefault(member => member.MemberNumber == 0 && member.Active);
+            if (self == null)
+            {
+                reason = "party slot 0 has no active self record";
+                return false;
+            }
+            if (!string.IsNullOrEmpty(player.Name) && !string.IsNullOrEmpty(self.Name)
+                && !player.Name.Equals(self.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                reason = "player/party name mismatch: " + player.Name + " vs " + self.Name;
+                return false;
+            }
+            if (player.ServerId != 0 && self.ServerId != 0 && player.ServerId != self.ServerId)
+            {
+                reason = "player/party server-id mismatch: " + player.ServerId + " vs " + self.ServerId;
+                return false;
+            }
+            if (player.MainJob != self.MainJob || player.MainJobLevel != self.MainJobLevel
+                || player.SubJob != self.SubJob || player.SubJobLevel != self.SubJobLevel)
+            {
+                reason = "player/party job mismatch: player=" + player.MainJob + "/" + player.MainJobLevel
+                    + "+" + player.SubJob + "/" + player.SubJobLevel + ", party=" + self.MainJob + "/"
+                    + self.MainJobLevel + "+" + self.SubJob + "/" + self.SubJobLevel;
+                return false;
+            }
+
+            reason = null;
+            return true;
+        }
+
+        private void LogSecondaryJobReadFailure(string reason, EliteAPI.PlayerInfo info)
+        {
+            DateTime now = DateTime.UtcNow;
+            if (now - _lastSecondaryJobReadDiagnosticUtc < TimeSpan.FromMilliseconds(PlayerDataDiagnosticIntervalMs))
+            {
+                return;
+            }
+
+            _lastSecondaryJobReadDiagnosticUtc = now;
+            string raw = info != null
+                ? "player=" + info.MainJob + "/" + info.MainJobLevel + "+" + info.SubJob + "/" + info.SubJobLevel
+                    + ", maxHP/MP=" + info.HPMax + "/" + info.MPMax + "; "
+                : string.Empty;
+            string message = "Secondary job/level memory read failed; action check skipped ("
+                + reason + "; " + raw + DescribePartySelf() + ")";
+            Serilog.Log.Warning("{Message}", message);
+            PlayerDataDiagnostic?.Invoke(message);
         }
 
         private void SetPlayerDataUnavailable(string reason, EliteAPI.PlayerInfo info)

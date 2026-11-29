@@ -335,7 +335,10 @@ Setup: party with at least one damaged member; PL attached and started.
     audit. Raise and confirm normal decisions resume. If a live player read is temporarily
     unavailable, new actions must be held without a zone/detach transition; the log reports
     the failure with party-slot context, repeats at most every 30 seconds, and reports recovery
-    when valid data returns.
+    when valid data returns. Valid-looking player data that disagrees with the party's name,
+    server id, job, or level must also be rejected and logged. A failed secondary action-gate
+    read must log "Secondary job/level memory read failed; action check skipped" with the same
+    raw party context and 30-second rate limit.
 
 ## Part 7 — Follow & Misc
 

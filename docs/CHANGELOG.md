@@ -27,7 +27,9 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
   Temporarily unreadable data holds new actions and retains the last good UI instead of
   publishing job 0/0 or producing a false capability audit; rate-limited failure/recovery
   diagnostics include party-slot context. Capability checks use the validated snapshot,
-  and valid dead-player job data survives HP 0.
+  and valid dead-player job data survives HP 0. A second party-slot identity/job/level
+  cross-check rejects valid-looking mismatches, while secondary action-gate read failures
+  emit their own explicit rate-limited warnings instead of silently skipping actions.
 - Self-cures learn the lowest max HP observed during a cast so aftercast idle gear cannot
   overwrite the healing-set ceiling. Later non-emergency self-cures use that learned cap;
   the first-ever equipment mismatch remains reactive without a GearSwap set feed.
