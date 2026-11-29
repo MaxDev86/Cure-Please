@@ -173,6 +173,7 @@ namespace CurePlease
             UpdateActionButton();
 
             _engine.Log += message => Dispatcher.BeginInvoke(new Action(() => AppendLog(message)));
+            _state.PlayerDataDiagnostic += message => Dispatcher.BeginInvoke(new Action(() => AppendLog(message)));
             _engine.ZonePauseChanged += paused => Dispatcher.BeginInvoke(new Action(UpdateActionButton));
             _engine.DeathPauseChanged += paused => Dispatcher.BeginInvoke(new Action(UpdateActionButton));
             _engine.SnapshotReady += snapshot => Dispatcher.BeginInvoke(new Action(() =>
@@ -690,6 +691,11 @@ namespace CurePlease
             UpdateAttachmentControls();
             if (snapshot == null)
             {
+                if (_state.PlayerDataUnavailable && _state.State == ConnectionState.Connected)
+                {
+                    return;
+                }
+
                 JobStatsText.Text = string.Empty;
                 _jobStatsKey = string.Empty;
                 PartyGrid.ItemsSource = null;

@@ -156,7 +156,7 @@ namespace CurePlease.Core
             {
                 string reason = action.IsAbility
                     ? state.HasAbilityForUse(action.Name) ? null : "not available to the current job"
-                    : SpellProblem(state, action.Name, action.InstrumentGranted);
+                    : SpellProblem(state, action.Name, action.InstrumentGranted, player);
                 if (reason != null)
                 {
                     issues.Add(action.Source + ": " + action.Name + " — " + reason + "; it will not be attempted");
@@ -193,6 +193,12 @@ namespace CurePlease.Core
         /// <summary>Final engine-side guard against sending an unusable spell or JA.</summary>
         public static bool IsAvailable(GameStateService state, ActionCandidate candidate)
         {
+            return IsAvailable(state, candidate, null);
+        }
+
+        /// <summary>Final guard using the validated snapshot's job data when supplied.</summary>
+        public static bool IsAvailable(GameStateService state, ActionCandidate candidate, PlayerState player)
+        {
             if (candidate == null || string.IsNullOrWhiteSpace(candidate.ActionName))
             {
                 return false;
@@ -211,7 +217,7 @@ namespace CurePlease.Core
             bool instrumentGranted = candidate.Category == ActionCategory.Song
                 && (candidate.ActionName.Equals("Honor March", StringComparison.OrdinalIgnoreCase)
                     || candidate.ActionName.Equals("Aria of Passion", StringComparison.OrdinalIgnoreCase));
-            return SpellProblem(state, candidate.ActionName, instrumentGranted) == null;
+            return SpellProblem(state, candidate.ActionName, instrumentGranted, player) == null;
         }
 
         private static void AddBard(
@@ -341,7 +347,7 @@ namespace CurePlease.Core
             }
         }
 
-        private static string SpellProblem(GameStateService state, string name, bool instrumentGranted)
+        private static string SpellProblem(GameStateService state, string name, bool instrumentGranted, PlayerState player)
         {
             if (instrumentGranted)
             {
@@ -359,7 +365,10 @@ namespace CurePlease.Core
                 return "not learned";
             }
 
-            if (!state.MeetsSpellLevelRequirement(spell))
+            bool levelOk = player != null
+                ? state.MeetsSpellLevelRequirement(spell, player)
+                : state.MeetsSpellLevelRequirement(spell);
+            if (!levelOk)
             {
                 return "not available at the current main/sub job levels";
             }

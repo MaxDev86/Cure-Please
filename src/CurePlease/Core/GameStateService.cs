@@ -117,6 +117,15 @@ namespace CurePlease.Core
         private EliteAPI _monitored;
         private int _plProcessId;
         private int _monitoredProcessId;
+        private const int PlayerDataDiagnosticIntervalMs = 30000;
+        private bool _playerDataUnavailable;
+        private DateTime _lastPlayerDataDiagnosticUtc = DateTime.MinValue;
+
+        /// <summary>True while logged-in player data is unreadable and new decisions must be held.</summary>
+        public virtual bool PlayerDataUnavailable => _playerDataUnavailable;
+
+        /// <summary>Rate-limited player-read failure and recovery messages for the instance log.</summary>
+        public event Action<string> PlayerDataDiagnostic;
 
         // ---- movement tracking (position deltas per sample) ----
         // The entity status has no "moving" value, so movement is derived from
@@ -215,6 +224,7 @@ namespace CurePlease.Core
                 _pl?.Dispose();
                 _pl = null;
                 _plProcessId = 0;
+                ResetPlayerDataAvailability();
                 ResetMovementTracking();
                 SetState(ConnectionState.Detached);
             }
@@ -292,10 +302,9 @@ namespace CurePlease.Core
         }
 
         /// <summary>
-        /// Reads the game once and returns an immutable snapshot, or null when the
-        /// player is not logged in / the process is gone. Never throws: API access
-        /// failures transition the service to <see cref="ConnectionState.Lost"/>.
-        /// Virtual so headless tests can feed the engine synthetic snapshots.
+        /// Reads the game once and returns a snapshot, or null when the player is not
+        /// logged in, the process is gone, or logged-in player data is temporarily
+        /// unreadable. Virtual so headless tests can feed the engine synthetic snapshots.
         /// </summary>
         public virtual GameSnapshot TakeSnapshot()
         {
@@ -315,6 +324,7 @@ namespace CurePlease.Core
             if (ProcessGone(_plProcessId))
             {
                 LastError = "Game process exited";
+                ResetPlayerDataAvailability();
                 SetState(ConnectionState.Lost);
                 return null;
             }
@@ -330,12 +340,34 @@ namespace CurePlease.Core
                 LastLoginStatus = _pl.Player.LoginStatus;
                 if (LastLoginStatus != (int)LoginStatus.LoggedIn)
                 {
+                    ResetPlayerDataAvailability();
                     ResetMovementTracking();
                     SetState(ConnectionState.AttachedNotLoggedIn);
                     return null;
                 }
 
-                EliteAPI.PlayerInfo info = _pl.Player.GetPlayerInfo();
+                EliteAPI.PlayerInfo info;
+                try
+                {
+                    info = _pl.Player.GetPlayerInfo();
+                }
+                catch (Exception ex)
+                {
+                    SetPlayerDataUnavailable("player read failed: " + ex.Message, null);
+                    return null;
+                }
+
+                if (info == null)
+                {
+                    SetPlayerDataUnavailable("native player read failed", null);
+                    return null;
+                }
+
+                if (!TryValidatePlayerInfo(info, out string invalidReason))
+                {
+                    SetPlayerDataUnavailable(invalidReason, info);
+                    return null;
+                }
 
                 PlayerState player = new PlayerState
                 {
@@ -346,13 +378,13 @@ namespace CurePlease.Core
                     HPP = _pl.Player.HPP,
                     MPP = _pl.Player.MPP,
                     TP = _pl.Player.TP,
-                    HPMax = _pl.Player.HPMax,
-                    MPMax = _pl.Player.MPMax,
-                    MainJob = _pl.Player.MainJob,
-                    MainJobLevel = _pl.Player.MainJobLevel,
-                    MainJobMasterLevel = _pl.Player.MainJobMasterLevel,
-                    SubJob = _pl.Player.SubJob,
-                    SubJobLevel = _pl.Player.SubJobLevel,
+                    HPMax = info.HPMax,
+                    MPMax = info.MPMax,
+                    MainJob = info.MainJob,
+                    MainJobLevel = info.MainJobLevel,
+                    MainJobMasterLevel = _pl.Player.GetMasterLevel(info.MainJob),
+                    SubJob = info.SubJob,
+                    SubJobLevel = info.SubJobLevel,
                     ZoneId = _pl.Player.ZoneId,
                     EntityStatus = _pl.Player.PlayerState,
                     Buffs = info.Buffs ?? Array.Empty<short>(),
@@ -405,7 +437,11 @@ namespace CurePlease.Core
 
                 if (monitoredMembers != null)
                 {
-                    snapshot.MonitoredBuffs = _monitored.Player.GetPlayerInfo().Buffs ?? Array.Empty<short>();
+                    EliteAPI.PlayerInfo monitoredInfo = _monitored.Player.GetPlayerInfo();
+                    if (monitoredInfo != null)
+                    {
+                        snapshot.MonitoredBuffs = monitoredInfo.Buffs ?? Array.Empty<short>();
+                    }
                     snapshot.MonitoredStatus = _monitored.Player.PlayerState;
                 }
 
@@ -454,11 +490,13 @@ namespace CurePlease.Core
                 }
 
                 SetState(ConnectionState.Connected);
+                ClearPlayerDataUnavailable(player);
                 return snapshot;
             }
             catch (Exception ex)
             {
                 LastError = ex.Message;
+                ResetPlayerDataAvailability();
                 SetState(ConnectionState.Lost);
                 return null;
             }
@@ -675,6 +713,18 @@ namespace CurePlease.Core
 
             return LevelOk(spell.LevelRequired, info.MainJob, info.MainJobLevel, isMainJob: true)
                 || LevelOk(spell.LevelRequired, info.SubJob, info.SubJobLevel, isMainJob: false);
+        }
+
+        /// <summary>Checks spell levels against the job data already validated for the current snapshot.</summary>
+        public virtual bool MeetsSpellLevelRequirement(EliteAPI.ISpell spell, PlayerState player)
+        {
+            if (spell == null || spell.LevelRequired == null || player == null || player.MainJob == 0)
+            {
+                return false;
+            }
+
+            return LevelOk(spell.LevelRequired, player.MainJob, player.MainJobLevel, isMainJob: true)
+                || LevelOk(spell.LevelRequired, player.SubJob, player.SubJobLevel, isMainJob: false);
         }
 
         private static bool LevelOk(short[] levels, int job, int level, bool isMainJob)
@@ -1518,6 +1568,92 @@ namespace CurePlease.Core
             {
                 return false;
             }
+        }
+
+        /// <summary>Validates one player record before it can become a decision snapshot.</summary>
+        public static bool TryValidatePlayerInfo(EliteAPI.PlayerInfo info, out string reason)
+        {
+            if (info == null)
+            {
+                reason = "player info is null";
+                return false;
+            }
+            if (info.MainJob < 1 || info.MainJob > 22 || info.MainJobLevel < 1 || info.MainJobLevel > 99)
+            {
+                reason = "invalid main job/level " + info.MainJob + "/" + info.MainJobLevel;
+                return false;
+            }
+            if (info.SubJob > 22 || info.SubJobLevel > 99
+                || info.SubJob == 0 && info.SubJobLevel != 0
+                || info.SubJob != 0 && info.SubJobLevel == 0)
+            {
+                reason = "invalid sub job/level " + info.SubJob + "/" + info.SubJobLevel;
+                return false;
+            }
+            if (info.HPMax == 0 || info.HPMax > 100000 || info.MPMax > 100000)
+            {
+                reason = "invalid max HP/MP " + info.HPMax + "/" + info.MPMax;
+                return false;
+            }
+
+            reason = null;
+            return true;
+        }
+
+        private void SetPlayerDataUnavailable(string reason, EliteAPI.PlayerInfo info)
+        {
+            _playerDataUnavailable = true;
+            DateTime now = DateTime.UtcNow;
+            if (now - _lastPlayerDataDiagnosticUtc < TimeSpan.FromMilliseconds(PlayerDataDiagnosticIntervalMs))
+            {
+                return;
+            }
+
+            _lastPlayerDataDiagnosticUtc = now;
+            string raw = info != null
+                ? "player=" + info.MainJob + "/" + info.MainJobLevel + "+" + info.SubJob + "/" + info.SubJobLevel
+                    + ", maxHP/MP=" + info.HPMax + "/" + info.MPMax + "; "
+                : string.Empty;
+            string message = "Player data temporarily unreadable; holding new actions ("
+                + reason + "; " + raw + DescribePartySelf() + ")";
+            Serilog.Log.Warning("{Message}", message);
+            PlayerDataDiagnostic?.Invoke(message);
+        }
+
+        private string DescribePartySelf()
+        {
+            try
+            {
+                EliteAPI.PartyMember self = _pl?.Party.GetPartyMember(0);
+                return self == null
+                    ? "party slot 0 unavailable"
+                    : "party=" + self.MainJob + "/" + self.MainJobLvl + "+" + self.SubJob + "/" + self.SubJobLvl
+                        + ", HP/MP=" + self.CurrentHP + "/" + self.CurrentMP + ", id=" + self.ID;
+            }
+            catch (Exception ex)
+            {
+                return "party slot 0 read failed: " + ex.Message;
+            }
+        }
+
+        private void ClearPlayerDataUnavailable(PlayerState player)
+        {
+            if (!_playerDataUnavailable)
+            {
+                return;
+            }
+
+            ResetPlayerDataAvailability();
+            string message = "Player data readable again; decisions resumed (job="
+                + player.MainJob + "/" + player.MainJobLevel + "+" + player.SubJob + "/" + player.SubJobLevel + ")";
+            Serilog.Log.Information("{Message}", message);
+            PlayerDataDiagnostic?.Invoke(message);
+        }
+
+        private void ResetPlayerDataAvailability()
+        {
+            _playerDataUnavailable = false;
+            _lastPlayerDataDiagnosticUtc = DateTime.MinValue;
         }
 
         private static bool ProcessGone(int processId)

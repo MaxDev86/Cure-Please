@@ -17,6 +17,8 @@ namespace BardTest
         public HashSet<string> UnavailableAbilities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public HashSet<int> Owned = new HashSet<int>();
         public GameSnapshot NextSnapshot;
+        public bool DataUnavailable;
+        public override bool PlayerDataUnavailable => DataUnavailable;
 
         public override EliteAPI.ISpell FindSpell(string name)
         {
@@ -93,6 +95,7 @@ namespace BardTest
         public override bool KnowsSpell(uint spellId) => !Unlearned.Contains("any");
         public bool SpellLevelOk = true;
         public override bool MeetsSpellLevelRequirement(EliteAPI.ISpell spell) => SpellLevelOk;
+        public override bool MeetsSpellLevelRequirement(EliteAPI.ISpell spell, PlayerState player) => SpellLevelOk;
         public Dictionary<int, int> SpellRecasts = new Dictionary<int, int>();
         public override int GetSpellRecast(int spellIndex) =>
             SpellRecasts.TryGetValue(spellIndex, out int recast) ? recast : 0;
@@ -5726,6 +5729,115 @@ namespace BardTest
 
                 engine.StopAsync().GetAwaiter().GetResult();
                 Check(!engine.PausedByZone && !engine.PausedByDeath, "ZN5 Stop clears zone and death pause latches");
+            }
+
+            // --- MEMFAIL: validated player reads and transient read recovery ---
+            {
+                var validInfo = new EliteAPI.PlayerInfo
+                {
+                    HPMax = 4000,
+                    MPMax = 1000,
+                    MainJob = 3,
+                    MainJobLevel = 99,
+                    SubJob = 20,
+                    SubJobLevel = 59,
+                    Buffs = new short[32],
+                };
+                Check(GameStateService.TryValidatePlayerInfo(validInfo, out _),
+                    "MEMVAL1 valid WHM/SCH player info accepted");
+                Check(!GameStateService.TryValidatePlayerInfo(new EliteAPI.PlayerInfo(), out string zeroReason)
+                    && zeroReason.Contains("main job"),
+                    "MEMVAL2 zero-filled player info rejected: " + zeroReason);
+                var badSub = new EliteAPI.PlayerInfo
+                {
+                    HPMax = 4000,
+                    MPMax = 1000,
+                    MainJob = 3,
+                    MainJobLevel = 99,
+                    SubJob = 20,
+                    SubJobLevel = 0,
+                };
+                Check(!GameStateService.TryValidatePlayerInfo(badSub, out string subReason)
+                    && subReason.Contains("sub job"),
+                    "MEMVAL3 inconsistent sub-job level rejected");
+
+                Type instanceType = typeof(EliteAPI).Assembly.GetType("FFXI.Memory.Engine.Instance");
+                object resolver = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(instanceType);
+                var validator = instanceType.GetMethod("ValidPlayerStruct");
+                byte[] raw = new byte[0xB0];
+                void Write(uint value, int offset) => BitConverter.GetBytes(value).CopyTo(raw, offset);
+                Write(0x01020304, 0x00);
+                Write(1176, 0x04);
+                System.Text.Encoding.ASCII.GetBytes("Alternate").CopyTo(raw, 0x08);
+                Write(1000, 0x5C);
+                Write(4000, 0x60);
+                Write(100, 0x68);
+                Write(1000, 0x6C);
+                raw[0x94] = 3;
+                raw[0x98] = 99;
+                raw[0x9C] = 20;
+                raw[0xA0] = 59;
+                bool Valid(uint id = 0x01020304, string name = "Alternate") => (bool)validator.Invoke(resolver,
+                    new object[] { raw, 1176u, (byte)3, (byte)20, id, name });
+                Check(Valid(), "MEMVAL4 identity-verified live player record accepted");
+                Write(0, 0x5C);
+                Check(Valid(), "MEMVAL5 dead player retains valid job data");
+                Write(5000, 0x5C);
+                Check(Valid(), "MEMVAL6 gear-transition HP above max does not erase job data");
+                Write(2000, 0x68);
+                Check(Valid(), "MEMVAL7 gear-transition MP above max does not erase job data");
+                Check(!Valid(0x01020305) && !Valid(name: "Other"),
+                    "MEMVAL8 stale same-index record with wrong identity rejected");
+                Write(0, 0x60);
+                Check(!Valid(), "MEMVAL9 record without a valid max-HP field rejected");
+
+                var pureState = new GameStateService();
+                var purePlayer = new PlayerState { MainJob = 3, MainJobLevel = 99, SubJob = 20, SubJobLevel = 59 };
+                var pureSpell = new EliteAPI.ISpell { LevelRequired = new short[23] };
+                pureSpell.LevelRequired[3] = 99;
+                Check(pureState.MeetsSpellLevelRequirement(pureSpell, purePlayer),
+                    "MEMVAL10 snapshot spell-level check needs no second live player read");
+
+                var state = new FakeState { NextSnapshot = Snapshot(new short[0]) };
+                var service = new SettingsService();
+                service.Current.General.TickIntervalMs = 50;
+                var engine = new Engine(state, new CastingService(state), service);
+                var stub = new StubModule();
+                stub.ToOffer.Add(new ActionCandidate
+                {
+                    Category = ActionCategory.Cure,
+                    Score = 10,
+                    ActionName = "Cure",
+                    TargetName = "<me>",
+                });
+                engine.RegisterModule(stub);
+                var executed = new System.Threading.ManualResetEventSlim(false);
+                var logs = new List<string>();
+                int snapshots = 0;
+                engine.ActionExecuted += _ => executed.Set();
+                engine.SnapshotReady += _ => snapshots++;
+                engine.Log += logs.Add;
+                state.SetLoginStatus(2);
+                engine.Start();
+                Check(executed.Wait(TimeSpan.FromSeconds(2)), "MEMFAIL1 valid snapshot acts before outage");
+
+                executed.Reset();
+                int resets = stub.ZoneResets;
+                int beforeOutage = snapshots;
+                state.DataUnavailable = true;
+                state.NextSnapshot = null;
+                Check(SpinUntil(() => snapshots > beforeOutage + 1, 2000),
+                    "MEMFAIL2 unreadable ticks continue without publishing job zero");
+                Check(!executed.Wait(TimeSpan.FromMilliseconds(600))
+                    && stub.ZoneResets == resets && !engine.PausedByZone
+                    && !logs.Any(line => line.StartsWith("Capability audit:")),
+                    "MEMFAIL3 outage holds actions without zoning or a false capability audit");
+
+                state.DataUnavailable = false;
+                state.NextSnapshot = Snapshot(new short[0]);
+                Check(executed.Wait(TimeSpan.FromSeconds(2)) && stub.ZoneResets == resets,
+                    "MEMFAIL4 valid read resumes decisions without a spurious zone reset");
+                engine.StopAsync().GetAwaiter().GetResult();
             }
 
             // --- GS: global settings / job-combo nav filtering ---

@@ -400,6 +400,12 @@ namespace CurePlease.Core
 
             if (snapshot == null)
             {
+                if (_state.PlayerDataUnavailable)
+                {
+                    SnapshotReady?.Invoke(null);
+                    return;
+                }
+
                 // Logged-in -> Loading is the zone edge (legacy watched the same flag).
                 if (_wasLoggedIn && _state.LastLoginStatus == (int)LoginStatus.Loading)
                 {
@@ -538,7 +544,7 @@ namespace CurePlease.Core
             // Capability is the hard stop: an unlearned/off-job action must never
             // become an in-game command error. The audit explains these at context
             // changes; the per-tick filter stays silent.
-            candidates.RemoveAll(c => !CapabilityAudit.IsAvailable(_state, c));
+            candidates.RemoveAll(c => !CapabilityAudit.IsAvailable(_state, c, snapshot.Player));
 
             // Stratagem intents: a claimed "next spell" buff (Accession, Divine
             // Seal, ...) is reserved for the claiming module. Suppress other

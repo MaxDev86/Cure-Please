@@ -23,6 +23,11 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
   known three-or-more-recipient deficits, and uses the correct Boost-CHR buff. Assigned
   buffs reject dead targets, Devotion/Entrust enforce own-party eligibility, failed
   profile loads retry in context, and unreadable job/recast state fails closed.
+- Logged-in player reads now use one validated job/level/max-HP/MP/buff record per snapshot.
+  Temporarily unreadable data holds new actions and retains the last good UI instead of
+  publishing job 0/0 or producing a false capability audit; rate-limited failure/recovery
+  diagnostics include party-slot context. Capability checks use the validated snapshot,
+  and valid dead-player job data survives HP 0.
 - Self-cures learn the lowest max HP observed during a cast so aftercast idle gear cannot
   overwrite the healing-set ceiling. Later non-emergency self-cures use that learned cap;
   the first-ever equipment mismatch remains reactive without a GearSwap set feed.
