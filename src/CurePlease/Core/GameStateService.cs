@@ -727,7 +727,7 @@ namespace CurePlease.Core
             }
 
             return LevelOk(spell.LevelRequired, info.MainJob, info.MainJobLevel, isMainJob: true)
-                || LevelOk(spell.LevelRequired, info.SubJob, info.SubJobLevel, isMainJob: false);
+                || SubJobLevelOk(spell, info.SubJob, info.SubJobLevel);
         }
 
         /// <summary>Checks spell levels against the job data already validated for the current snapshot.</summary>
@@ -739,7 +739,14 @@ namespace CurePlease.Core
             }
 
             return LevelOk(spell.LevelRequired, player.MainJob, player.MainJobLevel, isMainJob: true)
-                || LevelOk(spell.LevelRequired, player.SubJob, player.SubJobLevel, isMainJob: false);
+                || SubJobLevelOk(spell, player.SubJob, player.SubJobLevel);
+        }
+
+        private static bool SubJobLevelOk(EliteAPI.ISpell spell, int job, int level)
+        {
+            string name = spell.Name != null && spell.Name.Length > 0 ? spell.Name[0] : null;
+            return !BuffCatalog.IsMainJobOnly(name)
+                && LevelOk(spell.LevelRequired, job, level, isMainJob: false);
         }
 
         private static bool LevelOk(short[] levels, int job, int level, bool isMainJob)

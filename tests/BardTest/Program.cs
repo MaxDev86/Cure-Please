@@ -2605,6 +2605,21 @@ namespace BardTest
                 Check(BuffCatalog.CastableBy("Refresh III", 5, 99, true), "BF2e Refresh III main RDM 99");
                 Check(!BuffCatalog.CastableBy("Refresh III", 5, 99, false), "BF2f Refresh III never via sub");
                 Check(BuffCatalog.LevelsOf("Protect V")[3] == 76, "BF2g level table wired (Protect V WHM 76)");
+                Check(BuffCatalog.CastableBy("Embrava", 20, 5, true)
+                    && !BuffCatalog.CastableBy("Embrava", 20, 99, false),
+                    "BF2h Embrava requires SCH main regardless of sub-job level");
+                var embravaSpell = new EliteAPI.ISpell
+                {
+                    Name = new[] { "Embrava" },
+                    LevelRequired = new short[23],
+                };
+                embravaSpell.LevelRequired[20] = 5;
+                var pureState = new GameStateService();
+                Check(!pureState.MeetsSpellLevelRequirement(embravaSpell,
+                        new PlayerState { MainJob = 3, MainJobLevel = 99, SubJob = 20, SubJobLevel = 49 })
+                    && pureState.MeetsSpellLevelRequirement(embravaSpell,
+                        new PlayerState { MainJob = 20, MainJobLevel = 5 }),
+                    "BF2i runtime spell gate rejects Embrava through SCH sub");
 
                 // Job filter: WHM 99 / SCH 59.
                 model.FilterMainJob = 3; model.FilterMainLevel = 99;

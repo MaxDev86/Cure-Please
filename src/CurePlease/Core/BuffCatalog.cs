@@ -224,6 +224,10 @@ namespace CurePlease.Core
         };
 
         private static readonly Dictionary<string, BuffCatalogEntry> ByName = BuildIndex();
+        private static readonly HashSet<string> MainJobOnlySpells = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Embrava",
+        };
 
         /// <summary>
         /// Catalog spells whose targets mask (Windower spells.lua) allows aiming at
@@ -288,6 +292,11 @@ namespace CurePlease.Core
                 : null;
         }
 
+        public static bool IsMainJobOnly(string spellName)
+        {
+            return spellName != null && MainJobOnlySpells.Contains(spellName.Trim());
+        }
+
         /// <summary>
         /// True when a job at the given level can cast the spell. Levels above 99 are
         /// JP-gated in spells.lua (100 = main-only II spells, 1200 = 99 + spent JP):
@@ -296,6 +305,11 @@ namespace CurePlease.Core
         /// </summary>
         public static bool CastableBy(string spellName, int jobId, int jobLevel, bool isMainJob)
         {
+            if (!isMainJob && IsMainJobOnly(spellName))
+            {
+                return false;
+            }
+
             IReadOnlyDictionary<int, int> levels = LevelsOf(spellName);
             if (levels == null)
             {
