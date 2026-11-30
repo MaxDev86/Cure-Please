@@ -126,6 +126,7 @@ namespace CurePlease.Core
         private readonly object _lifecycleGate = new object();
         private CancellationTokenSource _cts;
         private Task _loop;
+        private bool _resetRequested;
 
         // Zone tracking: a tick that was logged in followed by LoginStatus.Loading
         // (or a zone-id change between two valid snapshots) is a zone transition.
@@ -152,7 +153,17 @@ namespace CurePlease.Core
             Follow.Log += RaiseLog;
         }
 
-        public bool IsRunning => _loop != null && !_loop.IsCompleted;
+        public bool IsRunning
+        {
+            get
+            {
+                lock (_lifecycleGate)
+                {
+                    return _loop != null && !_loop.IsCompleted
+                        && _cts != null && !_cts.IsCancellationRequested;
+                }
+            }
+        }
 
         /// <summary>Diagnostic log line for the UI (loop started, action chosen, errors).</summary>
         public event Action<string> Log;
@@ -251,12 +262,15 @@ namespace CurePlease.Core
 
         public void RegisterModule(IDecisionModule module)
         {
-            if (IsRunning)
+            lock (_lifecycleGate)
             {
-                throw new InvalidOperationException("Modules must be registered before Start().");
-            }
+                if (_loop != null && !_loop.IsCompleted)
+                {
+                    throw new InvalidOperationException("Modules must be registered before Start().");
+                }
 
-            _modules.Add(module);
+                _modules.Add(module);
+            }
         }
 
         public void Start()
@@ -268,21 +282,19 @@ namespace CurePlease.Core
                     return;
                 }
 
-                _auditedSettings = null;
-                _auditContextKey = null;
-                _observedSettings = null;
-                _wasPaused = false;
-
-                // A previous loop may still be unwinding (Stop() is fire-and-forget).
-                // Chain onto it rather than racing it, and dispose its CTS once done.
                 CancellationTokenSource previousCts = _cts;
                 Task previousLoop = _loop;
+                bool chain = previousLoop != null && !previousLoop.IsCompleted;
 
                 _cts = new CancellationTokenSource();
                 CancellationToken token = _cts.Token;
-                _loop = previousLoop != null && !previousLoop.IsCompleted
+                _loop = chain
                     ? ChainAfterAsync(previousLoop, previousCts, token)
                     : Task.Run(() => RunAsync(token));
+                if (!chain)
+                {
+                    previousCts?.Dispose();
+                }
             }
         }
 
@@ -302,9 +314,21 @@ namespace CurePlease.Core
 
         public void Stop()
         {
-            _cts?.Cancel();
-            ResetModules("Stop");
-            Follow.Reset();
+            CancellationTokenSource cts;
+            bool resetNow;
+            lock (_lifecycleGate)
+            {
+                _resetRequested = true;
+                cts = _cts;
+                resetNow = _loop == null || _loop.IsCompleted;
+            }
+
+            cts?.Cancel();
+            if (resetNow)
+            {
+                ResetAfterStop();
+            }
+
             if (_pausedByZone)
             {
                 _pausedByZone = false;
@@ -356,42 +380,73 @@ namespace CurePlease.Core
 
         private async Task RunAsync(CancellationToken ct)
         {
-            RaiseLog("Engine started");
+            _auditedSettings = null;
+            _auditContextKey = null;
+            _observedSettings = null;
+            _unresolvedEmergency = null;
+            _wasLoggedIn = false;
+            _lastZoneId = -1;
+            _wasPaused = false;
+            _wasDead = false;
 
-            while (!ct.IsCancellationRequested)
+            try
             {
-                int tickStart = Environment.TickCount;
+                RaiseLog("Engine started");
 
-                try
+                while (!ct.IsCancellationRequested)
                 {
-                    await Tick(ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    // One bad tick must never kill the loop (legacy: unhandled = crash).
-                    RaiseLog("Tick error: " + ex.GetType().Name + ": " + ex.Message);
-                    Serilog.Log.Error(ex, "Engine tick failed");
-                }
+                    int tickStart = Environment.TickCount;
 
-                CurePleaseSettings settings = _settings.Current;
-                int elapsed = Environment.TickCount - tickStart;
-                int delay = Math.Max(MinTickDelayMs, settings.General.TickIntervalMs - elapsed);
+                    try
+                    {
+                        await Tick(ct).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        // One bad tick must never kill the loop (legacy: unhandled = crash).
+                        RaiseLog("Tick error: " + ex.GetType().Name + ": " + ex.Message);
+                        Serilog.Log.Error(ex, "Engine tick failed");
+                    }
 
-                try
-                {
-                    await Task.Delay(delay, ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
+                    CurePleaseSettings settings = _settings.Current;
+                    int elapsed = Environment.TickCount - tickStart;
+                    int delay = Math.Max(MinTickDelayMs, settings.General.TickIntervalMs - elapsed);
+
+                    try
+                    {
+                        await Task.Delay(delay, ct).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
                 }
             }
+            finally
+            {
+                ResetAfterStop();
+                RaiseLog("Engine stopped");
+            }
+        }
 
-            RaiseLog("Engine stopped");
+        private void ResetAfterStop()
+        {
+            lock (_lifecycleGate)
+            {
+                if (!_resetRequested)
+                {
+                    return;
+                }
+
+                _resetRequested = false;
+            }
+
+            ResetModules("Stop");
+            Follow.Reset();
         }
 
         private async Task Tick(CancellationToken ct)
@@ -428,8 +483,6 @@ namespace CurePlease.Core
             _lastZoneId = snapshot.Player.ZoneId;
             snapshot.PartyMemberSelections = PartyMemberSelections;
 
-            SnapshotReady?.Invoke(snapshot);
-
             CurePleaseSettings settings = _settings.Current;
             if (_observedSettings == null)
             {
@@ -464,6 +517,8 @@ namespace CurePlease.Core
                     snapshot.PlayerBuffTimes = Addon.GetBuffTimeSnapshot(snapshot.Player.Name, staleAfter);
                 }
             }
+
+            SnapshotReady?.Invoke(snapshot);
 
             bool dead = snapshot.Player.HP == 0;
             if (dead && !_wasDead)
@@ -589,6 +644,11 @@ namespace CurePlease.Core
                     ? await _casting.JobAbilityAsync(best.ActionName, best.TargetName, ct, best.PrepBuff).ConfigureAwait(false)
                     : await _casting.CastAsync(best.ActionName, best.TargetName, ct,
                         TimeSpan.FromSeconds(settings.General.CastGracePeriodSeconds)).ConfigureAwait(false);
+            if (ct.IsCancellationRequested || result.Outcome == CastOutcome.Cancelled)
+            {
+                return;
+            }
+
             result.PlanId = best.PlanId;
             result.StepId = best.StepId;
             result.AttemptId = best.AttemptId;

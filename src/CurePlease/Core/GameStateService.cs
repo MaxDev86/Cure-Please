@@ -121,6 +121,7 @@ namespace CurePlease.Core
         private bool _playerDataUnavailable;
         private DateTime _lastPlayerDataDiagnosticUtc = DateTime.MinValue;
         private DateTime _lastSecondaryJobReadDiagnosticUtc = DateTime.MinValue;
+        private DateTime _lastSecondarySnapshotReadDiagnosticUtc = DateTime.MinValue;
 
         /// <summary>True while logged-in player data is unreadable and new decisions must be held.</summary>
         public virtual bool PlayerDataUnavailable => _playerDataUnavailable;
@@ -407,10 +408,20 @@ namespace CurePlease.Core
 
                 List<PartyMemberState> monitoredMembers = null;
                 string monitoredName = null;
-                if (_monitored != null && _monitored.Player.LoginStatus == (int)LoginStatus.LoggedIn)
+                if (_monitored != null)
                 {
-                    monitoredName = _monitored.Player.Name ?? string.Empty;
-                    monitoredMembers = ReadPartyMembers(_monitored);
+                    try
+                    {
+                        if (_monitored.Player.LoginStatus == (int)LoginStatus.LoggedIn)
+                        {
+                            monitoredName = _monitored.Player.Name ?? string.Empty;
+                            monitoredMembers = ReadPartyMembers(_monitored);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        LogSecondarySnapshotReadFailure("Monitored party", ex);
+                    }
                 }
 
                 bool useMonitoredParty = ShouldUseMonitoredParty(
@@ -445,12 +456,19 @@ namespace CurePlease.Core
 
                 if (monitoredMembers != null)
                 {
-                    EliteAPI.PlayerInfo monitoredInfo = _monitored.Player.GetPlayerInfo();
-                    if (monitoredInfo != null)
+                    try
                     {
-                        snapshot.MonitoredBuffs = monitoredInfo.Buffs ?? Array.Empty<short>();
+                        EliteAPI.PlayerInfo monitoredInfo = _monitored.Player.GetPlayerInfo();
+                        if (monitoredInfo != null)
+                        {
+                            snapshot.MonitoredBuffs = monitoredInfo.Buffs ?? Array.Empty<short>();
+                        }
+                        snapshot.MonitoredStatus = _monitored.Player.PlayerState;
                     }
-                    snapshot.MonitoredStatus = _monitored.Player.PlayerState;
+                    catch (Exception ex)
+                    {
+                        LogSecondarySnapshotReadFailure("Monitored player", ex);
+                    }
                 }
 
                 try
@@ -468,13 +486,20 @@ namespace CurePlease.Core
                     // Alliance info is display/metadata only — never fail the snapshot over it.
                 }
 
-                EliteAPI.TargetInfo target = _pl.Target.GetTargetInfo();
-                if (target != null)
+                try
                 {
-                    snapshot.TargetId = target.TargetId;
-                    snapshot.TargetIndex = target.TargetIndex;
-                    snapshot.TargetName = target.TargetName ?? string.Empty;
-                    snapshot.TargetHpp = target.TargetHealthPercent;
+                    EliteAPI.TargetInfo target = _pl.Target.GetTargetInfo();
+                    if (target != null)
+                    {
+                        snapshot.TargetId = target.TargetId;
+                        snapshot.TargetIndex = target.TargetIndex;
+                        snapshot.TargetName = target.TargetName ?? string.Empty;
+                        snapshot.TargetHpp = target.TargetHealthPercent;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogSecondarySnapshotReadFailure("PL target", ex);
                 }
 
                 try
@@ -1673,6 +1698,28 @@ namespace CurePlease.Core
                 + reason + "; " + raw + DescribePartySelf() + ")";
             Serilog.Log.Warning("{Message}", message);
             PlayerDataDiagnostic?.Invoke(message);
+        }
+
+        private void LogSecondarySnapshotReadFailure(string source, Exception ex)
+        {
+            DateTime now = DateTime.UtcNow;
+            if (now - _lastSecondarySnapshotReadDiagnosticUtc < TimeSpan.FromMilliseconds(PlayerDataDiagnosticIntervalMs))
+            {
+                return;
+            }
+
+            _lastSecondarySnapshotReadDiagnosticUtc = now;
+            string message = source + " read failed; PL connection remains active ("
+                + ex.GetType().Name + ": " + ex.Message + ")";
+            Serilog.Log.Warning(ex, "{Message}", message);
+            try
+            {
+                PlayerDataDiagnostic?.Invoke(message);
+            }
+            catch (Exception diagnosticEx)
+            {
+                Serilog.Log.Warning(diagnosticEx, "Secondary snapshot diagnostic subscriber failed");
+            }
         }
 
         private void SetPlayerDataUnavailable(string reason, EliteAPI.PlayerInfo info)

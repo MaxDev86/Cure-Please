@@ -1,6 +1,6 @@
 _addon.name = 'CurePlease_addon'
 _addon.author = 'Daniel_H'
-_addon.version = '1.3 Ashita'
+_addon.version = '1.4 Ashita'
 _addon_description = 'Allows for PARTY DEBUFF Checking and Casting Data'
 _addon.commands = {'cpaddon'}
 
@@ -8,8 +8,19 @@ local socket = require("socket")
 
 local port = 19769
 local ip = "127.0.0.1"
+local session_token = nil
 
 require 'common'
+
+local function send(msg)
+  if not session_token then return end
+  local prefix = "CUREPLEASE_"
+  local authenticated = prefix .. session_token .. "_" .. msg:sub(#prefix + 1)
+  local CP_connect = assert(socket.udp())
+  CP_connect:settimeout(1)
+  assert(CP_connect:sendto(authenticated, ip, port))
+  CP_connect:close()
+end
 
 function tablelength(T)
   local count = 0
@@ -51,11 +62,7 @@ function Run_Buff_Function(id, data)
         end
         intIndex = intIndex + 1
       end
-      -- COMPLETED BUILDING THE BUFFS TABLE AND GRABBING THE CHARACTER NAME, SEND THE DATA VIA THE LOCAL NETWORK USING SOCKETS
-      local CP_connect = assert(socket.udp())
-      CP_connect:settimeout(1)
-      assert(CP_connect:sendto(formattedString, ip, port))
-      CP_connect:close()
+      send(formattedString)
     else
       return
     end
@@ -63,10 +70,7 @@ function Run_Buff_Function(id, data)
 end
 
 function SendConfirmation()
-  local CP_connect = assert(socket.udp())
-  CP_connect:settimeout(1)
-  assert(CP_connect:sendto("CUREPLEASE_confirmed", ip, port))
-  CP_connect:close()
+  send("CUREPLEASE_confirmed")
 end
 
 ashita.register_event('incoming_packet', function(id, size, data)
@@ -95,10 +99,7 @@ ashita.register_event('incoming_packet', function(id, size, data)
         end
 
         if casting ~= nil then
-          local CP_connect = assert(socket.udp())
-          CP_connect:settimeout(1)
-          assert(CP_connect:sendto(casting, ip, port))
-          CP_connect:close()
+          send(casting)
         end
 
       end
@@ -116,20 +117,21 @@ ashita.register_event('command', function(command, ntype)
     return false;
   end
 
-  if (#args >= 4 and args[2] == 'settings') then
+  if (#args >= 5 and args[2] == 'settings' and #args[5] == 64 and args[5]:match('^%x+$')) then
     ip = args[3]
     port = args[4]
-    print('\31\200[\31\05Cure Please Addon\31\200]\31\207 '.. "NETWORK UPDATE:  IP address: " .. ip .. " / Port number: " .. port)
+    session_token = args[5]
+    print('\31\200[\31\05Cure Please Addon\31\200]\31\207 '.. "NETWORK UPDATE:  IP address: " .. ip .. " / Port number: " .. port .. " / authenticated")
     SendConfirmation()
+  elseif (#args >= 2 and args[2] == 'settings') then
+    session_token = nil
+    print('\31\200[\31\05Cure Please Addon\31\200]\31\207 SETTINGS REJECTED: app session token required')
   elseif (#args == 2 and args[2] == 'check') then
     print('\31\200[\31\05Cure Please Addon\31\200]\31\207 '.. " IP address: " .. ip .. " / Port number: " .. port)
   elseif args[2] == "verify" then
     SendConfirmation()
   elseif args[2] == "cmd" then
-    local CP_connect = assert(socket.udp())
-    CP_connect:settimeout(1)
-    assert(CP_connect:sendto("CUREPLEASE_command_"..args[1]:lower(), ip, port))
-    CP_connect:close()
+    send("CUREPLEASE_command_"..args[1]:lower())
   end
   return true;
 end);

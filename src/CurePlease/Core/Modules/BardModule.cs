@@ -159,6 +159,11 @@ namespace CurePlease.Core.Modules
         private readonly Queue<ActionLanding> _actionEvents = new Queue<ActionLanding>();
         private const int MaxActionEvents = 64;
 
+        private readonly object _spellLandingGate = new object();
+        private readonly Queue<KeyValuePair<int, SongLanding>> _spellLandingEvents =
+            new Queue<KeyValuePair<int, SongLanding>>();
+        private const int MaxSpellLandingEvents = 64;
+
         /// <summary>Family and time of the last song this module executed (correlates addon landings).</summary>
         private StatusEffect _lastSongFamily;
         private DateTime _lastSongCastUtc = DateTime.MinValue;
@@ -237,6 +242,10 @@ namespace CurePlease.Core.Modules
             {
                 _actionEvents.Clear();
             }
+            lock (_spellLandingGate)
+            {
+                _spellLandingEvents.Clear();
+            }
 
             _lastSongFamily = 0;
             _lastSongCastUtc = DateTime.MinValue;
@@ -253,6 +262,7 @@ namespace CurePlease.Core.Modules
             _pending.Clear();
             IsPartyRotationActive = false;
             _tickActionEvents = DrainActionEvents();
+            DrainSpellLandings();
 
             BardSettings bard = settings.Bard;
             PlayerState pl = snapshot.Player;
@@ -823,11 +833,42 @@ namespace CurePlease.Core.Modules
         }
 
         /// <summary>
-        /// Feeds an addon-confirmed action landing (0x028) into the module. The spell id
-        /// identifies the current offer even when the addon reports the landing before
-        /// CastingService returns; the last completed song is the fallback for late reports.
+        /// Queues an addon-confirmed action landing (0x028). UDP callbacks only touch
+        /// the bounded queue; all module state is reconciled on the engine thread.
         /// </summary>
         public void OnSpellLanded(int spellId, IReadOnlyList<string> recipientNames)
+        {
+            var landing = new SongLanding
+            {
+                ReceivedUtc = DateTime.UtcNow,
+                Recipients = new HashSet<string>(recipientNames ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase),
+            };
+            lock (_spellLandingGate)
+            {
+                _spellLandingEvents.Enqueue(new KeyValuePair<int, SongLanding>(spellId, landing));
+                while (_spellLandingEvents.Count > MaxSpellLandingEvents)
+                {
+                    _spellLandingEvents.Dequeue();
+                }
+            }
+        }
+
+        private void DrainSpellLandings()
+        {
+            KeyValuePair<int, SongLanding>[] events;
+            lock (_spellLandingGate)
+            {
+                events = _spellLandingEvents.ToArray();
+                _spellLandingEvents.Clear();
+            }
+
+            foreach (KeyValuePair<int, SongLanding> pair in events)
+            {
+                ApplySpellLanding(pair.Key, pair.Value);
+            }
+        }
+
+        private void ApplySpellLanding(int spellId, SongLanding landing)
         {
             StatusEffect family = 0;
             foreach (KeyValuePair<ActionCandidate, SongContext> pair in _pending)
@@ -850,11 +891,7 @@ namespace CurePlease.Core.Modules
                 family = _lastSongFamily;
             }
 
-            _landings[(family, spellId)] = new SongLanding
-            {
-                ReceivedUtc = DateTime.UtcNow,
-                Recipients = new HashSet<string>(recipientNames, StringComparer.OrdinalIgnoreCase),
-            };
+            _landings[(family, spellId)] = landing;
         }
 
         /// <summary>True when this exact song (or any family song when id is zero) recently landed.</summary>

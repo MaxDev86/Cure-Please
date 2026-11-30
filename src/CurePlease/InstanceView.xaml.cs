@@ -225,8 +225,8 @@ namespace CurePlease
                         _addonLoadPending = false;
                         int port = SharedAddonPort > 0 ? SharedAddonPort : DesiredAddonPort;
                         _state.SendCommand("//lua load CurePlease3");
-                        _state.SendCommand("//cp3 settings 127.0.0.1 " + port);
-                        AppendLog("Sent addon load (CurePlease3, port " + port + ")");
+                        _state.SendCommand("//cp3 settings 127.0.0.1 " + port + " " + _addon.SessionToken);
+                        AppendLog("Sent addon load (CurePlease3, port " + port + ", authenticated session)");
                     }
 
                     // Ask the addon to confirm itself (harmless when not loaded).

@@ -14,7 +14,7 @@ FFXI.Memory/docs/maps.md (offset provenance).
 | Flow | Channel | Why |
 |---|---|---|
 | State reads (HP/MP, buffs, party/alliance, recasts, master levels, …) | **Memory** via FFXI.Memory | Polling is continuous; lua→app latency on every tick is the net-lag we want to avoid. Reads are idempotent — a stale byte fails safe. |
-| Event push (cast outcomes, per-target landings, chat feed) | **Addon → UDP** (127.0.0.1:19771/19770) | Events are inherently push, not poll. The addon sees them the frame they happen; memory would need high-rate polling and still miss transients. Name-keyed protocol v2 (multi-instance safe). |
+| Event push (cast outcomes, per-target landings, chat feed) | **Addon → UDP** (127.0.0.1:19771/19770) | Events are inherently push, not poll. The addon sees them the frame they happen; memory would need high-rate polling and still miss transients. Name-keyed protocol v2 (multi-instance safe), wrapped in a per-application-run authentication token. |
 | PL control (`/start`, `/stop`, `/pause`) | **PL outgoing text → addon → name-keyed UDP** | Only the PL client's own outgoing text is captured; incoming chat and anonymous command packets never control a tab. |
 | Action commands (`/ma`, `/ja`, items) | **App → game input** via Windower shared memory (SendString) | The client executes them as if typed; server sees normal player input. |
 | In-game alerts to the user | **App → `//cp3 log` → `add_to_chat`** | Client-side chat-log write only. Never `/echo` — that round-trips the FFXI server (outgoing chat packet 0x0B5). |

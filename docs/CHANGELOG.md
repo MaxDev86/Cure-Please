@@ -10,6 +10,11 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 .NET 10, driven by FFXI.Memory.
 
 ### Priority fixes (uncommitted)
+- Addon UDP traffic now requires a random per-application-run token supplied through
+  `//cp3 settings`; stale name slots evict cleanly, subscriber exceptions are isolated,
+  and socket shutdown disposes its cancellation source without spurious errors.
+  Numeric settings validate against their actual ranges before Save/Save As, and
+  General, Debuff Removal, Red Mage, Scholar, and White Mage pages scroll when clipped.
 - Cure-tier undercure/overcure fallback now honors disabled tiers. Curaga and grouped
   -na/Erase removal select verified target-centered 10-yalm AoE clusters instead of
   counting everyone in PL casting range; uncovered debuff recipients remain eligible

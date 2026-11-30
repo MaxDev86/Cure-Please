@@ -34,6 +34,7 @@ namespace CurePlease
 
         private TabItem _addTab;
         private bool _switching;
+        private bool _shutdownStarted;
         private bool _shutdownComplete;
         private int _nextTabNumber = 1;
         private int _addonPort;
@@ -89,7 +90,14 @@ namespace CurePlease
                 close.Click += async (s, e) =>
                 {
                     e.Handled = true;
-                    await CloseTabAsync(tab);
+                    try
+                    {
+                        await CloseTabAsync(tab);
+                    }
+                    catch (Exception ex)
+                    {
+                        Serilog.Log.Warning(ex, "Close tab request failed");
+                    }
                 };
                 header.Children.Add(close);
             }
@@ -342,7 +350,12 @@ namespace CurePlease
             // must finish before the window is allowed to die — without e.Cancel the
             // process exits at the first await and mid-detach state is left behind.
             e.Cancel = true;
+            if (_shutdownStarted)
+            {
+                return;
+            }
 
+            _shutdownStarted = true;
             try
             {
                 foreach (InstanceView view in SnapshotViews())

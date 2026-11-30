@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using CurePlease;
@@ -236,14 +237,46 @@ namespace BardTest
         public int ZoneResets;
         public int DispatchCount;
         public List<string> ResetReasons = new List<string>();
+        public List<CastResult> ExecutionResults = new List<CastResult>();
+        public bool BlockTicks;
+        public System.Threading.ManualResetEventSlim TickEntered = new System.Threading.ManualResetEventSlim(false);
+        public System.Threading.ManualResetEventSlim ReleaseTicks = new System.Threading.ManualResetEventSlim(false);
+        public int AddThreadId;
+        public int ResetThreadId;
+        public int ResetCount;
+        public bool ResetOverlappedTick;
+        private int _inTick;
 
         public void AddCandidates(GameSnapshot snapshot, CurePleaseSettings settings, List<ActionCandidate> candidates)
         {
+            AddThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
+            if (BlockTicks)
+            {
+                _inTick = 1;
+                try
+                {
+                    TickEntered.Set();
+                    ReleaseTicks.Wait(5000);
+                }
+                finally
+                {
+                    _inTick = 0;
+                }
+            }
+
             candidates.AddRange(ToOffer);
         }
 
         public void OnActionDispatched(ActionCandidate candidate) => DispatchCount++;
-        public void OnLifecycleReset(string reason) => ResetReasons.Add(reason);
+        public void OnActionExecuted(ActionCandidate candidate, CastResult result) => ExecutionResults.Add(result);
+
+        public void OnLifecycleReset(string reason)
+        {
+            ResetThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
+            ResetCount++;
+            ResetOverlappedTick |= _inTick != 0;
+            ResetReasons.Add(reason);
+        }
         public void OnZoneChanged() => ZoneResets++;
     }
 
@@ -800,6 +833,9 @@ namespace BardTest
                     "S22a2 Pianissimo song follows its verified prep");
                 module.OnActionExecuted(cands[0], Success(cands[0]));
                 module.OnSpellLanded(100, new[] { "Self", "Ally" });
+                var landingTable = (System.Collections.IDictionary)typeof(BardModule).GetField("_landings",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(module);
+                Check(landingTable.Count == 0, "S22b0 UDP landing remains queued until the engine thread drains it");
                 cands = Tick(module, Snapshot(new short[] { 214 }, partyBuffs, members), settings);
                 Check(cands.Count == 0, "S22b confirmed landing suppresses re-sing while buff packet lags");
 
@@ -855,7 +891,7 @@ namespace BardTest
                     listener.Start(port);
                     Action<string> send = message =>
                     {
-                        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(message);
+                        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(listener.AddAuthentication(message));
                         sender.Send(bytes, bytes.Length, new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, port));
                     };
                     string commander = null;
@@ -1520,6 +1556,8 @@ namespace BardTest
                 typeof(BardModule).GetField("_lastSongCastUtc", PrivateInstance)
                     .SetValue(exactLandings, DateTime.UtcNow);
                 exactLandings.OnSpellLanded(100, new[] { "Self" });
+                var drainLandings = typeof(BardModule).GetMethod("DrainSpellLandings", PrivateInstance);
+                drainLandings.Invoke(exactLandings, null);
                 var recentlyLanded = typeof(BardModule).GetMethod("RecentlyLandedOn", PrivateInstance);
                 Check(!(bool)recentlyLanded.Invoke(exactLandings,
                         new object[] { BardModule.FamilyOf("Victory March"), "Self", 101 })
@@ -1527,6 +1565,7 @@ namespace BardTest
                         new object[] { BardModule.FamilyOf("Victory March"), "Self", 100 }),
                     "BREC11b a previous same-family song cannot prove a different song step");
                 exactLandings.OnSpellLanded(101, new[] { "Self" });
+                drainLandings.Invoke(exactLandings, null);
                 Check((bool)recentlyLanded.Invoke(exactLandings,
                         new object[] { BardModule.FamilyOf("Victory March"), "Self", 100 }),
                     "BREC11c a newer same-family landing does not erase the previous song's evidence");
@@ -2392,31 +2431,32 @@ namespace BardTest
                 clamped.Addon.StaleSeconds = 0;
                 clamped.Debuffs.GroupRemovalMinCount = 99;
                 bool numericSaved = settings.Save(clamped, System.IO.Path.Combine(dir, "valid.json"));
-                Check(numericSaved && settings.Current.Curaga.RequiredMembers == 1,
+                CurePleaseSettings normalized = settings.Current;
+                Check(numericSaved && normalized.Curaga.RequiredMembers == 1,
                     "EH3c Curaga member count is clamped on save");
-                Check(numericSaved && clamped.General.TickIntervalMs == 50 && clamped.General.FollowDistance == 1
-                      && clamped.General.CastGracePeriodSeconds == 0.4 && clamped.Addon.Port == 65535
-                      && clamped.Addon.StaleSeconds == 1,
+                Check(numericSaved && normalized.General.TickIntervalMs == 50 && normalized.General.FollowDistance == 1
+                      && normalized.General.CastGracePeriodSeconds == 0.4 && normalized.Addon.Port == 65535
+                      && normalized.Addon.StaleSeconds == 1,
                     "EH3d engine, grace, and addon limits normalize safely");
-                Check(numericSaved && clamped.Cures.CurePercentage == 100 && clamped.Cures.PriorityCurePercentage == 100
-                      && clamped.Cures.MonitoredCurePercentage == 100 && clamped.Cures.DivineSealHpBelowPercent == 100
-                      && clamped.Cures.IntentEmergencyHpPercent == 100 && clamped.Curaga.CurePercentage == 100
-                      && clamped.Rdm.ConvertMpBelowPercent == 100 && clamped.Sch.RaptureCureHpBelowPercent == 100
-                      && clamped.Sch.RaptureReserveCharges == 5 && clamped.Debuffs.GroupRemovalMinCount == 6,
+                Check(numericSaved && normalized.Cures.CurePercentage == 100 && normalized.Cures.PriorityCurePercentage == 100
+                      && normalized.Cures.MonitoredCurePercentage == 100 && normalized.Cures.DivineSealHpBelowPercent == 100
+                      && normalized.Cures.IntentEmergencyHpPercent == 100 && normalized.Curaga.CurePercentage == 100
+                      && normalized.Rdm.ConvertMpBelowPercent == 100 && normalized.Sch.RaptureCureHpBelowPercent == 100
+                      && normalized.Sch.RaptureReserveCharges == 5 && normalized.Debuffs.GroupRemovalMinCount == 6,
                     "EH3e percentages, charge reserves, and group sizes have hard bounds");
-                Check(numericSaved && clamped.Priorities.MonitoredWeight == 2.0
-                      && clamped.Priorities.HighPriorityWeight == 1.5 && clamped.Priorities.CureWeight == 0
-                      && clamped.Priorities.DebuffWeight == 10000,
+                Check(numericSaved && normalized.Priorities.MonitoredWeight == 2.0
+                      && normalized.Priorities.HighPriorityWeight == 1.5 && normalized.Priorities.CureWeight == 0
+                      && normalized.Priorities.DebuffWeight == 10000,
                     "EH3f non-finite and out-of-range scoring weights cannot reach arbitration");
-                double expectedBuffMinutes = BuffCatalog.Find(clamped.Buffs.Entries[0].Spell).DefaultMinutes;
-                Check(numericSaved && clamped.Buffs.Entries[0].DurationMinutes == expectedBuffMinutes
-                      && clamped.Bard.BaseDurationSeconds == 180 && clamped.Bard.RefreshMarginSeconds == 30
-                      && clamped.Bard.SongRangeYalms == 0 && clamped.Sch.PerpetuanceMultiplier == 2.0,
+                double expectedBuffMinutes = BuffCatalog.Find(normalized.Buffs.Entries[0].Spell).DefaultMinutes;
+                Check(numericSaved && normalized.Buffs.Entries[0].DurationMinutes == expectedBuffMinutes
+                      && normalized.Bard.BaseDurationSeconds == 180 && normalized.Bard.RefreshMarginSeconds == 30
+                      && normalized.Bard.SongRangeYalms == 0 && normalized.Sch.PerpetuanceMultiplier == 2.0,
                     "EH3g invalid durations, song ranges, and Perpetuance use safe defaults or bounds");
-                Check(numericSaved && clamped.Cures.Tiers[0].MinimumHpLoss == 999999
-                      && clamped.Sch.RaptureMinimumHpLoss == 999999 && clamped.Geo.RadialArcanaMpBelow == 99999
-                      && clamped.Sch.SublimationMpDeficit == 99999 && clamped.Whm.DevotionMpBelow == 99999
-                      && clamped.Geo.EnmitySubJobId == 0 && clamped.Geo.EnmityRefreshSeconds == 0,
+                Check(numericSaved && normalized.Cures.Tiers[0].MinimumHpLoss == 999999
+                      && normalized.Sch.RaptureMinimumHpLoss == 999999 && normalized.Geo.RadialArcanaMpBelow == 99999
+                      && normalized.Sch.SublimationMpDeficit == 99999 && normalized.Whm.DevotionMpBelow == 99999
+                      && normalized.Geo.EnmitySubJobId == 0 && normalized.Geo.EnmityRefreshSeconds == 0,
                     "EH3h HP/MP thresholds and enmity timing are bounded");
 
                 // Delete of a locked file: false, no throw, file survives.
@@ -3330,6 +3370,61 @@ namespace BardTest
                 rangeModule.OnActionExecuted(cands[0], Failed(cands[0], CastOutcome.NotStarted));
                 rangeModule.AddCandidates(party, settings, cands = new List<ActionCandidate>());
                 Check(cands.Count == 0, "DB1g failed removal has a transient retry window");
+            }
+
+            // --- DB1h: Mute and Silence stay distinct through every removal path ---
+            {
+                Check((short)StatusEffect.Silence == 6 && (short)StatusEffect.Mute == 29,
+                    "DB1h1 Silence and Mute retain their distinct client status ids");
+
+                var state = new FakeState();
+                state.Owned.Add(4155); // Remedy
+                state.Entities["Monitor"] = new EntityInfo { Index = 99, Name = "Monitor", Distance = 5f };
+                state.Entities["Ally"] = new EntityInfo { Index = 100, Name = "Ally", Distance = 5f };
+                var module = new DebuffModule(state);
+                var settings = new CurePleaseSettings();
+                settings.Debuffs.EnabledRemovals = DebuffModule.KnownRemovals.Select(r => r.Name)
+                    .Concat(new[] { "Mute" }).ToList(); // Even a stale/imported Mute option must do nothing.
+                settings.Debuffs.PlSilenceItemEnabled = true;
+                settings.Debuffs.PlSilenceItem = "Remedy";
+                settings.Debuffs.GroupRemovalMinCount = 0;
+
+                var cands = new List<ActionCandidate>();
+                module.AddCandidates(SchSnapshot(new short[] { (short)StatusEffect.Mute }, mainJob: 3), settings, cands);
+                Check(cands.Count == 0,
+                    "DB1h2 Muted PL produces no Silena, Remedy, or other removal: "
+                    + string.Join(",", cands.Select(c => c.ActionName)));
+
+                var observed = SchSnapshot(new short[0], mainJob: 3);
+                observed.MonitoredName = "Monitor";
+                observed.MonitoredBuffs = new short[] { (short)StatusEffect.Mute };
+                observed.PartyMembers = new List<PartyMemberState>
+                {
+                    new PartyMemberState { Name = "Ally", Active = true, CurrentHP = 500, Zone = 0, TargetIndex = 100 },
+                };
+                observed.PartyBuffs = new Dictionary<string, short[]>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Ally"] = new short[] { (short)StatusEffect.Mute },
+                };
+                module.AddCandidates(observed, settings, cands = new List<ActionCandidate>());
+                Check(cands.Count == 0,
+                    "DB1h3 Mute on monitored/party characters produces no removal candidate");
+
+                module.AddCandidates(SchSnapshot(new short[] { (short)StatusEffect.Silence }, mainJob: 3), settings,
+                    cands = new List<ActionCandidate>());
+                Check(cands.Count == 1 && cands[0].ActionName == "Remedy"
+                    && cands[0].RemovalBuff == StatusEffect.Silence,
+                    "DB1h4 actual Silence still uses the configured PL item");
+
+                observed.MonitoredBuffs = new short[] { (short)StatusEffect.Silence };
+                observed.PartyBuffs = new Dictionary<string, short[]>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Ally"] = new short[] { (short)StatusEffect.Silence },
+                };
+                module.AddCandidates(observed, settings, cands = new List<ActionCandidate>());
+                Check(cands.Count == 2 && cands.TrueForAll(c => c.ActionName == "Silena"
+                        && c.RemovalBuff == StatusEffect.Silence),
+                    "DB1h5 actual Silence on monitored/party characters still uses Silena");
             }
 
             // --- DB2: wake-sleep ---
@@ -6466,7 +6561,8 @@ namespace BardTest
                 using (var sender = new System.Net.Sockets.UdpClient())
                 {
                     listener.Start(port);
-                    byte[] bytes = System.Text.Encoding.UTF8.GetBytes("CUREPLEASE_bufftimes_Self_198:42,198:17,214:90");
+                    byte[] bytes = System.Text.Encoding.UTF8.GetBytes(
+                        listener.AddAuthentication("CUREPLEASE_bufftimes_Self_198:42,198:17,214:90"));
                     sender.Send(bytes, bytes.Length, new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, port));
                     BuffTimeRemaining[] received = null;
                     SpinUntil(() => (received = listener.GetBuffTimeSnapshot("Self", TimeSpan.FromSeconds(5))).Length == 3, 2000);
@@ -6606,8 +6702,9 @@ namespace BardTest
                 Check(!CurePlease.Settings.Pages.GeneralEditModel.TryParseGracePeriod("-1", out _)
                       && !CurePlease.Settings.Pages.GeneralEditModel.TryParseGracePeriod("1.234", out _)
                       && !CurePlease.Settings.Pages.GeneralEditModel.TryParseGracePeriod("1e2", out _)
+                      && !CurePlease.Settings.Pages.GeneralEditModel.TryParseGracePeriod("60.01", out _)
                       && !CurePlease.Settings.Pages.GeneralEditModel.TryParseGracePeriod("abc", out _),
-                    "GP3 negative, excess-precision, exponent, and text inputs are rejected");
+                    "GP3 out-of-range, excess-precision, exponent, and text inputs are rejected");
 
                 model.GracePeriodText = "2.75";
                 Check(model.ValidateGracePeriod() && settings.General.CastGracePeriodSeconds == 2.75
@@ -6968,7 +7065,7 @@ namespace BardTest
                 var health = new AddonListener();
                 typeof(AddonListener).GetMethod("Dispatch", System.Reflection.BindingFlags.NonPublic
                         | System.Reflection.BindingFlags.Instance)
-                    .Invoke(health, new object[] { "CUREPLEASE_casting3_Alt_100_started" });
+                    .Invoke(health, new object[] { health.AddAuthentication("CUREPLEASE_casting3_Alt_100_started") });
                 Check(health.ConnectedFor("Alt") && health.LastPacketFor("Alt").HasValue
                     && !health.ConnectedFor("Other") && !health.LastPacketFor("Other").HasValue,
                     "CE3c name-keyed action traffic provides per-character health without a fresh handshake");
@@ -7267,6 +7364,317 @@ namespace BardTest
                     .GetAwaiter().GetResult();
                 Check(result.Outcome == CastOutcome.NotStarted && state.SentCommands.Count == 0,
                     "MOV4 unavailable live position fails safely without casting");
+            }
+
+            // --- HPFIX: high-priority concurrency and lifecycle review regressions ---
+            {
+                var queuedBard = new BardModule(new FakeState());
+                for (int i = 0; i < 100; i++)
+                {
+                    queuedBard.OnSpellLanded(i + 1, new[] { "Self" });
+                }
+                var queuedLandings = (System.Collections.ICollection)typeof(BardModule).GetField("_spellLandingEvents",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(queuedBard);
+                Check(queuedLandings.Count == 64, "HPFIX1 Bard UDP landing queue is bounded");
+
+                var lifecycleState = new FakeState { NextSnapshot = Snapshot(new short[0]) };
+                var lifecycleSettings = new SettingsService();
+                lifecycleSettings.Current.General.TickIntervalMs = 50;
+                var lifecycleEngine = new Engine(lifecycleState, new CastingService(lifecycleState), lifecycleSettings);
+                var lifecycleProbe = new StubModule { BlockTicks = true };
+                lifecycleEngine.RegisterModule(lifecycleProbe);
+                int engineStarts = 0;
+                lifecycleEngine.Log += message => { if (message == "Engine started") engineStarts++; };
+                int callerThread = System.Threading.Thread.CurrentThread.ManagedThreadId;
+                lifecycleEngine.Start();
+                Check(lifecycleProbe.TickEntered.Wait(2000), "HPFIX2 lifecycle probe entered the engine tick");
+                int blockedThread = lifecycleProbe.AddThreadId;
+                lifecycleEngine.Stop();
+                Check(!lifecycleEngine.IsRunning && lifecycleProbe.ResetCount == 0,
+                    "HPFIX3 Stop does not reset module state on the caller thread");
+                lifecycleProbe.BlockTicks = false;
+                lifecycleEngine.Start();
+                Check(lifecycleEngine.IsRunning, "HPFIX4 Start during unwind is a restart, not a pause");
+                lifecycleProbe.ReleaseTicks.Set();
+                Check(SpinUntil(() => engineStarts >= 2 && lifecycleProbe.ResetCount >= 1, 3000),
+                    "HPFIX5 restarted loop chains after the previous loop reset");
+                Check(lifecycleProbe.ResetThreadId == blockedThread && lifecycleProbe.ResetThreadId != callerThread
+                    && !lifecycleProbe.ResetOverlappedTick,
+                    "HPFIX6 stop reset runs on the loop thread without overlapping a tick");
+                lifecycleEngine.StopAsync().GetAwaiter().GetResult();
+
+                var cancelState = new FakeState { SendOk = true, NextSnapshot = Snapshot(new short[0]) };
+                var cancelSettings = new SettingsService();
+                cancelSettings.Current.General.TickIntervalMs = 50;
+                var cancelEngine = new Engine(cancelState, new CastingService(cancelState), cancelSettings);
+                var cancelProbe = new StubModule();
+                cancelProbe.ToOffer.Add(new ActionCandidate
+                {
+                    Category = ActionCategory.Cure, Score = 10, ActionName = "Cure", TargetName = "<me>",
+                });
+                cancelEngine.RegisterModule(cancelProbe);
+                int cancelledFeedbackEvents = 0;
+                cancelEngine.ActionExecuted += _ => cancelledFeedbackEvents++;
+                cancelEngine.Start();
+                Check(SpinUntil(() => cancelState.SentCommands.Count > 0, 2000),
+                    "HPFIX7 cancellation probe started a real cast");
+                cancelEngine.StopAsync().GetAwaiter().GetResult();
+                Check(cancelProbe.ExecutionResults.Count == 0 && cancelledFeedbackEvents == 0,
+                    "HPFIX8 cancelled casts produce no module or ActionExecuted feedback");
+
+                var queueState = new FakeState();
+                var queueCasting = new CastingService(queueState);
+                for (int i = 0; i < 80; i++)
+                {
+                    queueCasting.NotifyCastEvent(CastEventKind.Started, i);
+                    queueCasting.NotifyActionCompleted(6, i + 1);
+                }
+                const System.Reflection.BindingFlags PrivateInstance = System.Reflection.BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags.Instance;
+                var castQueue = (System.Collections.ICollection)typeof(CastingService)
+                    .GetField("_addonCastEvents", PrivateInstance).GetValue(queueCasting);
+                var actionQueue = (System.Collections.ICollection)typeof(CastingService)
+                    .GetField("_actionCompletions", PrivateInstance).GetValue(queueCasting);
+                Check(castQueue.Count == 64 && actionQueue.Count == 64,
+                    "HPFIX9 idle addon cast and action queues are bounded");
+
+                var correlatedCasting = new CastingService(queueState);
+                correlatedCasting.NotifyActionCompleted(6, 999);
+                correlatedCasting.NotifyActionCompleted(6, 123);
+                var takeCompletion = typeof(CastingService).GetMethod("TakeActionCompletion", PrivateInstance);
+                Check((bool)takeCompletion.Invoke(correlatedCasting, new object[] { 6, 123 })
+                    && !(bool)takeCompletion.Invoke(correlatedCasting, new object[] { 6, 123 }),
+                    "HPFIX10 action completion search finds a later match exactly once");
+                actionQueue = (System.Collections.ICollection)typeof(CastingService)
+                    .GetField("_actionCompletions", PrivateInstance).GetValue(correlatedCasting);
+                Check(actionQueue.Count == 1, "HPFIX11 nonmatching action completion remains queued");
+
+                string saveDirectory = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                    "cp_save_immutable_" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    var saveService = new SettingsService();
+                    var input = new CurePleaseSettings { Version = 0 };
+                    input.General.TickIntervalMs = 1;
+                    bool saved = saveService.Save(input, System.IO.Path.Combine(saveDirectory, "profile.json"));
+                    Check(saved && input.Version == 0 && input.General.TickIntervalMs == 1
+                        && !ReferenceEquals(input, saveService.Current)
+                        && saveService.Current.Version == CurePleaseSettings.CurrentVersion
+                        && saveService.Current.General.TickIntervalMs == 50,
+                        "HPFIX12 Save migrates and publishes a clone without mutating its input");
+                }
+                finally
+                {
+                    if (System.IO.Directory.Exists(saveDirectory))
+                    {
+                        System.IO.Directory.Delete(saveDirectory, true);
+                    }
+                }
+
+                int addonPort;
+                using (var reservation = new System.Net.Sockets.UdpClient(0))
+                {
+                    addonPort = ((System.Net.IPEndPoint)reservation.Client.LocalEndPoint).Port;
+                }
+                var addon = new AddonListener();
+                var sender = new System.Net.Sockets.UdpClient();
+                try
+                {
+                    addon.Start(addonPort);
+                    void SendAddon(string text)
+                    {
+                        byte[] payload = System.Text.Encoding.UTF8.GetBytes(addon.AddAuthentication(text));
+                        sender.Send(payload, payload.Length, new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, addonPort));
+                    }
+                    SendAddon("CUREPLEASE_buffs_Ally_214");
+                    SendAddon("CUREPLEASE_bufftimes_Self_214:123");
+                    Check(SpinUntil(() => addon.GetBuffSnapshot(TimeSpan.FromSeconds(30)).ContainsKey("Ally")
+                        && addon.GetBuffTimeSnapshot("Self", TimeSpan.FromSeconds(30)).Length == 1, 2000),
+                        "HPFIX13 addon snapshot data arrived before engine publication test");
+
+                    var snapshotState = new FakeState();
+                    snapshotState.NextSnapshot = Snapshot(new short[0], members: new List<PartyMemberState>
+                    {
+                        new PartyMemberState { Name = "Ally", Active = true },
+                    });
+                    var snapshotSettings = new SettingsService();
+                    snapshotSettings.Current.General.TickIntervalMs = 50;
+                    snapshotSettings.Current.Addon.Enabled = true;
+                    var snapshotEngine = new Engine(snapshotState, new CastingService(snapshotState), snapshotSettings)
+                    {
+                        Addon = addon,
+                    };
+                    GameSnapshot published = null;
+                    snapshotEngine.SnapshotReady += snapshot =>
+                    {
+                        if (published == null && snapshot != null)
+                        {
+                            published = snapshot;
+                        }
+                    };
+                    snapshotEngine.Start();
+                    Check(SpinUntil(() => published != null, 2000), "HPFIX14 engine published a snapshot");
+                    snapshotEngine.StopAsync().GetAwaiter().GetResult();
+                    Check(published != null && published.PartyBuffs.ContainsKey("Ally")
+                        && published.PlayerBuffTimes.Any(buff => buff.BuffId == 214 && buff.Seconds > 0),
+                        "HPFIX15 first published snapshot already includes addon buffs and timers");
+                }
+                finally
+                {
+                    addon.Dispose();
+                    sender.Dispose();
+                }
+            }
+
+            // --- REVIEW2: authenticated addon lifecycle and numeric settings validation ---
+            {
+                using (var listener = new AddonListener())
+                using (var other = new AddonListener())
+                {
+                    Check(listener.SessionToken.Length == 64 && listener.SessionToken != other.SessionToken,
+                        "REVIEW2-1 addon session tokens are random per listener");
+                    var dispatch = typeof(AddonListener).GetMethod("Dispatch",
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                    const string RawCommand = "CUREPLEASE_command_Alt_start";
+                    int commands = 0;
+                    listener.Command += (_, __) => commands++;
+                    dispatch.Invoke(listener, new object[] { RawCommand });
+                    Check(listener.RejectedPacketCount == 1 && commands == 0 && !listener.LastPacketUtc.HasValue,
+                        "REVIEW2-2 unsigned command cannot update listener state");
+                    dispatch.Invoke(listener, new object[] { other.AddAuthentication(RawCommand) });
+                    Check(listener.RejectedPacketCount == 2 && commands == 0,
+                        "REVIEW2-3 wrong-token command is rejected");
+                    dispatch.Invoke(listener, new object[] { listener.AddAuthentication(RawCommand) });
+                    Check(commands == 1 && listener.ConnectedFor("Alt"),
+                        "REVIEW2-4 authenticated command retains the existing protocol behavior");
+
+                    for (int i = 0; i < 70; i++)
+                    {
+                        dispatch.Invoke(listener, new object[]
+                        {
+                            listener.AddAuthentication("CUREPLEASE_confirmed_Name" + i),
+                        });
+                    }
+                    Check(listener.ConnectedFor("Name69") && !listener.ConnectedFor("Name0"),
+                        "REVIEW2-5 full name tables evict the oldest character instead of blocking newcomers");
+                }
+
+                int addonTestPort;
+                using (var reservation = new System.Net.Sockets.UdpClient(0))
+                {
+                    addonTestPort = ((System.Net.IPEndPoint)reservation.Client.LocalEndPoint).Port;
+                }
+                using (var listener = new AddonListener())
+                using (var other = new AddonListener())
+                using (var sender = new System.Net.Sockets.UdpClient())
+                {
+                    listener.Start(addonTestPort);
+                    void SendRaw(string text)
+                    {
+                        byte[] payload = System.Text.Encoding.UTF8.GetBytes(text);
+                        sender.Send(payload, payload.Length,
+                            new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, addonTestPort));
+                    }
+
+                    int commands = 0;
+                    int errors = 0;
+                    listener.Command += (_, __) =>
+                    {
+                        commands++;
+                        throw new InvalidOperationException("command subscriber failure");
+                    };
+                    listener.Error += _ =>
+                    {
+                        errors++;
+                        throw new InvalidOperationException("error subscriber failure");
+                    };
+                    SendRaw("CUREPLEASE_command_Alt_start");
+                    Check(SpinUntil(() => listener.RejectedPacketCount == 1, 2000) && commands == 0,
+                        "REVIEW2-6 UDP listener drops an unsigned local command");
+                    SendRaw(other.AddAuthentication("CUREPLEASE_command_Alt_start"));
+                    Check(SpinUntil(() => listener.RejectedPacketCount == 2, 2000) && commands == 0,
+                        "REVIEW2-7 UDP listener drops a wrong-token local command");
+                    SendRaw(listener.AddAuthentication("CUREPLEASE_command_Alt_start"));
+                    Check(SpinUntil(() => errors == 1, 2000),
+                        "REVIEW2-8 dispatch failure reaches the error path");
+                    SendRaw(listener.AddAuthentication("CUREPLEASE_buffs_Ally_6"));
+                    Check(SpinUntil(() => listener.GetBuffSnapshot(TimeSpan.FromSeconds(5)).ContainsKey("Ally"), 2000)
+                        && commands == 1 && listener.IsRunning,
+                        "REVIEW2-9 throwing command and error subscribers do not kill the receive loop");
+                    listener.Stop();
+                    int stoppedErrors = errors;
+                    System.Threading.Thread.Sleep(100);
+                    Check(errors == stoppedErrors && !listener.IsRunning,
+                        "REVIEW2-10 normal socket shutdown is quiet");
+                }
+
+                int bindErrors = 0;
+                using (var blocker = new System.Net.Sockets.UdpClient(
+                    new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)))
+                using (var failing = new AddonListener())
+                {
+                    int blockedPort = ((System.Net.IPEndPoint)blocker.Client.LocalEndPoint).Port;
+                    failing.Error += _ =>
+                    {
+                        bindErrors++;
+                        throw new InvalidOperationException("bind error subscriber failure");
+                    };
+                    failing.Start(blockedPort);
+                    Check(bindErrors == 1 && !failing.IsRunning,
+                        "REVIEW2-11 bind failure contains a throwing error subscriber");
+                }
+
+                var whole = new NumericValidationRule { Minimum = 0, Maximum = 100, WholeNumber = true };
+                Check(whole.Validate("100", CultureInfo.InvariantCulture).IsValid
+                    && !whole.Validate("101", CultureInfo.InvariantCulture).IsValid
+                    && !whole.Validate("1.5", CultureInfo.InvariantCulture).IsValid
+                    && !whole.Validate("NaN", CultureInfo.InvariantCulture).IsValid
+                    && !whole.Validate("", CultureInfo.InvariantCulture).IsValid,
+                    "REVIEW2-12 whole-number validation enforces syntax and range");
+                var duration = new NumericValidationRule { Minimum = 0.1, Maximum = 1440 };
+                Check(duration.Validate("0.1", CultureInfo.InvariantCulture).IsValid
+                    && duration.Validate("9.9", CultureInfo.InvariantCulture).IsValid
+                    && !duration.Validate("0", CultureInfo.InvariantCulture).IsValid
+                    && !duration.Validate("1440.1", CultureInfo.InvariantCulture).IsValid,
+                    "REVIEW2-13 decimal validation enforces inclusive limits");
+
+                var uiThread = new System.Threading.Thread(() =>
+                {
+                    try
+                    {
+                        var settings = new CurePleaseSettings();
+                        var model = new GeneralEditModel(settings);
+                        int originalTick = settings.General.TickIntervalMs;
+                        var textBox = new System.Windows.Controls.TextBox();
+                        textBox.SetBinding(System.Windows.Controls.TextBox.TextProperty,
+                            new System.Windows.Data.Binding("General.TickIntervalMs")
+                            {
+                                Source = model,
+                                Mode = System.Windows.Data.BindingMode.TwoWay,
+                                UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged,
+                            });
+                        var panel = new System.Windows.Controls.StackPanel();
+                        panel.Children.Add(textBox);
+                        NumericInput.Apply(panel);
+                        Check(textBox.ToolTip != null && textBox.ToolTip.ToString().Contains("50")
+                            && textBox.ToolTip.ToString().Contains("10000"),
+                            "REVIEW2-14 numeric field tooltip exposes its allowed range");
+                        textBox.Text = "1";
+                        Check(SettingsWindow.HasValidationErrors(panel)
+                            && settings.General.TickIntervalMs == originalTick,
+                            "REVIEW2-15 invalid UI value is visible and never reaches the settings object");
+                        textBox.Text = "200";
+                        Check(!SettingsWindow.HasValidationErrors(panel) && settings.General.TickIntervalMs == 200,
+                            "REVIEW2-16 correcting a field clears the error and updates the value");
+                    }
+                    catch (Exception ex)
+                    {
+                        Check(false, "REVIEW2 UI validation thread: " + ex);
+                    }
+                });
+                uiThread.SetApartmentState(System.Threading.ApartmentState.STA);
+                uiThread.Start();
+                Check(uiThread.Join(10000), "REVIEW2-17 UI validation checks completed");
             }
 
             Console.WriteLine(_failures == 0 ? "ALL PASSED" : _failures + " FAILURES");

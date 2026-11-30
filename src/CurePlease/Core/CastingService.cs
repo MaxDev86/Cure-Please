@@ -92,6 +92,8 @@ namespace CurePlease.Core
         /// </summary>
         private static readonly TimeSpan BlockedGrace = TimeSpan.FromMilliseconds(1500);
 
+        private const int MaxQueuedAddonEvents = 64;
+
         private readonly object _addonCastEventGate = new object();
         private readonly System.Collections.Generic.Queue<System.Collections.Generic.KeyValuePair<CastEventKind, int>>
             _addonCastEvents = new System.Collections.Generic.Queue<System.Collections.Generic.KeyValuePair<CastEventKind, int>>();
@@ -111,6 +113,10 @@ namespace CurePlease.Core
             lock (_addonCastEventGate)
             {
                 _addonCastEvents.Enqueue(new System.Collections.Generic.KeyValuePair<CastEventKind, int>(kind, spellId));
+                while (_addonCastEvents.Count > MaxQueuedAddonEvents)
+                {
+                    _addonCastEvents.Dequeue();
+                }
             }
         }
 
@@ -120,6 +126,10 @@ namespace CurePlease.Core
             lock (_actionCompletionGate)
             {
                 _actionCompletions.Enqueue(new System.Collections.Generic.KeyValuePair<int, int>(category, actionId));
+                while (_actionCompletions.Count > MaxQueuedAddonEvents)
+                {
+                    _actionCompletions.Dequeue();
+                }
             }
         }
 
@@ -143,15 +153,21 @@ namespace CurePlease.Core
         {
             lock (_actionCompletionGate)
             {
-                if (_actionCompletions.Count == 0)
+                int count = _actionCompletions.Count;
+                for (int i = 0; i < count; i++)
                 {
-                    return false;
+                    System.Collections.Generic.KeyValuePair<int, int> item = _actionCompletions.Dequeue();
+                    if (item.Value == expectedActionId
+                        && (item.Key == expectedCategory
+                            || expectedCategory == 6 && (item.Key == 14 || item.Key == 15)))
+                    {
+                        return true;
+                    }
+
+                    _actionCompletions.Enqueue(item);
                 }
 
-                System.Collections.Generic.KeyValuePair<int, int> item = _actionCompletions.Dequeue();
-                return item.Value == expectedActionId
-                    && (item.Key == expectedCategory
-                        || expectedCategory == 6 && (item.Key == 14 || item.Key == 15));
+                return false;
             }
         }
 

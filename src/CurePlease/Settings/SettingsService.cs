@@ -18,6 +18,7 @@ namespace CurePlease.Settings
         {
             WriteIndented = true,
             DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+            NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
         };
 
         private readonly object _gate = new object();
@@ -95,18 +96,21 @@ namespace CurePlease.Settings
         /// </summary>
         public bool Save(CurePleaseSettings settings, string path)
         {
-            Migrate(settings);
-            settings.Version = CurePleaseSettings.CurrentVersion;
             string temp = path + ".tmp";
 
             try
             {
+                CurePleaseSettings copy = settings.DeepClone();
+                Migrate(copy);
+                copy.Version = CurePleaseSettings.CurrentVersion;
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
-                string json = JsonSerializer.Serialize(settings, JsonOptions);
+                string json = JsonSerializer.Serialize(copy, JsonOptions);
 
                 // Write-then-rename so a crash mid-write cannot corrupt the live file.
                 File.WriteAllText(temp, json);
                 File.Move(temp, path, true);
+                Publish(copy);
+                return true;
             }
             catch (Exception ex)
             {
@@ -127,9 +131,6 @@ namespace CurePlease.Settings
 
                 return false;
             }
-
-            Publish(settings);
-            return true;
         }
 
         private void Publish(CurePleaseSettings settings)

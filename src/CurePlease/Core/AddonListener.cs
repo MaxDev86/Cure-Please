@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -31,7 +32,9 @@ namespace CurePlease.Core
     /// them as typed, timestamped state. Replaces the legacy AddonReader
     /// BackgroundWorker (swallowed errors, infinite restart, no staleness).
     ///
-    /// Protocol (port 19771 by default; legacy addon used 19769):
+    /// Protocol (port 19771 by default; legacy addon used 19769). Every wire
+    /// message is wrapped as CUREPLEASE_&lt;sessionToken&gt;_&lt;payload&gt;; the payload forms
+    /// below retain their existing parsers. Missing or incorrect tokens are dropped.
     ///   CUREPLEASE_buffs_&lt;Name&gt;_&lt;id1,id2,...&gt;   full buff list for a party member
     ///   CUREPLEASE_bufftimes_&lt;Name&gt;_&lt;id:seconds,...&gt;
     ///                                                     local buff remaining times (0x063)
@@ -65,12 +68,12 @@ namespace CurePlease.Core
         }
 
         /// <summary>
-        /// Cap on name-keyed dictionaries (_buffs, _handshakesByName). The port is
-        /// loopback-only, but any local process can send packets — a flood of random
-        /// names must not grow these without bound. 64 is far above the largest
-        /// possible roster (18-member alliance + trusts).
+        /// Cap on name-keyed dictionaries. Authenticated packets can still contain
+        /// stale character names after logout or instance switches, so full tables
+        /// evict stale entries and then the oldest entry rather than refusing newcomers.
         /// </summary>
         private const int MaxTrackedNames = 64;
+        private static readonly TimeSpan NameRetention = TimeSpan.FromMinutes(2);
 
         private readonly ConcurrentDictionary<string, BuffEntry> _buffs =
             new ConcurrentDictionary<string, BuffEntry>(StringComparer.OrdinalIgnoreCase);
@@ -81,6 +84,38 @@ namespace CurePlease.Core
         private UdpClient _udp;
         private CancellationTokenSource _cts;
         private Task _loop;
+        private long _rejectedPacketCount;
+
+        /// <summary>Random token regenerated for each application run and shared only through cp3 settings.</summary>
+        public string SessionToken { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+
+        /// <summary>Unauthenticated or incorrectly authenticated UDP packets dropped by this listener.</summary>
+        public long RejectedPacketCount => Interlocked.Read(ref _rejectedPacketCount);
+
+        /// <summary>Adds this listener's session token to an otherwise standard protocol message.</summary>
+        public string AddAuthentication(string message)
+        {
+            const string protocolPrefix = "CUREPLEASE_";
+            if (message == null || !message.StartsWith(protocolPrefix, StringComparison.Ordinal))
+            {
+                throw new ArgumentException("Addon messages must start with CUREPLEASE_.", nameof(message));
+            }
+
+            return protocolPrefix + SessionToken + "_" + message.Substring(protocolPrefix.Length);
+        }
+
+        private bool TryRemoveAuthentication(string message, out string protocolMessage)
+        {
+            string prefix = "CUREPLEASE_" + SessionToken + "_";
+            if (message != null && message.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                protocolMessage = "CUREPLEASE_" + message.Substring(prefix.Length);
+                return true;
+            }
+
+            protocolMessage = null;
+            return false;
+        }
 
         /// <summary>
         /// Fires on cast outcome events from the addon: caster name (null for legacy
@@ -146,10 +181,63 @@ namespace CurePlease.Core
 
         private void MarkNamePacket(string characterName)
         {
-            if (!string.IsNullOrWhiteSpace(characterName)
-                && (_packetsByName.Count < MaxTrackedNames || _packetsByName.ContainsKey(characterName)))
+            if (string.IsNullOrWhiteSpace(characterName))
             {
-                _packetsByName[characterName] = DateTime.UtcNow;
+                return;
+            }
+
+            PrepareNameSlot(_packetsByName, characterName, value => value);
+            _packetsByName[characterName] = DateTime.UtcNow;
+        }
+
+        private void MarkHandshake(string characterName)
+        {
+            if (string.IsNullOrWhiteSpace(characterName))
+            {
+                return;
+            }
+
+            PrepareNameSlot(_handshakesByName, characterName, value => value);
+            _handshakesByName[characterName] = DateTime.UtcNow;
+        }
+
+        private static void PrepareNameSlot<T>(
+            ConcurrentDictionary<string, T> entries, string characterName, Func<T, DateTime> lastSeen)
+        {
+            if (entries.Count < MaxTrackedNames || entries.ContainsKey(characterName))
+            {
+                return;
+            }
+
+            DateTime cutoff = DateTime.UtcNow - NameRetention;
+            foreach (KeyValuePair<string, T> pair in entries)
+            {
+                if (lastSeen(pair.Value) < cutoff)
+                {
+                    entries.TryRemove(pair.Key, out _);
+                }
+            }
+
+            if (entries.Count < MaxTrackedNames)
+            {
+                return;
+            }
+
+            string oldestName = null;
+            DateTime oldest = DateTime.MaxValue;
+            foreach (KeyValuePair<string, T> pair in entries)
+            {
+                DateTime seen = lastSeen(pair.Value);
+                if (seen < oldest)
+                {
+                    oldest = seen;
+                    oldestName = pair.Key;
+                }
+            }
+
+            if (oldestName != null)
+            {
+                entries.TryRemove(oldestName, out _);
             }
         }
 
@@ -157,34 +245,48 @@ namespace CurePlease.Core
         {
             Stop();
 
-            _cts = new CancellationTokenSource();
+            var cts = new CancellationTokenSource();
+            UdpClient udp;
             try
             {
-                _udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
+                udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
             }
             catch (Exception ex)
             {
-                Error?.Invoke("UDP bind failed on port " + port + ": " + ex.Message);
+                cts.Dispose();
+                ReportError("UDP bind failed on port " + port + ": " + ex.Message);
                 return;
             }
 
-            _loop = Task.Run(() => ReceiveLoop(_cts.Token));
+            _cts = cts;
+            _udp = udp;
+            _loop = Task.Run(() => ReceiveLoop(udp, cts.Token));
         }
 
         public void Stop()
         {
-            _cts?.Cancel();
-            try
-            {
-                _udp?.Close();
-            }
-            catch
-            {
-                // Closing a socket during shutdown must never throw.
-            }
-
+            CancellationTokenSource cts = _cts;
+            UdpClient udp = _udp;
+            _cts = null;
             _udp = null;
             _loop = null;
+
+            try
+            {
+                cts?.Cancel();
+                udp?.Close();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (SocketException ex)
+            {
+                Serilog.Log.Debug(ex, "Addon UDP socket close failed during shutdown");
+            }
+            finally
+            {
+                cts?.Dispose();
+            }
         }
 
         public void Dispose()
@@ -259,14 +361,14 @@ namespace CurePlease.Core
             return result;
         }
 
-        private async Task ReceiveLoop(CancellationToken ct)
+        private async Task ReceiveLoop(UdpClient udp, CancellationToken ct)
         {
             while (!ct.IsCancellationRequested)
             {
                 UdpReceiveResult packet;
                 try
                 {
-                    packet = await _udp.ReceiveAsync(ct).ConfigureAwait(false);
+                    packet = await udp.ReceiveAsync(ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -278,14 +380,19 @@ namespace CurePlease.Core
                 }
                 catch (Exception ex)
                 {
-                    Error?.Invoke("UDP receive error: " + ex.Message);
-                    await Task.Delay(1000, ct).ConfigureAwait(false);
+                    ReportError("UDP receive error: " + ex.Message);
+                    try
+                    {
+                        await Task.Delay(1000, ct).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
                     continue;
                 }
 
-                LastPacketUtc = DateTime.UtcNow;
                 string message = Encoding.UTF8.GetString(packet.Buffer);
-
                 try
                 {
                     Dispatch(message);
@@ -294,14 +401,33 @@ namespace CurePlease.Core
                 {
                     // A throwing subscriber (or a malformed packet) must not kill the
                     // receive loop — log and keep listening.
-                    Error?.Invoke("dispatch error: " + ex.Message);
+                    ReportError("dispatch error: " + ex.Message);
                     Serilog.Log.Warning(ex, "AddonListener dispatch failed for {Message}", message);
                 }
             }
         }
 
+        private void ReportError(string message)
+        {
+            try
+            {
+                Error?.Invoke(message);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "AddonListener error subscriber failed");
+            }
+        }
+
         private void Dispatch(string message)
         {
+            if (!TryRemoveAuthentication(message, out message))
+            {
+                Interlocked.Increment(ref _rejectedPacketCount);
+                return;
+            }
+
+            LastPacketUtc = DateTime.UtcNow;
             if (TryParseCommand(message, out string commander, out AddonCommand command))
             {
                 MarkNamePacket(commander);
@@ -313,12 +439,7 @@ namespace CurePlease.Core
             {
                 LastHandshakeUtc = DateTime.UtcNow;
                 MarkNamePacket(confirmedBy);
-                if (confirmedBy != null
-                    && (_handshakesByName.Count < MaxTrackedNames || _handshakesByName.ContainsKey(confirmedBy)))
-                {
-                    _handshakesByName[confirmedBy] = DateTime.UtcNow;
-                }
-
+                MarkHandshake(confirmedBy);
                 Handshake?.Invoke(confirmedBy);
                 return;
             }
@@ -351,17 +472,18 @@ namespace CurePlease.Core
                 return;
             }
 
-            if (TryParseBuffTimeMessage(message, out string timedName, out BuffTimeRemaining[] timedBuffs)
-                && (_buffTimes.Count < MaxTrackedNames || _buffTimes.ContainsKey(timedName)))
+            if (TryParseBuffTimeMessage(message, out string timedName, out BuffTimeRemaining[] timedBuffs))
             {
                 MarkNamePacket(timedName);
+                PrepareNameSlot(_buffTimes, timedName, entry => entry.LastSeenUtc);
                 _buffTimes[timedName] = new BuffTimeEntry { Buffs = timedBuffs, LastSeenUtc = DateTime.UtcNow };
                 return;
             }
 
-            if (TryParseBuffMessage(message, out string name, out short[] buffs)
-                && (_buffs.Count < MaxTrackedNames || _buffs.ContainsKey(name)))
+            if (TryParseBuffMessage(message, out string name, out short[] buffs))
             {
+                MarkNamePacket(name);
+                PrepareNameSlot(_buffs, name, entry => entry.LastSeenUtc);
                 _buffs[name] = new BuffEntry { Buffs = buffs, LastSeenUtc = DateTime.UtcNow };
             }
         }

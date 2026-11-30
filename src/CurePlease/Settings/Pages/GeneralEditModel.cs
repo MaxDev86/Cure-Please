@@ -7,7 +7,7 @@ namespace CurePlease.Settings.Pages
     /// <summary>Edit model for global engine/addon settings and cast-delay validation.</summary>
     public sealed class GeneralEditModel : INotifyPropertyChanged
     {
-        private const string InvalidGracePeriod = "Enter a non-negative number with up to two decimal places.";
+        private const string InvalidGracePeriod = "Enter a number from 0 to 60 with up to two decimal places.";
         private static readonly Regex GracePeriodPattern =
             new Regex(@"^[0-9]+(?:\.[0-9]{1,2})?$", RegexOptions.CultureInvariant);
 
@@ -68,7 +68,8 @@ namespace CurePlease.Settings.Pages
                 && double.TryParse(trimmed, NumberStyles.Number, CultureInfo.InvariantCulture, out seconds)
                 && !double.IsNaN(seconds)
                 && !double.IsInfinity(seconds)
-                && seconds >= 0;
+                && seconds >= 0
+                && seconds <= 60;
         }
 
         private void Notify(string name)

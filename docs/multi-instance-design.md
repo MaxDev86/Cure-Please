@@ -64,8 +64,10 @@ Shared by design (keep one):
 
 - `AddonListener` — buff messages are name-keyed
   (`CUREPLEASE_buffs_<Name>_...`), so one UDP listener can feed every tab's
-  `PartyBuffs`. Each engine filters its snapshot to its own roster; only stale
-  entries are removed from the shared table, never another tab's live roster.
+  `PartyBuffs`. The shared listener generates a random per-run token and sends it
+  to every attached addon through `//cp3 settings`; unsigned or wrong-token packets
+  are dropped before parsing. Each engine filters its snapshot to its own roster;
+  only stale entries are removed from the shared table, never another tab's live roster.
 - `GameProcessLocator` — pure enumeration.
 - Serilog — add a per-tab property (character name) so the file log
   distinguishes instances: `{Message}` → `[{Character}] {Message}`.

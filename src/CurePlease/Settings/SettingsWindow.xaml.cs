@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using CurePlease.Settings.Pages;
 
 namespace CurePlease.Settings
@@ -211,13 +212,69 @@ namespace CurePlease.Settings
                     PageHost.Content = new GeneralPage { DataContext = _generalModel };
                     break;
             }
+
+            bool needsPageScroll = pageKey == "General" || pageKey == "Debuff Removal"
+                || pageKey == "Red Mage" || pageKey == "Scholar" || pageKey == "White Mage";
+            PageScroll.VerticalScrollBarVisibility = needsPageScroll
+                ? ScrollBarVisibility.Auto
+                : ScrollBarVisibility.Disabled;
+            PageHost.Dispatcher.BeginInvoke(new Action(() => NumericInput.Apply(PageHost)),
+                System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+
+        private bool ValidateEditor()
+        {
+            if (!_generalModel.ValidateGracePeriod())
+            {
+                SelectPage("General");
+                StatusText.Text = _generalModel.GracePeriodError;
+                return false;
+            }
+
+            if (HasValidationErrors(PageHost))
+            {
+                StatusText.Text = "Correct the highlighted numeric values before saving.";
+                return false;
+            }
+
+            if (_clone.Bard.RefreshMarginSeconds > _clone.Bard.BaseDurationSeconds)
+            {
+                SelectPage("Bard");
+                StatusText.Text = "Bard refresh margin cannot exceed the song duration.";
+                return false;
+            }
+
+            return true;
+        }
+
+        public static bool HasValidationErrors(DependencyObject root)
+        {
+            if (root == null)
+            {
+                return false;
+            }
+
+            if (Validation.GetHasError(root))
+            {
+                return true;
+            }
+
+            int children = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < children; i++)
+            {
+                if (HasValidationErrors(VisualTreeHelper.GetChild(root, i)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private void Save_Click(object sender, RoutedEventArgs e)
         {
-            if (!_generalModel.ValidateGracePeriod())
+            if (!ValidateEditor())
             {
-                StatusText.Text = _generalModel.GracePeriodError;
                 return;
             }
 
@@ -314,6 +371,7 @@ namespace CurePlease.Settings
         {
             CommitEdits();
             return _generalModel.GracePeriodError != null
+                || HasValidationErrors(PageHost)
                 || SettingsService.SerializeForComparison(_clone) != _originalJson;
         }
 
@@ -367,9 +425,8 @@ namespace CurePlease.Settings
                 return;
             }
 
-            if (!_generalModel.ValidateGracePeriod())
+            if (!ValidateEditor())
             {
-                StatusText.Text = _generalModel.GracePeriodError;
                 return;
             }
 
@@ -495,7 +552,8 @@ namespace CurePlease.Settings
         private bool ConfirmDiscard()
         {
             CommitEdits();
-            if (SettingsService.SerializeForComparison(_clone) == _originalJson)
+            if (!HasValidationErrors(PageHost)
+                && SettingsService.SerializeForComparison(_clone) == _originalJson)
             {
                 return true;
             }

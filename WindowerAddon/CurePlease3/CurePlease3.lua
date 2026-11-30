@@ -1,10 +1,12 @@
 _addon.name = 'CurePlease3'
 _addon.author = 'Daniel_H, CurePlease v3 team'
-_addon.version = '2.0 Windower'
-_addon_description = 'Party buff reports, cast outcome events, and landing reports for CurePlease v3'
+_addon.version = '2.1 Windower'
+_addon_description = 'Authenticated party buff reports, cast outcome events, and landing reports for CurePlease v3'
 _addon.commands = {'cp3'}
 
--- Protocol v2/v3 (UDP, default 127.0.0.1:19771):
+-- Protocol v2/v3 (UDP, default 127.0.0.1:19771). The app supplies a per-run token
+-- through //cp3 settings; every wire message is CUREPLEASE_<token>_<payload>.
+-- Payload formats:
 --   CUREPLEASE_buffs_<Name>_<id1,id2,...>            own-party buff dump (from 0x076)
 --   CUREPLEASE_bufftimes_<Name>_<id:seconds,...>     local buff remaining times (from 0x63)
 --   CUREPLEASE_action2_<CharName>_<spellId>_<names>  caster-keyed landing report (who a cast hit)
@@ -28,9 +30,13 @@ require('packets')
 -- One persistent socket for the session (the 1.x addon opened one per message).
 local udp = assert(socket.udp())
 udp:settimeout(1)
+local session_token = nil
 
 local function send(msg, target_port)
-    udp:sendto(msg, ip, target_port or port)
+    if not session_token then return end
+    local prefix = 'CUREPLEASE_'
+    local authenticated = prefix .. session_token .. '_' .. msg:sub(#prefix + 1)
+    udp:sendto(authenticated, ip, target_port or port)
 end
 
 local function player_name()
@@ -97,10 +103,14 @@ windower.register_event('addon command', function(input, ...)
     local args = {...}
     local cmd = string.lower(input)
     if cmd == "settings" then
-        if args[1] and args[2] then
+        if args[1] and args[2] and args[3] and #args[3] == 64 and args[3]:match('^%x+$') then
             ip = args[1]
             port = tonumber(args[2])
-            windower.add_to_chat(1, '\31\200[\31\05CurePlease3\31\200]\31\207 NETWORK UPDATE: IP ' .. ip .. " / Port " .. port)
+            session_token = args[3]
+            windower.add_to_chat(1, '\31\200[\31\05CurePlease3\31\200]\31\207 NETWORK UPDATE: IP ' .. ip .. " / Port " .. port .. " / authenticated")
+        else
+            session_token = nil
+            windower.add_to_chat(1, '\31\200[\31\05CurePlease3\31\200]\31\207 SETTINGS REJECTED: app session token required')
         end
     elseif cmd == "check" then
         windower.add_to_chat(1, '\31\200[\31\05CurePlease3\31\200]\31\207 IP ' .. ip .. " / Port " .. port)
