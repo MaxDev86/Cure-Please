@@ -133,7 +133,6 @@ namespace CurePlease
             {
                 UpdateActiveProfileLabel();
                 AppendLog("Profile active: " + name);
-                _log.Information("Profile active: {Profile}", name);
                 ProfileChanged?.Invoke();
             }));
             _profiles.SwitchSuppressed += candidate => Dispatcher.BeginInvoke(new Action(() =>
@@ -262,9 +261,20 @@ namespace CurePlease
         // ----- shell-facing API -----
 
         /// <summary>Cast event routed from the shared addon listener (thread-safe queue inside).</summary>
-        public void NotifyCastEvent(CastEventKind kind, int spellId)
+        public void NotifyCastEvent(CastEventKind kind, int spellId, int category, int actionParam)
         {
-            _casting.NotifyCastEvent(kind, spellId);
+            _casting.NotifyCastEvent(kind, spellId, category, actionParam);
+        }
+
+        /// <summary>Outgoing-command evidence routed from the shared addon listener.</summary>
+        public void NotifyCommandAcknowledged(string kind, string actionName)
+        {
+            _casting.NotifyCommandAcknowledged(kind, actionName);
+        }
+
+        public void NotifyCommandRejected(string reason)
+        {
+            _casting.NotifyCommandRejected(reason);
         }
 
         /// <summary>Item/JA completion evidence routed from the shared addon listener.</summary>
@@ -487,7 +497,7 @@ namespace CurePlease
             if (_engine.IsRunning)
             {
                 _engine.Stop();
-                AppendLog("Engine stopped: " + reason);
+                AppendLog("Stop requested: " + reason);
             }
         }
 
@@ -630,7 +640,6 @@ namespace CurePlease
                 _engine.ResumeFromZone();
                 _engine.ResumeFromDeath();
                 _engine.Start();
-                AppendLog(resuming ? "Engine started (actions resumed)" : "Engine started");
             }
             else if (resuming)
             {

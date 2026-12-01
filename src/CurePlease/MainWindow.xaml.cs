@@ -50,6 +50,8 @@ namespace CurePlease
             _addon.SpellLanded += OnAddonSpellLanded;
             _addon.ActionObserved += OnAddonActionObserved;
             _addon.ActionCompleted += OnAddonActionCompleted;
+            _addon.CommandAcknowledged += OnAddonCommandAcknowledged;
+            _addon.CommandRejected += OnAddonCommandRejected;
             _addon.Command += OnAddonCommand;
             _addon.Handshake += OnAddonHandshake;
             _addon.Error += OnAddonError;
@@ -213,15 +215,15 @@ namespace CurePlease
 
         // ----- shared addon listener routing -----
 
-        private void OnAddonCastEvent(string caster, int spellId, CastEventKind kind)
+        private void OnAddonCastEvent(string caster, int spellId, CastEventKind kind, int category, int actionParam)
         {
-            // v2 events are caster-name-keyed: deliver only to the tab driving that
-            // character. Bare v1 events (caster null) go to every tab.
+            // Name-keyed events are delivered only to the tab driving that character.
+            // Bare legacy events (caster null) go to every tab.
             foreach (InstanceView view in SnapshotViews())
             {
                 if (caster == null || caster.Equals(view.CharacterName, StringComparison.OrdinalIgnoreCase))
                 {
-                    view.NotifyCastEvent(kind, spellId);
+                    view.NotifyCastEvent(kind, spellId, category, actionParam);
                 }
             }
         }
@@ -255,6 +257,28 @@ namespace CurePlease
                 if (caster.Equals(view.CharacterName, StringComparison.OrdinalIgnoreCase))
                 {
                     view.NotifyActionCompleted(category, actionId);
+                }
+            }
+        }
+
+        private void OnAddonCommandAcknowledged(string name, string kind, string actionName)
+        {
+            foreach (InstanceView view in SnapshotViews())
+            {
+                if (name.Equals(view.CharacterName, StringComparison.OrdinalIgnoreCase))
+                {
+                    view.NotifyCommandAcknowledged(kind, actionName);
+                }
+            }
+        }
+
+        private void OnAddonCommandRejected(string name, string reason)
+        {
+            foreach (InstanceView view in SnapshotViews())
+            {
+                if (name.Equals(view.CharacterName, StringComparison.OrdinalIgnoreCase))
+                {
+                    view.NotifyCommandRejected(reason);
                 }
             }
         }

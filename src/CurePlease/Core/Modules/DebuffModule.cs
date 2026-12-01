@@ -58,8 +58,10 @@ namespace CurePlease.Core.Modules
 
         private sealed class PendingRemoval
         {
+            public string Key;
             public DateTime VerifyUntil;
             public DateTime RetryUntil;
+            public DateTime ClearedAtUtc;
             public int RemainingReports;
             public bool Reported;
             public string SpellName;
@@ -69,6 +71,7 @@ namespace CurePlease.Core.Modules
 
         private sealed class AuraState
         {
+            public string SpellName;
             public DateTime FirstReportUtc;
             public int ReportedAttempts;
             public int LastAttemptId;
@@ -417,7 +420,7 @@ namespace CurePlease.Core.Modules
             string key = RemovalKey(candidate.TargetName, candidate.RemovalBuff);
             if (!_pendingRemovals.TryGetValue(key, out PendingRemoval pending))
             {
-                pending = new PendingRemoval();
+                pending = new PendingRemoval { Key = key };
                 _pendingRemovals[key] = pending;
             }
 
@@ -426,22 +429,54 @@ namespace CurePlease.Core.Modules
                 : SpellVerificationWindow;
             pending.VerifyUntil = DateTime.UtcNow + window;
             pending.RetryUntil = DateTime.MinValue;
+            pending.ClearedAtUtc = DateTime.MinValue;
             pending.Reported = false;
             pending.SpellName = candidate.ActionName;
             pending.AttemptId = ++_nextRemovalAttemptId;
             pending.Recipients = result.Recipients ?? Array.Empty<string>();
         }
 
+        private void ObserveRemovalAbsent(string targetName, StatusEffect effect)
+        {
+            string key = RemovalKey(targetName, effect);
+            if (!_pendingRemovals.TryGetValue(key, out PendingRemoval pending))
+            {
+                return;
+            }
+
+            DateTime now = DateTime.UtcNow;
+            if (pending.ClearedAtUtc == DateTime.MinValue)
+            {
+                pending.ClearedAtUtc = now;
+            }
+            else if (now - pending.ClearedAtUtc > AuraObservationWindow)
+            {
+                _pendingRemovals.Remove(key);
+            }
+        }
+
         private bool RemovalPending(string targetName, StatusEffect effect, string spellName)
         {
             DateTime now = DateTime.UtcNow;
-            if (RemovalSuppressed(spellName, now))
+            string key = RemovalKey(targetName, effect);
+            if (_pendingRemovals.TryGetValue(key, out PendingRemoval pending)
+                && pending.ClearedAtUtc != DateTime.MinValue)
+            {
+                if (now - pending.ClearedAtUtc <= AuraObservationWindow)
+                {
+                    TrackAuraReport(pending, now, targetName, effect);
+                }
+
+                pending.ClearedAtUtc = DateTime.MinValue;
+                pending.Reported = true; // The clear/reapply observation already accounts for this attempt.
+            }
+
+            if (RemovalSuppressed(key, spellName, now))
             {
                 return true;
             }
 
-            string key = RemovalKey(targetName, effect);
-            if (!_pendingRemovals.TryGetValue(key, out PendingRemoval pending))
+            if (pending == null)
             {
                 return false;
             }
@@ -462,29 +497,30 @@ namespace CurePlease.Core.Modules
                     + (targetName == "<me>" ? _selfName : targetName)
                     + " after a completed removal; retry delay " + delay.ToString("0")
                     + "s; landing targets: " + recipients + ".");
-                TrackAuraReport(pending, now);
+                TrackAuraReport(pending, now, targetName, effect);
             }
 
             return pending.RetryUntil > now;
         }
 
-        private bool RemovalSuppressed(string spellName, DateTime now)
+        private bool RemovalSuppressed(string key, string spellName, DateTime now)
         {
-            return spellName != null && _auraStates.TryGetValue(spellName, out AuraState state)
+            return spellName != null && _auraStates.TryGetValue(key, out AuraState state)
+                && state.SpellName.Equals(spellName, StringComparison.OrdinalIgnoreCase)
                 && now < state.SuppressUntil;
         }
 
-        private void TrackAuraReport(PendingRemoval pending, DateTime now)
+        private void TrackAuraReport(PendingRemoval pending, DateTime now, string targetName, StatusEffect effect)
         {
             if (string.IsNullOrEmpty(pending.SpellName))
             {
                 return;
             }
 
-            if (!_auraStates.TryGetValue(pending.SpellName, out AuraState state))
+            if (!_auraStates.TryGetValue(pending.Key, out AuraState state))
             {
-                state = new AuraState { FirstReportUtc = now };
-                _auraStates[pending.SpellName] = state;
+                state = new AuraState { SpellName = pending.SpellName, FirstReportUtc = now };
+                _auraStates[pending.Key] = state;
             }
 
             if (now - state.FirstReportUtc > AuraObservationWindow)
@@ -509,8 +545,10 @@ namespace CurePlease.Core.Modules
             state.SuppressUntil = now + AuraSuppressionWindow;
             state.ReportedAttempts = 0;
             Log?.Invoke("Debuffs: " + pending.SpellName + " suppressed for "
-                + AuraSuppressionWindow.TotalSeconds.ToString("0") + "s after " + AuraAttemptThreshold
-                + " completed removals left debuffs present; aura suspected. One probe will be allowed afterward.");
+                + AuraSuppressionWindow.TotalSeconds.ToString("0") + "s on "
+                + (targetName == "<me>" ? _selfName : targetName) + " (" + effect + ") after "
+                + AuraAttemptThreshold + " persistent or quickly reapplied removals; aura suspected. "
+                + "Removal resumes after the cooldown.");
         }
 
         /// <summary>
@@ -816,8 +854,8 @@ namespace CurePlease.Core.Modules
             StatusEffect sleepEffect = sleep2 ? StatusEffect.Sleep2 : StatusEffect.Sleep;
             if (!sleep && !sleep2)
             {
-                _pendingRemovals.Remove(RemovalKey(targetName, StatusEffect.Sleep));
-                _pendingRemovals.Remove(RemovalKey(targetName, StatusEffect.Sleep2));
+                ObserveRemovalAbsent(targetName, StatusEffect.Sleep);
+                ObserveRemovalAbsent(targetName, StatusEffect.Sleep2);
             }
 
             if (!isSelf
@@ -845,7 +883,7 @@ namespace CurePlease.Core.Modules
             {
                 if (!HasBuff(buffs, removal.Debuff))
                 {
-                    _pendingRemovals.Remove(RemovalKey(targetName, removal.Debuff));
+                    ObserveRemovalAbsent(targetName, removal.Debuff);
                     continue;
                 }
 

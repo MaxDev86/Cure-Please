@@ -260,10 +260,11 @@ Setup: party with at least one damaged member; PL attached and started.
     Echo Drops/Remedy; no attempt on Doom/Mute. A completed removal must not repeat
     during its verification window. If the debuff remains, confirm the log names its
     landing recipients and the retry is delayed; a silenced PL must not consume two
-    Remedies/items while the first use is awaiting verification. Against an aura that
-    repeatedly reapplies one debuff, three distinct completed removals with still-present
-    reports within 15 seconds must suppress that removal spell for 30 seconds across all
-    targets; one probe is allowed afterward and other removal spells remain usable.
+    Remedies/items while the first use is awaiting verification. Against an aura,
+    three persistent removals or observed clear/quick-reapply cycles within 15 seconds
+    must suppress only that character + debuff for 30 seconds. Another character with
+    the same debuff and an unrelated Erase effect on the affected character must remain
+    eligible; removal resumes after the cooldown.
 15. [ENG] Bard: verify the complete V4 plan behavior in game:
     - Without Clarion, a four-song Middle rebuild uses real x2 → dummy x2 → real x2;
       First uses dummy x4 → NiTro → real x4. The final state contains only real songs.
@@ -304,20 +305,25 @@ Setup: party with at least one damaged member; PL attached and started.
     no crash, no infinite spam (attempt throttling works).
 19. [ENG] A JA already active is not re-sent (no "already active" chat errors).
 20. [ENG] Keep the PL moving while a spell is queued: no command is sent while
-    movement continues. Stop moving and confirm the cast starts only after at least
-    500 ms stationary; start moving again during that window and confirm the wait
-    restarts. Repeat while follow mode stops the PL for a queued cast.
+    movement continues, targets/HP keep refreshing, and one deferral message appears
+    per movement episode (or every 15 seconds), not a NotStarted failure every three
+    seconds. Stop moving and confirm the cast starts only after at least 500 ms
+    stationary; start moving again during that window and confirm the wait restarts.
+    Repeat while follow mode stops the PL for a queued cast.
 21. [ENG] Interrupt a spell and confirm the next spell waits about 2.2 seconds.
     Separately force "Unable to cast spells at this time." (for example by casting
     during the post-JA lockout): the active cast returns NotStarted after the recovery
-    window rather than waiting 20 seconds. With all outcome reporting suppressed, a
-    command with no matching Started returns Unknown after four seconds and retries.
-    After Started without Finished, confirm the wait follows the resource's quarter-second
-    cast time divided by four + grace + three seconds, not a fixed 20 seconds. For example,
-    Cure III's raw value 10 means a 2.5-second base. Unknown/rejected outcomes should log
-    target/range/MP/recast/addon health; health must come from the PL's sender-keyed traffic,
-    not the old attach handshake or another tab. An emergency cure that disappears should
-    log its exact ineligibility reason.
+    window rather than waiting 20 seconds. Confirm a subsequent Started disproves that
+    rejection, and a rejection after Started does not abort the in-flight cast. With all
+    outcome reporting suppressed, a command with no matching Started returns Unknown
+    after four seconds and retries. After Started without Finished, confirm the wait
+    follows the resource's quarter-second cast time divided by four + grace + three
+    seconds, not a fixed 20 seconds. For example, Cure III's raw value 10 means a
+    2.5-second base. Unknown/rejected outcomes should log target/range/MP/recast,
+    freshly sampled movement, addon health, and recent raw category/param events.
+    JA/item diagnostics must show the correct resource id and recast. Health must come
+    from the PL's sender-keyed traffic, not the old attach handshake or another tab.
+    An emergency cure that disappears should log its exact ineligibility reason.
 22. [ENG] Open Buffs for a member of another alliance party: Regen, Refresh,
     Phalanx II, Adloquium, storms, and Animus are hidden; Protect/Shell/Haste/Flurry
     remain. Confirm no hidden pre-existing assignment is cast. Repeat for a monitored
@@ -339,6 +345,16 @@ Setup: party with at least one damaged member; PL attached and started.
     server id, job, or level must also be rejected and logged. A failed secondary action-gate
     read must log "Secondary job/level memory read failed; action check skipped" with the same
     raw party context and 30-second rate limit.
+25. [ENG] Use CurePlease3 v2.3 and confirm normal casts still complete through action
+    packets. If commands repeatedly produce Unknown with neither an outgoing-command
+    acknowledgment nor an action event, the third failure must quarantine only that target
+    for 30 seconds; other party members must remain eligible. Silent failures across two
+    or more targets must suspend spells for ten seconds while leaving valid JAs/items
+    available. After the cooldown, one probe is allowed; a fresh acknowledgment or confirmed
+    action clears the suspension. An unqueued/busy-MMF SendFailed result must name the
+    transport error and suspend spells immediately without disabling JAs/items. Diagnostics
+    must include acknowledgment/action evidence, PL entity status, and target server/entity
+    identity. Player-data outages clear this state and resume with a fresh probe.
 
 ## Part 7 — Follow & Misc
 

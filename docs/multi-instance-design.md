@@ -75,12 +75,12 @@ Shared by design (keep one):
 ## Cross-talk problems to solve
 
 1. ~~**Addon cast events are not name-keyed.**~~ **Done** (CurePlease3 addon
-   rewrite): v2 sends `CUREPLEASE_casting2_<Name>_<finished|interrupted|
-   blocked>` and `CUREPLEASE_confirmed_<Name>` (plus the bare legacy handshake);
-   `AddonListener.TryParseCastEvent` / `TryParseHandshake` parse both v1 (caster
-   null → broadcast) and v2, and MainWindow filters cast events by the attached
-   player name. Remaining for tabs: when the shared listener lands, each tab
-   just subscribes with its own name filter — no further protocol work needed.
+   rewrite): current casting4 events carry `<Name>`, spell id, outcome, and raw
+   category/param; casting3/casting2 and anonymous legacy input remain parseable.
+   `CUREPLEASE_confirmed_<Name>` keys handshakes (plus the bare legacy handshake).
+   Outgoing-command acknowledgments and client rejection reasons are name-keyed too.
+   MainWindow filters all of these events by the attached player name, so each tab receives
+   only its own PL's command delivery and outcomes.
 2. **Profile file collisions.** Two tabs on the same job combo load the same
    JSON file; Save = last writer wins. Policies, cheapest first: (a) warn when
    two tabs hold the same profile name; (b) encourage character-prefixed

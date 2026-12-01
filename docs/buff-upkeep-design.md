@@ -212,13 +212,15 @@ Completed removals are tracked by target + debuff. A repeated cast waits two sec
 for fresh state; if the debuff remains, the log includes the addon's landing recipients
 and retries use increasing three-second delays capped at 12. Removal items use a
 five-second verification window and share the same target/debuff gate, preventing a
-stale Silence/Doom read from consuming consecutive items.
+stale Silence/Doom read from consuming consecutive items. A briefly observed clear
+is retained for 15 seconds so a quick reapplication of the same target + debuff also
+counts as aura evidence.
 
-Three distinct completed uses of one removal spell with still-present reports within
-15 seconds trigger a **spell-wide 30-second aura circuit breaker**. Distinct attempt
-ids prevent one AoE cast from being counted multiple times. The log explicitly says
-an aura is suspected, no party target can bypass the suppression, and one probe cast
-is allowed after the cooldown. Zoning resets the detector.
+Three distinct persistent or quickly reapplied removals within 15 seconds trigger a
+**target-and-debuff-scoped 30-second aura circuit breaker**. Distinct attempt ids
+prevent one AoE cast from being counted multiple times. The log names the spell,
+character, and debuff. Other characters and unrelated effects remain eligible, and
+removal resumes after the cooldown. Zoning resets the detector.
 
 **Addendum: White gate (SCH main).** Every -na/Erase spell is Addendum-gated
 ([BG-wiki](https://www.bg-wiki.com/ffxi/Addendum:_White)) while spells.lua

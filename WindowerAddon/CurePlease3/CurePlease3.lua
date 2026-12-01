@@ -1,10 +1,10 @@
 _addon.name = 'CurePlease3'
 _addon.author = 'Daniel_H, CurePlease v3 team'
-_addon.version = '2.1 Windower'
-_addon_description = 'Authenticated party buff reports, cast outcome events, and landing reports for CurePlease v3'
+_addon.version = '2.3 Windower'
+_addon_description = 'Authenticated party buff reports, command delivery, cast outcome events, and landing reports for CurePlease v3'
 _addon.commands = {'cp3'}
 
--- Protocol v2/v3 (UDP, default 127.0.0.1:19771). The app supplies a per-run token
+-- Protocol v2-v4 (UDP, default 127.0.0.1:19771). The app supplies a per-run token
 -- through //cp3 settings; every wire message is CUREPLEASE_<token>_<payload>.
 -- Payload formats:
 --   CUREPLEASE_buffs_<Name>_<id1,id2,...>            own-party buff dump (from 0x076)
@@ -12,8 +12,9 @@ _addon.commands = {'cp3'}
 --   CUREPLEASE_action2_<CharName>_<spellId>_<names>  caster-keyed landing report (who a cast hit)
 --   CUREPLEASE_action3_<CharName>_<casterId>_<spellId>_<targetId:result:message,...>
 --   CUREPLEASE_action4_<CharName>_<category>_<actionId>  item/JA execution evidence
---   CUREPLEASE_casting3_<CharName>_<spellId>_started|finished|interrupted|rejected
---   CUREPLEASE_casting2_<CharName>_finished|interrupted (legacy consumers)
+--   CUREPLEASE_casting4_<CharName>_<spellId>_<outcome>_<category>_<param>
+--   CUREPLEASE_ack_<Name>_<ma|ja|item>_<action>       outgoing command seen by Windower
+--   CUREPLEASE_rejected_<Name>_<reason>               incoming client command rejection
 --   CUREPLEASE_confirmed_<CharName>                  handshake reply to //cp3 verify (name-keyed)
 --   CUREPLEASE_confirmed                             legacy handshake (kept for older apps)
 --   CUREPLEASE_command_<Name>_start|stop|pause       PL outgoing-chat control
@@ -156,6 +157,22 @@ windower.register_event('addon command', function(input, ...)
     end
 end)
 
+local rejection_patterns = {
+    {'unable to cast spells', 'unable to cast spells at this time'},
+    {'cannot cast spells', 'spell casting is currently blocked'},
+    {'not enough mp', 'not enough MP'},
+    {'too far away', 'target is too far away'},
+    {'out of range', 'target is out of range'},
+    {'unable to see target', 'unable to see target'},
+    {'cannot see the target', 'cannot see the target'},
+    {'invalid target', 'invalid target'},
+    {'cannot perform that action', 'cannot perform that action'},
+    {'cannot use that ability', 'cannot use that ability'},
+    {'cannot use that item', 'cannot use that item'},
+    {'you are silenced', 'silenced'},
+    {'you are muted', 'muted'},
+}
+
 -- Chat feed for the app's chat log window (fixed port 19770).
 windower.register_event('incoming text', function(a, b, c, d, e)
     local text = type(a) == 'string' and a or (type(b) == 'string' and b or nil)
@@ -167,20 +184,34 @@ windower.register_event('incoming text', function(a, b, c, d, e)
     local mode = nums[#nums] or 0
     local color = nums[1] or 0
     text = text:gsub('[\r\n]', ' ')
-    if text:find('Unable to cast spells at this time.', 1, true) then
-        -- This server message can be the only evidence when a command never starts.
-        send('CUREPLEASE_casting3_' .. player_name() .. '_0_rejected')
+    local lower = text:lower()
+    for _, failure in ipairs(rejection_patterns) do
+        if lower:find(failure[1], 1, true) then
+            -- Text can be the only evidence when a command never produces an action packet.
+            send('CUREPLEASE_rejected_' .. player_name() .. '_' .. failure[2])
+            break
+        end
     end
     if #text > 480 then text = text:sub(1, 480) end
     send('CUREPLEASE_chat_' .. player_name() .. '_' .. tostring(mode) .. '_' .. tostring(color) .. '_' .. text, 19770)
 end)
 
--- Only this client's own outgoing text can control its PL instance. Incoming
--- chat is deliberately ignored because it does not authenticate the sender.
+-- Outgoing command acknowledgments prove Windower received the shared-memory
+-- command; action packets are still required to prove execution.
 windower.register_event('outgoing text', function(original, modified, blocked)
     if blocked then return end
     local text = type(modified) == 'string' and modified or original
     if type(text) ~= 'string' then return end
+    local verb, action_name = text:match('^%s*/(%a+)%s+"([^"]+)"%s+%S+')
+    if verb then
+        verb = string.lower(verb)
+        if verb == 'ma' or verb == 'ja' or verb == 'item' then
+            send('CUREPLEASE_ack_' .. player_name() .. '_' .. verb .. '_' .. action_name)
+        end
+    end
+
+    -- Only this client's own outgoing text can control its PL instance. Incoming
+    -- chat is deliberately ignored because it does not authenticate the sender.
     local command = text:match('^%s*/(%a+)%s*$')
     if not command then return end
     command = string.lower(command)
@@ -209,8 +240,9 @@ local function action_spell_id(data)
     return 0
 end
 
-local function send_cast_event(outcome, spell_id)
-    send('CUREPLEASE_casting3_' .. player_name() .. '_' .. tostring(spell_id or 0) .. '_' .. outcome)
+local function send_cast_event(outcome, spell_id, category, action_param)
+    send('CUREPLEASE_casting4_' .. player_name() .. '_' .. tostring(spell_id or 0) .. '_' .. outcome
+        .. '_' .. tostring(category or 0) .. '_' .. tostring(action_param or 0))
 end
 
 -- Cast outcomes + per-target landing reports for the local player's actions.
@@ -218,10 +250,9 @@ windower.register_event('action', function(data)
     if data.actor_id ~= windower.ffxi.get_player().id then return end
 
     if data.category == 4 then
-        -- Spell cast completed.
+        -- Spell cast completed. Send one authoritative event, not a duplicate legacy event.
         local spell_id = action_spell_id(data)
-        send_cast_event('finished', spell_id)
-        send('CUREPLEASE_casting2_' .. player_name() .. '_finished') -- legacy consumers
+        send_cast_event('finished', spell_id, data.category, data.param)
 
         -- Per-target landing report: exactly who the cast hit (AoE coverage data).
         if data.targets ~= nil then
@@ -253,12 +284,11 @@ windower.register_event('action', function(data)
     elseif data.category == 8 or data.category == 9 then
         local spell_id = action_spell_id(data)
         if data.param == 24931 then
-            send_cast_event('started', spell_id)
+            send_cast_event('started', spell_id, data.category, data.param)
         elseif data.param == 28787 then
-            send_cast_event('interrupted', spell_id)
-            send('CUREPLEASE_casting2_' .. player_name() .. '_interrupted') -- legacy consumers
+            send_cast_event('interrupted', spell_id, data.category, data.param)
         else
-            send_cast_event('rejected', spell_id)
+            send_cast_event('rejected', spell_id, data.category, data.param)
         end
     end
 end)

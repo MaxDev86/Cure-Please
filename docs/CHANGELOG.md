@@ -10,6 +10,20 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 .NET 10, driven by FFXI.Memory.
 
 ### Priority fixes (uncommitted)
+- FFXI.Memory now exposes a non-breaking `TrySendString` path that reports busy or
+  unavailable Windower channels instead of silently dropping commands. CurePlease3 v2.3
+  acknowledges outgoing /ma, /ja, and /item commands and forwards broader client rejection
+  reasons; action packets remain the execution authority and the cast bar is never used.
+- Repeated spell failures with no acknowledgment or action event quarantine only the affected
+  target after three attempts; cross-target failures suspend spells for ten seconds while
+  preserving job abilities and items. Fresh acknowledgments or confirmed actions recover
+  dispatch, and memory outages clear stale failure state before decisions resume.
+- The stationary check refreshes position before every decision, distinguishes read failure
+  from movement, and cannot bypass its 500 ms settle with stale state. Failure diagnostics
+  include PL/target identity and status; duplicate profile/lifecycle logs are removed.
+- The folder publish profile now produces one framework-dependent 3.39 MiB executable
+  instead of a 65 MiB self-contained ReadyToRun binary. It requires the x86 .NET 10
+  Desktop Runtime and omits separate debug and XML-documentation files.
 - Addon UDP traffic now requires a random per-application-run token supplied through
   `//cp3 settings`; stale name slots evict cleanly, subscriber exceptions are isolated,
   and socket shutdown disposes its cancellation source without spurious errors.
@@ -44,10 +58,18 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
   and Buffs popups. Item-use attempts invalidate cached ownership after resolution.
 - The regression harness now lives in `tests/BardTest` and `CurePlease.slnx`, using
   project references rather than absolute build-output paths.
-- Repeated completed removals that leave debuffs present now trigger a spell-wide
-  30-second aura circuit breaker after three distinct attempts within 15 seconds;
-  one probe is allowed afterward. Addon health now uses sender-keyed packets per
-  character instead of expiring the attach handshake or borrowing another tab's traffic.
+- Cast outcome diagnostics now include raw casting4 category/param evidence. Started
+  disproves stray pre-start rejections, post-start rejections cannot fail an active cast,
+  and duplicate legacy completion events are suppressed. JA/item failure diagnostics
+  report the correct resource id/recast and freshly sampled movement.
+- Continuous movement now defers spells across fresh engine ticks with rate-limited
+  logging instead of repeated three-second NotStarted failures; the normal 500 ms
+  stationary settle still applies before sending.
+- Persistent or quickly cleared/reapplied removals trigger a 30-second aura circuit
+  breaker after three distinct attempts within 15 seconds. Suppression is scoped to
+  the affected character and debuff rather than globally disabling the removal spell.
+  Addon health uses sender-keyed packets per character instead of expiring the attach
+  handshake or borrowing another tab's traffic.
 - Spell-learning display now clamps invalid levels to 1–99, formats consistently,
   and keeps enemy-only/gear-gated classifications distinct and regression-checked.
   Invalid HP/MP percentage bindings preserve the prior brush instead of showing 0% HP.

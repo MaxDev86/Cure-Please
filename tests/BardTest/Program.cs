@@ -136,8 +136,11 @@ namespace BardTest
         public List<string> SentCommands = new List<string>();
 
         public bool SimulateAbilityRecastOnSend = true;
+        public string SendError;
 
-        public override bool SendCommand(string command)
+        public override bool SendCommand(string command) => TrySendCommand(command, out _);
+
+        public override bool TrySendCommand(string command, out string error)
         {
             SentCommands.Add(command);
             if (SendOk && SimulateAbilityRecastOnSend && command.StartsWith("/ja \"", StringComparison.Ordinal))
@@ -154,6 +157,7 @@ namespace BardTest
                 }
             }
 
+            error = SendOk ? null : SendError ?? "simulated send failure";
             return SendOk;
         }
 
@@ -200,6 +204,7 @@ namespace BardTest
             CastBarReads++;
             return NextCastBarPercent;
         }
+        public override bool RefreshPlayerMovement() => true;
         public override GameSnapshot TakeSnapshot() => NextSnapshot;
         public override uint GetCurrentHp() => NextSnapshot?.Player?.HP ?? 0;
         public override uint GetCurrentHpMax() => NextSnapshot?.Player?.HPMax ?? 0;
@@ -226,6 +231,17 @@ namespace BardTest
             }
 
             return ReadOk;
+        }
+    }
+
+    internal sealed class StaleMovementFakeState : FakeState
+    {
+        public int MovementRefreshes;
+        public override TimeSpan StationaryFor => MovementRefreshes == 0 ? TimeSpan.FromSeconds(2) : TimeSpan.Zero;
+        public override bool RefreshPlayerMovement()
+        {
+            MovementRefreshes++;
+            return true;
         }
     }
 
@@ -7219,9 +7235,10 @@ namespace BardTest
                     "CE9d emergency candidate diagnostics explain an out-of-range target");
                 typeof(Engine).GetMethod("LogCastDiagnostics", PrivateInstance).Invoke(diagnosticEngine,
                     new object[] { diagnosticSnapshot, emergency, new CastResult { Outcome = CastOutcome.Unknown } });
-                Check(diagnosticLogs.Any(l => l.Contains("Cure VI") && l.Contains("PL MP=800")
-                        && l.Contains("30.0 yalms") && l.Contains("addon=not configured")),
-                    "CE9e failure diagnostics include action, target/range, MP, and addon health");
+                Check(diagnosticLogs.Any(l => l.Contains("Cure VI") && l.Contains("MP=800")
+                        && l.Contains("30.0 yalms") && l.Contains("addon=not configured")
+                        && l.Contains("server id=") && l.Contains("status=")),
+                    "CE9e failure diagnostics include action, target identity/range, PL status/MP, and addon health");
 
                 var module = new BardModule(new FakeState());
                 CurePleaseSettings settings = Settings(b =>
@@ -7675,6 +7692,318 @@ namespace BardTest
                 uiThread.SetApartmentState(System.Threading.ApartmentState.STA);
                 uiThread.Start();
                 Check(uiThread.Join(10000), "REVIEW2-17 UI validation checks completed");
+            }
+
+            // --- LOGFIX: cast diagnostics, movement deferral, and aura reapplication regressions ---
+            {
+                Check(AddonListener.TryParseCastEvent("CUREPLEASE_casting4_Alt_5_rejected_9_28787",
+                        out string detailedCaster, out int detailedSpell, out CastEventKind detailedKind,
+                        out int detailedCategory, out int detailedParam)
+                      && detailedCaster == "Alt" && detailedSpell == 5 && detailedKind == CastEventKind.Rejected
+                      && detailedCategory == 9 && detailedParam == 28787,
+                    "LOGFIX1 casting4 preserves spell, outcome, category, and raw action param");
+                Check(!AddonListener.TryParseCastEvent("CUREPLEASE_casting4_Alt_5_rejected_9",
+                    out _, out _, out _, out _, out _), "LOGFIX2 incomplete casting4 is rejected");
+
+                var startedState = new FakeState { SendOk = true };
+                var startedCasting = new CastingService(startedState);
+                Task<CastResult> startedTask = startedCasting.CastAsync("Cure", "<me>", System.Threading.CancellationToken.None);
+                Check(SpinUntil(() => startedState.SentCommands.Count == 1, 1000),
+                    "LOGFIX3 rejection/start probe sent its command");
+                startedCasting.NotifyCastEvent(CastEventKind.Rejected, 100, 9, 42);
+                startedCasting.NotifyCastEvent(CastEventKind.Started, 100, 8, 24931);
+                startedCasting.NotifyCastEvent(CastEventKind.Finished, 100, 4, 100);
+                CastResult startedResult = startedTask.GetAwaiter().GetResult();
+                Check(startedResult.Succeeded && startedResult.Detail.Contains("cast started"),
+                    "LOGFIX4 Started disproves an earlier stray rejection and still awaits completion");
+
+                var duplicateCasting = new CastingService(new FakeState());
+                duplicateCasting.NotifyCastEvent(CastEventKind.Finished, 100, 4, 100);
+                duplicateCasting.NotifyCastEvent(CastEventKind.Finished);
+                var duplicateQueue = (System.Collections.ICollection)typeof(CastingService)
+                    .GetField("_addonCastEvents", System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance).GetValue(duplicateCasting);
+                Check(duplicateQueue.Count == 1, "LOGFIX5 duplicate legacy completion is suppressed");
+                duplicateCasting.NotifyCastEvent(CastEventKind.Interrupted);
+                Check(duplicateQueue.Count == 2, "LOGFIX6 unmatched legacy event remains available");
+
+                var diagnosticState = new FakeState { SendOk = true };
+                diagnosticState.SpellCastTimes["Cure"] = 4;
+                var diagnosticCasting = new CastingService(diagnosticState);
+                Task<CastResult> diagnosticTask = diagnosticCasting.CastAsync(
+                    "Cure", "<me>", System.Threading.CancellationToken.None);
+                SpinUntil(() => diagnosticState.SentCommands.Count == 1, 1000);
+                diagnosticCasting.NotifyCastEvent(CastEventKind.Started, 100, 8, 24931);
+                diagnosticCasting.NotifyCastEvent(CastEventKind.Rejected, 100, 9, 42);
+                CastResult diagnosticResult = diagnosticTask.GetAwaiter().GetResult();
+                Check(diagnosticResult.Outcome == CastOutcome.Unknown
+                      && diagnosticResult.Detail.Contains("started=True")
+                      && diagnosticResult.Detail.Contains("category=8, param=24931")
+                      && diagnosticResult.Detail.Contains("category=9, param=42"),
+                    "LOGFIX7 unresolved started cast reports raw packet evidence and ignores a later reject");
+
+                var movementState = new MovementFakeState
+                {
+                    SendOk = true,
+                    NextSnapshot = Snapshot(new short[0]),
+                };
+                movementState.NextSnapshot.Player.IsMoving = true;
+                var movementSettings = new SettingsService();
+                movementSettings.Current.General.TickIntervalMs = 50;
+                var movementCasting = new CastingService(movementState);
+                var movementEngine = new Engine(movementState, movementCasting, movementSettings);
+                var movementProbe = new StubModule();
+                movementProbe.ToOffer.Add(new ActionCandidate
+                {
+                    Category = ActionCategory.Cure, Score = 10, ActionName = "Cure", TargetName = "<me>",
+                });
+                movementEngine.RegisterModule(movementProbe);
+                var movementLogs = new List<string>();
+                movementEngine.Log += movementLogs.Add;
+                movementEngine.Start();
+                System.Threading.Thread.Sleep(350);
+                Check(movementState.SentCommands.Count == 0 && movementProbe.DispatchCount == 0
+                      && movementLogs.Count(l => l.Contains("Casting deferred while PL is moving")) == 1,
+                    "LOGFIX8 continuous movement keeps snapshots live without cast attempts or log spam");
+                movementState.Moving = false;
+                movementState.LastMoveUtc = DateTime.UtcNow;
+                movementState.NextSnapshot.Player.IsMoving = false;
+                Check(SpinUntil(() => movementState.SentCommands.Count == 1, 2000),
+                    "LOGFIX9 deferred spell starts after the stationary settle interval");
+                movementCasting.NotifyCastEvent(CastEventKind.Finished, 100, 4, 100);
+                Check(SpinUntil(() => movementProbe.ExecutionResults.Count == 1, 2000)
+                      && movementProbe.ExecutionResults[0].Succeeded,
+                    "LOGFIX10 deferred cast publishes its normal successful result");
+                movementEngine.StopAsync().GetAwaiter().GetResult();
+
+                var auraModule = new DebuffModule(new FakeState());
+                var auraSettings = new CurePleaseSettings();
+                auraSettings.Debuffs.EnabledRemovals = new List<string> { "Poison" };
+                var poisoned = SchSnapshot(new short[] { (short)StatusEffect.Poison }, mainJob: 3);
+                var clean = SchSnapshot(new short[0], mainJob: 3);
+                var auraLogs = new List<string>();
+                auraModule.Log += auraLogs.Add;
+                var auraCandidates = new List<ActionCandidate>();
+                for (int attempt = 1; attempt <= 3; attempt++)
+                {
+                    auraCandidates = new List<ActionCandidate>();
+                    auraModule.AddCandidates(poisoned, auraSettings, auraCandidates);
+                    Check(auraCandidates.Count == 1 && auraCandidates[0].ActionName == "Poisona",
+                        "LOGFIX11 reapplication probe available before attempt " + attempt);
+                    auraModule.OnActionExecuted(auraCandidates[0], Success(auraCandidates[0]));
+                    auraModule.AddCandidates(clean, auraSettings, new List<ActionCandidate>());
+                    ExpireRemovalVerification(auraModule);
+                    auraCandidates = new List<ActionCandidate>();
+                    auraModule.AddCandidates(poisoned, auraSettings, auraCandidates);
+                }
+
+                Check(auraCandidates.Count == 0 && auraLogs.Any(l => l.Contains("Poisona")
+                        && l.Contains("Poison") && l.Contains("aura suspected")),
+                    "LOGFIX12 three successful clear/reapply cycles trigger scoped aura suppression");
+                auraSettings.Debuffs.EnabledRemovals = new List<string> { "Poison", "Slow" };
+                var poisonedAndSlowed = SchSnapshot(new short[]
+                {
+                    (short)StatusEffect.Poison, (short)StatusEffect.Slow,
+                }, mainJob: 3);
+                auraCandidates = new List<ActionCandidate>();
+                auraModule.AddCandidates(poisonedAndSlowed, auraSettings, auraCandidates);
+                Check(auraCandidates.Count == 1 && auraCandidates[0].ActionName == "Erase"
+                      && auraCandidates[0].RemovalBuff == StatusEffect.Slow,
+                    "LOGFIX13 Poisona suppression does not block unrelated Erase debuffs");
+
+                var allyPoisoned = Snapshot(new short[0],
+                    new Dictionary<string, short[]>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["Ally"] = new short[] { (short)StatusEffect.Poison },
+                    },
+                    new List<PartyMemberState>
+                    {
+                        new PartyMemberState
+                        {
+                            Name = "Ally", Active = true, CurrentHP = 1000, CurrentHPP = 100,
+                            TargetIndex = 42, Zone = 0,
+                        },
+                    });
+                auraCandidates = new List<ActionCandidate>();
+                auraModule.AddCandidates(allyPoisoned, auraSettings, auraCandidates);
+                Check(auraCandidates.Any(c => c.ActionName == "Poisona" && c.TargetName == "Ally"),
+                    "LOGFIX14 one character's aura does not suppress another character's removal");
+                ExpireAuraSuppression(auraModule);
+                auraCandidates = new List<ActionCandidate>();
+                auraModule.AddCandidates(poisoned, auraSettings, auraCandidates);
+                Check(auraCandidates.Any(c => c.ActionName == "Poisona"),
+                    "LOGFIX15 scoped removal resumes after the aura cooldown");
+            }
+
+            // --- DELIVERY: command transport, addon acknowledgments, and circuit breakers ---
+            {
+                Check(!EliteAPI.TrySendString(IntPtr.Zero, "/echo unavailable", out string unavailableError)
+                      && unavailableError.Contains("unavailable"),
+                    "DELIVERY1 public TrySendString reports an unavailable game instance");
+
+                Type mmfType = typeof(EliteAPI).Assembly.GetType("FFXI.Memory.Engine.Mmf", true);
+                var trySendString = mmfType.GetMethod("TrySendString", System.Reflection.BindingFlags.Public
+                    | System.Reflection.BindingFlags.Static);
+                IntPtr keyboard = System.Runtime.InteropServices.Marshal.AllocHGlobal(0x900);
+                try
+                {
+                    for (int i = 0; i < 0x900; i++)
+                    {
+                        System.Runtime.InteropServices.Marshal.WriteByte(keyboard, i, 0);
+                    }
+
+                    System.Runtime.InteropServices.Marshal.WriteByte(keyboard, 4, 1);
+                    object[] sendArgs = { keyboard, "/echo queued", null };
+                    bool queued = (bool)trySendString.Invoke(null, sendArgs);
+                    Check(queued && sendArgs[2] == null
+                          && System.Runtime.InteropServices.Marshal.ReadInt32(keyboard, 0) == 1
+                          && System.Runtime.InteropServices.Marshal.ReadByte(keyboard, 4) == 0,
+                        "DELIVERY2 TrySendString writes and marks a ready channel busy");
+
+                    System.Runtime.InteropServices.Marshal.WriteInt32(keyboard, 0, 0);
+                    sendArgs = new object[] { keyboard, "/echo busy", null };
+                    queued = (bool)trySendString.Invoke(null, sendArgs);
+                    Check(!queued && ((string)sendArgs[2]).Contains("busy")
+                          && System.Runtime.InteropServices.Marshal.ReadInt32(keyboard, 0) == 0,
+                        "DELIVERY3 busy MMF returns false without queueing or overwriting the pending record");
+                }
+                finally
+                {
+                    System.Runtime.InteropServices.Marshal.FreeHGlobal(keyboard);
+                }
+
+                Check(AddonListener.TryParseCommandAcknowledgment(
+                        "CUREPLEASE_ack_Alt_ma_Cure VI", out string ackName, out string ackKind, out string ackAction)
+                      && ackName == "Alt" && ackKind == "ma" && ackAction == "Cure VI"
+                      && !AddonListener.TryParseCommandAcknowledgment(
+                          "CUREPLEASE_ack_Alt_start_Cure VI", out _, out _, out _)
+                      && !AddonListener.TryParseCommandAcknowledgment(
+                          "CUREPLEASE_ack_Alt_ma_", out _, out _, out _),
+                    "DELIVERY4 acknowledgment parser preserves the action and rejects unknown or incomplete commands");
+                Check(AddonListener.TryParseCommandRejection(
+                        "CUREPLEASE_rejected_Alt_target is too far away", out string rejectedName, out string rejectedReason)
+                      && rejectedName == "Alt" && rejectedReason == "target is too far away"
+                      && !AddonListener.TryParseCommandRejection(
+                          "CUREPLEASE_rejected_Alt_", out _, out _),
+                    "DELIVERY5 client rejection parser preserves its plain-text reason");
+
+                var busyState = new FakeState
+                {
+                    SendOk = false,
+                    SendError = "Windower keyboard channel remained busy for 100 ms; command was not queued",
+                };
+                CastResult busyResult = new CastingService(busyState).CastAsync(
+                    "Cure", "<me>", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                Check(busyResult.Outcome == CastOutcome.SendFailed && busyResult.Detail.Contains("busy")
+                      && !busyResult.CommandAcknowledged && !busyResult.ActionEventObserved,
+                    "DELIVERY6 a busy MMF failure reaches the cast result verbatim");
+
+                var ackState = new FakeState { SendOk = true };
+                var ackCasting = new CastingService(ackState);
+                Task<CastResult> ackTask = ackCasting.CastAsync("Cure", "<me>", System.Threading.CancellationToken.None);
+                SpinUntil(() => ackState.SentCommands.Count == 1, 1000);
+                ackCasting.NotifyCommandAcknowledged("ma", "Cure");
+                ackCasting.NotifyCastEvent(CastEventKind.Finished, 100, 4, 100);
+                CastResult ackResult = ackTask.GetAwaiter().GetResult();
+                Check(ackResult.Succeeded && ackResult.CommandAcknowledged && ackResult.ActionEventObserved,
+                    "DELIVERY7 matching outgoing acknowledgment and completion are correlated independently");
+
+                var staleMovement = new StaleMovementFakeState { SendOk = true };
+                CastResult staleResult = new CastingService(staleMovement).CastAsync(
+                    "Cure", "<me>", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                Check(staleResult.Outcome == CastOutcome.NotStarted && staleMovement.SentCommands.Count == 0
+                      && staleMovement.MovementRefreshes > 5 && staleResult.Detail.Contains("stationary"),
+                    "DELIVERY8 stale stationary state cannot bypass the fresh movement check");
+
+                DateTime now = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+                var guard = new SpellCircuitBreaker(() => now);
+                var guardLogs = new List<string>();
+                guard.Log += guardLogs.Add;
+                GameSnapshot guardSnapshot = Snapshot(new short[0]);
+                ActionCandidate Spell(string target) => new ActionCandidate
+                {
+                    Category = ActionCategory.Cure, ActionName = "Cure VI", TargetName = target, Score = 10,
+                };
+                ActionCandidate ability = new ActionCandidate
+                {
+                    Category = ActionCategory.JobAbility, ActionName = "Divine Seal", TargetName = "<me>", IsJobAbility = true,
+                };
+                ActionCandidate item = new ActionCandidate
+                {
+                    Category = ActionCategory.Item, ActionName = "Echo Drops", TargetName = "<me>",
+                };
+                CastResult Silent() => new CastResult { Outcome = CastOutcome.Unknown };
+                ActionCandidate self = Spell("<me>");
+
+                guard.Observe(guardSnapshot, self, Silent());
+                guard.Observe(guardSnapshot, self, Silent());
+                var beforeQuarantine = new List<ActionCandidate> { self, Spell("Ally") };
+                guard.FilterCandidates(guardSnapshot, beforeQuarantine);
+                Check(beforeQuarantine.Count == 2, "DELIVERY9 two silent failures do not quarantine a target prematurely");
+                guard.Observe(guardSnapshot, self, Silent());
+                var quarantined = new List<ActionCandidate> { self, Spell("Self"), Spell("Ally"), ability, item };
+                guard.FilterCandidates(guardSnapshot, quarantined);
+                Check(quarantined.Count == 3 && !quarantined.Any(c => c.Category == ActionCategory.Cure
+                          && (c.TargetName == "<me>" || c.TargetName == "Self"))
+                      && quarantined.Any(c => c.TargetName == "Ally") && quarantined.Contains(ability)
+                      && quarantined.Contains(item)
+                      && guardLogs.Any(l => l.Contains("Target quarantined")),
+                    "DELIVERY10 third silent failure quarantines both forms of self target only");
+
+                now = now.AddSeconds(31);
+                var afterQuarantine = new List<ActionCandidate> { self };
+                guard.FilterCandidates(guardSnapshot, afterQuarantine);
+                Check(afterQuarantine.Count == 1, "DELIVERY11 target quarantine expires for a controlled probe");
+
+                now = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+                guard = new SpellCircuitBreaker(() => now);
+                guardLogs = new List<string>();
+                guard.Log += guardLogs.Add;
+                guard.Observe(guardSnapshot, Spell("Self"), Silent());
+                guard.Observe(guardSnapshot, Spell("Ally"), Silent());
+                guard.Observe(guardSnapshot, Spell("Other"), Silent());
+                var suspended = new List<ActionCandidate> { Spell("Self"), Spell("Ally"), ability, item };
+                guard.FilterCandidates(guardSnapshot, suspended);
+                Check(suspended.Count == 2 && suspended.Contains(ability) && suspended.Contains(item)
+                      && guardLogs.Count(l => l.Contains("Spell dispatch suspended")) == 1,
+                    "DELIVERY12 cross-target silent failures suspend spells once but preserve JAs and items");
+
+                now = now.AddSeconds(11);
+                var probe = new List<ActionCandidate> { Spell("Self"), ability };
+                guard.FilterCandidates(guardSnapshot, probe);
+                Check(probe.Count == 2 && guardLogs.Any(l => l.Contains("cooldown ended")),
+                    "DELIVERY13 global cooldown permits a delivery probe");
+                guard.Observe(guardSnapshot, ability, new CastResult
+                {
+                    Outcome = CastOutcome.Unknown, CommandAcknowledged = true,
+                });
+                var recovered = new List<ActionCandidate> { Spell("Self") };
+                guard.FilterCandidates(guardSnapshot, recovered);
+                Check(recovered.Count == 1 && guardLogs.Any(l => l.Contains("Command delivery recovered")),
+                    "DELIVERY14 fresh JA acknowledgment recovers spell dispatch");
+
+                now = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+                guard = new SpellCircuitBreaker(() => now);
+                for (int i = 0; i < 3; i++)
+                {
+                    guard.Observe(guardSnapshot, self, new CastResult
+                    {
+                        Outcome = CastOutcome.Unknown, ActionEventObserved = true,
+                    });
+                }
+                var actionEvidence = new List<ActionCandidate> { self };
+                guard.FilterCandidates(guardSnapshot, actionEvidence);
+                Check(actionEvidence.Count == 1,
+                    "DELIVERY15 unresolved casts with action evidence are not misclassified as delivery failures");
+
+                guard.Observe(guardSnapshot, self, new CastResult
+                {
+                    Outcome = CastOutcome.SendFailed, Detail = "Windower keyboard channel busy",
+                });
+                var sendFailure = new List<ActionCandidate> { self, ability, item };
+                guard.FilterCandidates(guardSnapshot, sendFailure);
+                Check(sendFailure.Count == 2 && sendFailure.Contains(ability) && sendFailure.Contains(item),
+                    "DELIVERY16 an unqueued command suspends spells immediately without disabling JAs or items");
             }
 
             Console.WriteLine(_failures == 0 ? "ALL PASSED" : _failures + " FAILURES");

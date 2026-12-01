@@ -610,23 +610,40 @@ namespace CurePlease.Core
             return !plHasParty;
         }
 
-        /// <summary>Sends a command line to the game (e.g. /ma, /ja, /item). Returns false when detached or the send failed (game gone).</summary>
+        /// <summary>Sends a command line to the game (e.g. /ma, /ja, /item). Returns false unless it was queued.</summary>
         public virtual bool SendCommand(string command)
+        {
+            return TrySendCommand(command, out _);
+        }
+
+        /// <summary>
+        /// Attempts to queue a command through Windower's shared-memory channel.
+        /// A busy channel is transient and does not mark an otherwise live client as lost.
+        /// </summary>
+        public virtual bool TrySendCommand(string command, out string error)
         {
             if (_pl == null || State != ConnectionState.Connected)
             {
+                error = "PL is detached or not connected";
                 return false;
             }
 
             try
             {
-                _pl.ThirdParty.SendString(command);
-                return true;
+                if (_pl.ThirdParty.TrySendString(command, out error))
+                {
+                    return true;
+                }
+
+                LastError = "Send failed: " + error;
+                Serilog.Log.Warning("Command was not queued: {Command}; {Error}", command, error);
+                return false;
             }
             catch (Exception ex)
             {
                 // A dead/unresponsive client must not crash the caller — mark the
                 // connection lost so the engine stops firing into a corpse.
+                error = ex.Message;
                 Serilog.Log.Warning(ex, "SendString failed: {Command}", command);
                 LastError = "Send failed: " + ex.Message;
                 SetState(ConnectionState.Lost);

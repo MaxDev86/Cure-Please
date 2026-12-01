@@ -119,9 +119,10 @@ namespace CurePlease.Core
 
         /// <summary>
         /// Fires on cast outcome events from the addon: caster name (null for legacy
-        /// anonymous messages), spell id (0 for legacy casting2), and outcome kind.
+        /// anonymous messages), spell id (0 for legacy casting2), outcome kind, and
+        /// the raw action category/param when supplied by casting4.
         /// </summary>
-        public event Action<string, int, CastEventKind> CastEvent;
+        public event Action<string, int, CastEventKind, int, int> CastEvent;
 
         /// <summary>
         /// Fires when the addon reports a finished action's landing (0x028): caster name
@@ -134,6 +135,12 @@ namespace CurePlease.Core
 
         /// <summary>Fires for item/JA execution evidence: caster, action category, and resource id.</summary>
         public event Action<string, int, int> ActionCompleted;
+
+        /// <summary>Fires when Windower sees an outgoing /ma, /ja, or /item command.</summary>
+        public event Action<string, string, string> CommandAcknowledged;
+
+        /// <summary>Fires when the client reports a command rejection, with its plain-text reason.</summary>
+        public event Action<string, string> CommandRejected;
 
         /// <summary>Fires on a name-keyed PL control command. Anonymous command packets are never emitted.</summary>
         public event Action<string, AddonCommand> Command;
@@ -444,10 +451,26 @@ namespace CurePlease.Core
                 return;
             }
 
-            if (TryParseCastEvent(message, out string caster, out int castEventSpellId, out CastEventKind kind))
+            if (TryParseCommandAcknowledgment(message, out string acknowledgedBy,
+                    out string commandKind, out string actionName))
+            {
+                MarkNamePacket(acknowledgedBy);
+                CommandAcknowledged?.Invoke(acknowledgedBy, commandKind, actionName);
+                return;
+            }
+
+            if (TryParseCommandRejection(message, out string rejectedBy, out string reason))
+            {
+                MarkNamePacket(rejectedBy);
+                CommandRejected?.Invoke(rejectedBy, reason);
+                return;
+            }
+
+            if (TryParseCastEvent(message, out string caster, out int castEventSpellId, out CastEventKind kind,
+                    out int castCategory, out int castActionParam))
             {
                 MarkNamePacket(caster);
-                CastEvent?.Invoke(caster, castEventSpellId, kind);
+                CastEvent?.Invoke(caster, castEventSpellId, kind, castCategory, castActionParam);
                 return;
             }
 
@@ -517,6 +540,61 @@ namespace CurePlease.Core
             return true;
         }
 
+        /// <summary>Parses CUREPLEASE_ack_&lt;Name&gt;_&lt;ma|ja|item&gt;_&lt;action&gt;.</summary>
+        public static bool TryParseCommandAcknowledgment(
+            string message, out string characterName, out string commandKind, out string actionName)
+        {
+            characterName = null;
+            commandKind = null;
+            actionName = null;
+            const string prefix = "CUREPLEASE_ack_";
+            if (message == null || !message.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            int nameEnd = message.IndexOf('_', prefix.Length);
+            int kindEnd = nameEnd < 0 ? -1 : message.IndexOf('_', nameEnd + 1);
+            if (nameEnd <= prefix.Length || kindEnd <= nameEnd + 1 || kindEnd == message.Length - 1)
+            {
+                return false;
+            }
+
+            string kind = message.Substring(nameEnd + 1, kindEnd - nameEnd - 1);
+            if (kind != "ma" && kind != "ja" && kind != "item")
+            {
+                return false;
+            }
+
+            characterName = message.Substring(prefix.Length, nameEnd - prefix.Length);
+            commandKind = kind;
+            actionName = message.Substring(kindEnd + 1);
+            return actionName.Length <= 80;
+        }
+
+        /// <summary>Parses CUREPLEASE_rejected_&lt;Name&gt;_&lt;reason&gt;.</summary>
+        public static bool TryParseCommandRejection(
+            string message, out string characterName, out string reason)
+        {
+            characterName = null;
+            reason = null;
+            const string prefix = "CUREPLEASE_rejected_";
+            if (message == null || !message.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            int separator = message.IndexOf('_', prefix.Length);
+            if (separator <= prefix.Length || separator == message.Length - 1)
+            {
+                return false;
+            }
+
+            characterName = message.Substring(prefix.Length, separator - prefix.Length);
+            reason = message.Substring(separator + 1);
+            return reason.Length <= 160;
+        }
+
         /// <summary>
         /// Parses CUREPLEASE_confirmed (legacy; name null) and CUREPLEASE_confirmed_&lt;Name&gt;
         /// (v2 name-keyed). Public and static so the format can be verified without a live socket.
@@ -546,23 +624,50 @@ namespace CurePlease.Core
         }
 
         /// <summary>
-        /// Parses spell-correlated casting3 and legacy casting2/casting events.
-        /// The casting3 form is CUREPLEASE_casting3_&lt;Name&gt;_&lt;spellId&gt;_&lt;outcome&gt;.
+        /// Parses casting4 with raw packet details, spell-correlated casting3, and
+        /// legacy casting2/casting events. Casting4 is
+        /// CUREPLEASE_casting4_&lt;Name&gt;_&lt;spellId&gt;_&lt;outcome&gt;_&lt;category&gt;_&lt;param&gt;.
         /// </summary>
         public static bool TryParseCastEvent(string message, out string caster, out CastEventKind kind)
         {
-            return TryParseCastEvent(message, out caster, out _, out kind);
+            return TryParseCastEvent(message, out caster, out _, out kind, out _, out _);
         }
 
         public static bool TryParseCastEvent(
             string message, out string caster, out int spellId, out CastEventKind kind)
         {
+            return TryParseCastEvent(message, out caster, out spellId, out kind, out _, out _);
+        }
+
+        public static bool TryParseCastEvent(
+            string message, out string caster, out int spellId, out CastEventKind kind,
+            out int category, out int actionParam)
+        {
             caster = null;
             spellId = 0;
             kind = default;
+            category = 0;
+            actionParam = 0;
             if (message == null)
             {
                 return false;
+            }
+
+            const string v4Prefix = "CUREPLEASE_casting4_";
+            if (message.StartsWith(v4Prefix, StringComparison.Ordinal))
+            {
+                string[] parts = message.Split('_');
+                if (parts.Length != 7 || parts[2].Length == 0
+                    || !int.TryParse(parts[3], out spellId)
+                    || !TryParseOutcome(parts[4], out kind)
+                    || !int.TryParse(parts[5], out category)
+                    || !int.TryParse(parts[6], out actionParam))
+                {
+                    return false;
+                }
+
+                caster = parts[2];
+                return true;
             }
 
             const string v3Prefix = "CUREPLEASE_casting3_";

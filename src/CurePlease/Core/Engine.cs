@@ -142,6 +142,9 @@ namespace CurePlease.Core
         private ActionCandidate _unresolvedEmergency;
         private bool _wasPaused;
         private bool _wasDead;
+        private bool _deferredForMovement;
+        private DateTime _lastMovementDeferralLogUtc = DateTime.MinValue;
+        private readonly SpellCircuitBreaker _spellCircuitBreaker = new SpellCircuitBreaker();
 
         public Engine(GameStateService state, CastingService casting, SettingsService settings)
         {
@@ -149,6 +152,7 @@ namespace CurePlease.Core
             _casting = casting;
             _settings = settings;
             _intents.ClaimAdded += RaiseLog;
+            _spellCircuitBreaker.Log += RaiseLog;
             Follow = new FollowService(state);
             Follow.Log += RaiseLog;
         }
@@ -220,6 +224,7 @@ namespace CurePlease.Core
             RaiseLog("Zoned — clearing buff/song tracking");
             _intents.Clear();
             _unresolvedEmergency = null;
+            _spellCircuitBreaker.Reset();
             Follow.Reset();
             foreach (IDecisionModule module in _modules)
             {
@@ -246,6 +251,7 @@ namespace CurePlease.Core
         {
             _intents.Clear();
             _unresolvedEmergency = null;
+            _spellCircuitBreaker.Reset();
             foreach (IDecisionModule module in _modules)
             {
                 try
@@ -457,6 +463,7 @@ namespace CurePlease.Core
             {
                 if (_state.PlayerDataUnavailable)
                 {
+                    _spellCircuitBreaker.Reset();
                     SnapshotReady?.Invoke(null);
                     return;
                 }
@@ -548,7 +555,8 @@ namespace CurePlease.Core
 
             // Follow runs every tick — including paused/locked ones, so it can stand
             // the character down the moment a gate closes. It never blocks.
-            Follow.Tick(snapshot, settings, !paused && !dead && !fullyLocked, _casting.IsCasting);
+            Follow.Tick(snapshot, settings, !paused && !dead && !fullyLocked,
+                _casting.IsCasting || _deferredForMovement);
 
             if (paused || dead || fullyLocked)
             {
@@ -614,13 +622,31 @@ namespace CurePlease.Core
                             && _intents.BlocksSpell(c.ActionName, c.OwnerModule))));
             }
 
+            _spellCircuitBreaker.FilterCandidates(snapshot, candidates);
             TrackUnresolvedEmergency(snapshot, settings, candidates);
             if (candidates.Count == 0)
             {
+                _deferredForMovement = false;
                 return;
             }
 
             ActionCandidate best = PlActionPriority.SelectBest(settings, candidates);
+            bool isSpell = !best.IsJobAbility && best.Category != ActionCategory.Item;
+            if (isSpell && snapshot.Player.IsMoving)
+            {
+                Follow.SuspendForAction();
+                DateTime now = DateTime.UtcNow;
+                if (now - _lastMovementDeferralLogUtc >= TimeSpan.FromSeconds(15))
+                {
+                    RaiseLog("Casting deferred while PL is moving: " + best.Description);
+                    _lastMovementDeferralLogUtc = now;
+                }
+
+                _deferredForMovement = true;
+                return;
+            }
+
+            _deferredForMovement = false;
 
             foreach (IDecisionModule module in _modules)
             {
@@ -660,6 +686,7 @@ namespace CurePlease.Core
                 LogCastDiagnostics(snapshot, best, result);
             }
 
+            _spellCircuitBreaker.Observe(snapshot, best, result);
             _unresolvedEmergency = result.Outcome == CastOutcome.Unknown && best.IsEmergency ? best : null;
 
             if (result.Succeeded && best.IsJobAbility && best.PrepBuff != 0)
@@ -687,7 +714,7 @@ namespace CurePlease.Core
         {
             return result.Outcome == CastOutcome.Unknown || result.Outcome == CastOutcome.Timeout
                 || result.Outcome == CastOutcome.SendFailed
-                || result.Outcome == CastOutcome.NotStarted && result.Detail != "player moving";
+                || result.Outcome == CastOutcome.NotStarted && result.ActionEventObserved;
         }
 
         private void LogCastDiagnostics(GameSnapshot snapshot, ActionCandidate action, CastResult result)
@@ -701,24 +728,52 @@ namespace CurePlease.Core
                 : null;
             float distance = member != null ? _state.GetEntityDistance(member.TargetIndex)
                 : entity != null ? entity.Distance : 0;
+            bool self = targetName.Equals(pl.Name, StringComparison.OrdinalIgnoreCase);
             string targetState = member != null
-                ? "active=" + member.Active + ", HP=" + member.CurrentHPP + "%, distance="
-                    + distance.ToString("0.0") + " yalms"
+                ? "active=" + member.Active + ", HP=" + member.CurrentHPP + "%, server id=" + member.ServerId
+                    + ", entity index=" + member.EntityIndex + ", target index=" + member.TargetIndex
+                    + ", zone=" + member.Zone + ", distance=" + distance.ToString("0.0") + " yalms"
                 : entity != null
-                    ? "entity status=" + entity.Status + ", distance=" + distance.ToString("0.0") + " yalms"
-                    : "self or target not present in party/entity data";
+                    ? "server id=" + entity.ServerId + ", entity index=" + entity.Index + ", entity status=" + entity.Status
+                        + ", distance=" + distance.ToString("0.0") + " yalms"
+                    : self
+                        ? "self server id=" + pl.ServerId
+                        : "target not present in party/entity data";
 
-            EliteAPI.ISpell spell = _state.FindSpell(action.ActionName);
-            int recast = spell != null ? _state.GetSpellRecast(spell.Index) : 0;
+            EliteAPI.ISpell spell = action.IsJobAbility || action.Category == ActionCategory.Item
+                ? null
+                : _state.FindSpell(action.ActionName);
+            int resourceId = action.IsJobAbility
+                ? _state.FindAbilityId(action.ActionName)
+                : action.Category == ActionCategory.Item
+                    ? _state.FindItemId(action.ActionName)
+                    : spell != null ? spell.Index : 0;
+            int recast = action.IsJobAbility
+                ? _state.GetAbilityRecast(action.ActionName)
+                : spell != null ? _state.GetSpellRecast(spell.Index) : 0;
+            bool moving = pl.IsMoving;
+            if (_state.RefreshPlayerMovement())
+            {
+                moving = _state.IsPlayerMoving;
+            }
+
+            TimeSpan stationaryFor = _state.StationaryFor;
+            string stationary = stationaryFor == TimeSpan.MaxValue
+                ? "not sampled"
+                : stationaryFor.TotalSeconds.ToString("0.0") + "s";
             string addonState = Addon == null ? "not configured" : Addon.ConnectedFor(pl.Name) ? "connected" : "stale";
             DateTime? lastPacketAt = Addon?.LastPacketFor(pl.Name);
             string lastPacket = lastPacketAt.HasValue
                 ? Math.Max(0, (DateTime.UtcNow - lastPacketAt.Value).TotalSeconds).ToString("0.0") + "s ago"
                 : "never";
             RaiseLog("Cast diagnostics (" + result.Outcome + "): " + action.ActionName
-                + " [id=" + (spell != null ? spell.Index : 0) + "] -> " + targetName
-                + " [" + targetState + "]; PL MP=" + pl.MP + ", recast=" + recast
-                + "s, moving=" + pl.IsMoving + "; addon=" + addonState + ", last packet=" + lastPacket);
+                + " [id=" + resourceId + "] -> " + targetName
+                + " [" + targetState + "]; PL server id=" + pl.ServerId + ", status=" + pl.EntityStatus
+                + ", HP=" + pl.HP + "/" + pl.HPMax + ", MP=" + pl.MP + ", recast=" + recast
+                + "s, moving=" + moving + ", stationary=" + stationary
+                + "; command acknowledged=" + result.CommandAcknowledged
+                + ", action event=" + result.ActionEventObserved
+                + "; addon=" + addonState + ", last packet=" + lastPacket);
         }
 
         private void TrackUnresolvedEmergency(

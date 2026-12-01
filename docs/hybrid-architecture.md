@@ -16,7 +16,7 @@ FFXI.Memory/docs/maps.md (offset provenance).
 | State reads (HP/MP, buffs, party/alliance, recasts, master levels, …) | **Memory** via FFXI.Memory | Polling is continuous; lua→app latency on every tick is the net-lag we want to avoid. Reads are idempotent — a stale byte fails safe. |
 | Event push (cast outcomes, per-target landings, chat feed) | **Addon → UDP** (127.0.0.1:19771/19770) | Events are inherently push, not poll. The addon sees them the frame they happen; memory would need high-rate polling and still miss transients. Name-keyed protocol v2 (multi-instance safe), wrapped in a per-application-run authentication token. |
 | PL control (`/start`, `/stop`, `/pause`) | **PL outgoing text → addon → name-keyed UDP** | Only the PL client's own outgoing text is captured; incoming chat and anonymous command packets never control a tab. |
-| Action commands (`/ma`, `/ja`, items) | **App → game input** via Windower shared memory (SendString) | The client executes them as if typed; server sees normal player input. |
+| Action commands (`/ma`, `/ja`, items) | **App → game input** via Windower shared memory (`TrySendString`) | The client executes them as if typed; server sees normal player input. Busy/unavailable channels return an explicit failure instead of silently dropping the command. |
 | In-game alerts to the user | **App → `//cp3 log` → `add_to_chat`** | Client-side chat-log write only. Never `/echo` — that round-trips the FFXI server (outgoing chat packet 0x0B5). |
 
 ## What we verified before committing to this
@@ -72,20 +72,36 @@ returns Unknown after four seconds. Once Started arrives, the completion wait is
 the resource's quarter-second cast-time value divided by four, plus configured grace
 and a three-second packet allowance (20 seconds remains an absolute cap). Fast Cast
 and other reductions are deliberately not modeled; the base is only an upper bound.
-Failure-only diagnostics include spell/target/range, MP/recast, movement, and addon
-health. Health uses recent sender-keyed packets for the specific PL, not a stale
-attach handshake, anonymous packets, or another tab's traffic. Completed removals
-verify the intended debuff against fresh state before repeating; item removals use
-a five-second verification window so a stale Silence read cannot consume duplicates.
+Started or Finished disproves an earlier stray rejection; a rejection after Started
+cannot fail the in-flight cast. Failure-only diagnostics include PL and target identity,
+status/range, MP/recast, freshly sampled movement, addon health, command acknowledgment,
+and recent raw cast events. Health uses recent sender-keyed packets for the specific PL,
+not a stale attach handshake, anonymous packets, or another tab's traffic. While the PL
+keeps moving, spells defer across fresh engine snapshots with one rate-limited message
+rather than producing three-second NotStarted retry loops. The final settle check always
+refreshes position before evaluating its 500 ms timer. Completed removals verify the
+intended debuff against fresh state before repeating; item removals use a five-second
+verification window so a stale Silence read cannot consume duplicates.
 
-CurePlease3.lua remains the only packet decoder. Its `casting3` feed correlates cast
-start/finish/interruption by caster and spell; `action3` adds target server id,
-result code, message id, and landed/resisted/no-effect/immune/unknown outcome for
-each recipient. The .NET listener parses that typed UDP payload but never decodes
-game packets. Bard plans use these reports for reconciliation: completion alone does
-not prove an enemy debuff landed, and unknown target outcomes never become dispel,
-immunity, or overwrite evidence. `action2` name-only reports remain a compatibility
-fallback.
+CurePlease3.lua remains the only packet decoder. Its `casting4` feed correlates cast
+start/finish/interruption/rejection by caster and spell and includes the raw action
+category and param. Only one completion event is sent; the app also suppresses the
+legacy duplicate emitted by older addons and accepts casting3/casting2/casting input.
+Name-keyed `ack` reports prove Windower saw an outgoing command, and name-keyed `rejected`
+reports preserve the client's plain-text rejection reason. Neither is completion evidence.
+Three Unknown spell results with no acknowledgment or action event quarantine that target
+for 30 seconds without blocking other targets. Three recent failures across at least two
+targets suspend spells for ten seconds; job abilities and items remain eligible, and fresh
+acknowledgment or confirmed action evidence recovers delivery. An unqueued shared-memory
+send triggers the spell suspension immediately. Player-data outages and lifecycle/zone
+resets clear stale circuit state.
+
+`action3` adds target server id, result code, message id, and
+landed/resisted/no-effect/immune/unknown outcome for each recipient. The .NET listener
+parses that typed UDP payload but never decodes game packets. Bard plans use these
+reports for reconciliation: completion alone does not prove an enemy debuff landed,
+and unknown target outcomes never become dispel, immunity, or overwrite evidence.
+`action2` name-only reports remain a compatibility fallback.
 
 ## Risks and honest costs
 

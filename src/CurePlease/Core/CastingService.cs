@@ -46,6 +46,12 @@ namespace CurePlease.Core
         /// <summary>Diagnostic context for a failed outcome (why the watcher decided), empty on success.</summary>
         public string Detail { get; set; } = string.Empty;
 
+        /// <summary>Windower observed the outgoing command; this does not prove execution.</summary>
+        public bool CommandAcknowledged { get; set; }
+
+        /// <summary>A matching action or rejection event arrived for this command.</summary>
+        public bool ActionEventObserved { get; set; }
+
         public bool Succeeded => Outcome == CastOutcome.Success;
 
         public override string ToString()
@@ -87,20 +93,41 @@ namespace CurePlease.Core
 
         /// <summary>
         /// GearSwap duplicate commands can produce a blocked report immediately before
-        /// the real cast finishes. Allow a Finished packet this long to disprove the
-        /// reject before declaring NotStarted; no cast-bar input is consulted.
+        /// the real cast starts or finishes. Allow either packet this long to disprove
+        /// the reject before declaring NotStarted; no cast-bar input is consulted.
         /// </summary>
         private static readonly TimeSpan BlockedGrace = TimeSpan.FromMilliseconds(1500);
 
         private const int MaxQueuedAddonEvents = 64;
 
+        private struct AddonCastEvent
+        {
+            public CastEventKind Kind;
+            public int SpellId;
+            public int Category;
+            public int ActionParam;
+            public string Reason;
+        }
+
+        private struct AddonCommandAcknowledgment
+        {
+            public string Kind;
+            public string ActionName;
+        }
+
         private readonly object _addonCastEventGate = new object();
-        private readonly System.Collections.Generic.Queue<System.Collections.Generic.KeyValuePair<CastEventKind, int>>
-            _addonCastEvents = new System.Collections.Generic.Queue<System.Collections.Generic.KeyValuePair<CastEventKind, int>>();
+        private readonly System.Collections.Generic.Queue<AddonCastEvent>
+            _addonCastEvents = new System.Collections.Generic.Queue<AddonCastEvent>();
+        private CastEventKind _lastDetailedKind;
+        private DateTime _lastDetailedEventUtc = DateTime.MinValue;
 
         private readonly object _actionCompletionGate = new object();
         private readonly System.Collections.Generic.Queue<System.Collections.Generic.KeyValuePair<int, int>>
             _actionCompletions = new System.Collections.Generic.Queue<System.Collections.Generic.KeyValuePair<int, int>>();
+
+        private readonly object _commandAcknowledgmentGate = new object();
+        private readonly System.Collections.Generic.Queue<AddonCommandAcknowledgment>
+            _commandAcknowledgments = new System.Collections.Generic.Queue<AddonCommandAcknowledgment>();
 
         public CastingService(GameStateService state)
         {
@@ -108,14 +135,53 @@ namespace CurePlease.Core
         }
 
         /// <summary>Feeds an ordered addon event into the single cast watcher.</summary>
-        public void NotifyCastEvent(CastEventKind kind, int spellId = 0)
+        public void NotifyCastEvent(
+            CastEventKind kind, int spellId = 0, int category = 0, int actionParam = 0, string reason = null)
         {
             lock (_addonCastEventGate)
             {
-                _addonCastEvents.Enqueue(new System.Collections.Generic.KeyValuePair<CastEventKind, int>(kind, spellId));
+                DateTime now = DateTime.UtcNow;
+                if (spellId != 0)
+                {
+                    _lastDetailedKind = kind;
+                    _lastDetailedEventUtc = now;
+                }
+                else if ((kind == CastEventKind.Finished || kind == CastEventKind.Interrupted)
+                    && _lastDetailedKind == kind && now - _lastDetailedEventUtc < TimeSpan.FromMilliseconds(500))
+                {
+                    return; // Old addons send casting2 immediately after the equivalent casting3 event.
+                }
+
+                _addonCastEvents.Enqueue(new AddonCastEvent
+                {
+                    Kind = kind, SpellId = spellId, Category = category, ActionParam = actionParam, Reason = reason,
+                });
                 while (_addonCastEvents.Count > MaxQueuedAddonEvents)
                 {
                     _addonCastEvents.Dequeue();
+                }
+            }
+        }
+
+        public void NotifyCommandRejected(string reason)
+        {
+            NotifyCastEvent(CastEventKind.Rejected, reason: reason);
+        }
+
+        /// <summary>Feeds Windower's outgoing-command acknowledgment into the active watcher.</summary>
+        public void NotifyCommandAcknowledged(string kind, string actionName)
+        {
+            if (string.IsNullOrEmpty(kind) || string.IsNullOrEmpty(actionName))
+            {
+                return;
+            }
+
+            lock (_commandAcknowledgmentGate)
+            {
+                _commandAcknowledgments.Enqueue(new AddonCommandAcknowledgment { Kind = kind, ActionName = actionName });
+                while (_commandAcknowledgments.Count > MaxQueuedAddonEvents)
+                {
+                    _commandAcknowledgments.Dequeue();
                 }
             }
         }
@@ -133,19 +199,38 @@ namespace CurePlease.Core
             }
         }
 
-        private CastEventKind? TakeAddonEvent(out int spellId)
+        private CastEventKind? TakeAddonEvent(out AddonCastEvent castEvent)
         {
             lock (_addonCastEventGate)
             {
                 if (_addonCastEvents.Count == 0)
                 {
-                    spellId = 0;
+                    castEvent = default;
                     return null;
                 }
 
-                System.Collections.Generic.KeyValuePair<CastEventKind, int> item = _addonCastEvents.Dequeue();
-                spellId = item.Value;
-                return item.Key;
+                castEvent = _addonCastEvents.Dequeue();
+                return castEvent.Kind;
+            }
+        }
+
+        private bool TakeCommandAcknowledgment(string expectedKind, string expectedAction)
+        {
+            lock (_commandAcknowledgmentGate)
+            {
+                bool matched = false;
+                int count = _commandAcknowledgments.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    AddonCommandAcknowledgment item = _commandAcknowledgments.Dequeue();
+                    if (item.Kind.Equals(expectedKind, StringComparison.OrdinalIgnoreCase)
+                        && item.ActionName.Equals(expectedAction, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matched = true;
+                    }
+                }
+
+                return matched;
             }
         }
 
@@ -181,6 +266,11 @@ namespace CurePlease.Core
             lock (_actionCompletionGate)
             {
                 _actionCompletions.Clear();
+            }
+
+            lock (_commandAcknowledgmentGate)
+            {
+                _commandAcknowledgments.Clear();
             }
         }
 
@@ -240,10 +330,11 @@ namespace CurePlease.Core
             {
                 // Movement interrupts casting — wait for the settle window rather
                 // than send a cast the server will eat.
-                if (!await WaitForStationary(ct).ConfigureAwait(false))
+                string movementFailure = await WaitForStationary(ct).ConfigureAwait(false);
+                if (movementFailure != null)
                 {
                     result.Outcome = CastOutcome.NotStarted;
-                    result.Detail = "player moving";
+                    result.Detail = movementFailure;
                     result.Elapsed = sw.Elapsed;
                     return result;
                 }
@@ -254,10 +345,10 @@ namespace CurePlease.Core
                 ClearAddonEvents();
                 ClearLandings();
 
-                if (!_state.SendCommand("/ma \"" + spellName + "\" " + targetName))
+                if (!_state.TrySendCommand("/ma \"" + spellName + "\" " + targetName, out string sendError))
                 {
                     result.Outcome = CastOutcome.SendFailed;
-                    result.Detail = "SendCommand returned false (detached?)";
+                    result.Detail = sendError;
                     return result;
                 }
 
@@ -290,11 +381,11 @@ namespace CurePlease.Core
                 ClearAddonEvents();
                 ClearLandings();
 
-                commandSent = _state.SendCommand("/item \"" + itemName + "\" " + target);
+                commandSent = _state.TrySendCommand("/item \"" + itemName + "\" " + target, out string sendError);
                 if (!commandSent)
                 {
                     result.Outcome = CastOutcome.SendFailed;
-                    result.Detail = "SendCommand returned false (detached?)";
+                    result.Detail = sendError;
                     return result;
                 }
 
@@ -334,10 +425,10 @@ namespace CurePlease.Core
                 ClearLandings();
                 int initialRecast = _state.GetAbilityRecast(abilityName);
 
-                if (!_state.SendCommand("/ja \"" + abilityName + "\" " + target))
+                if (!_state.TrySendCommand("/ja \"" + abilityName + "\" " + target, out string abilitySendError))
                 {
                     result.Outcome = CastOutcome.SendFailed;
-                    result.Detail = "SendCommand returned false (detached?)";
+                    result.Detail = abilitySendError;
                     return result;
                 }
 
@@ -368,20 +459,33 @@ namespace CurePlease.Core
             int initialRecast = 0)
         {
             Stopwatch total = Stopwatch.StartNew();
+            string commandKind = expectedCategory == 5 ? "item" : "ja";
             while (total.Elapsed < NoStartTimeout)
             {
                 ct.ThrowIfCancellationRequested();
+                if (TakeCommandAcknowledgment(commandKind, result.SpellName))
+                {
+                    result.CommandAcknowledged = true;
+                }
+
                 if (expectedActionId != 0 && TakeActionCompletion(expectedCategory, expectedActionId))
                 {
+                    result.ActionEventObserved = true;
                     // Covers the item/JA animation and the post-use spell lockout.
                     await Task.Delay(TimeSpan.FromSeconds(2.5), ct).ConfigureAwait(false);
                     return CastOutcome.Success;
                 }
 
-                CastEventKind? addonEvent = TakeAddonEvent(out _);
+                CastEventKind? addonEvent = TakeAddonEvent(out AddonCastEvent castEvent);
+                if (addonEvent.HasValue)
+                {
+                    result.ActionEventObserved = true;
+                }
+
                 if (addonEvent == CastEventKind.Blocked || addonEvent == CastEventKind.Rejected)
                 {
-                    result.Detail = "game rejected the command before its action packet";
+                    result.Detail = "game rejected the command before its action packet"
+                        + (string.IsNullOrEmpty(castEvent.Reason) ? string.Empty : ": " + castEvent.Reason);
                     await Task.Delay(FailureRecovery, ct).ConfigureAwait(false);
                     return CastOutcome.NotStarted;
                 }
@@ -404,7 +508,7 @@ namespace CurePlease.Core
             result.Detail = "no matching action-packet completion within "
                 + NoStartTimeout.TotalSeconds.ToString("0") + "s (category=" + expectedCategory
                 + ", action id=" + expectedActionId + (allowMemoryEvidence ? "; no recast/expected-buff evidence" : string.Empty)
-                + ")";
+                + "); command acknowledged=" + result.CommandAcknowledged;
             return CastOutcome.Unknown;
         }
 
@@ -431,25 +535,32 @@ namespace CurePlease.Core
         /// method rather than taking snapshots, so poll live positions here; otherwise
         /// continued movement would look stationary once the old snapshot timer aged out.
         /// </summary>
-        /// <returns><c>true</c> when the player is settled and safe to cast.</returns>
-        private async Task<bool> WaitForStationary(CancellationToken ct)
+        /// <returns>Null when settled and safe to cast; otherwise the reason no command was sent.</returns>
+        private async Task<string> WaitForStationary(CancellationToken ct)
         {
             Stopwatch wait = Stopwatch.StartNew();
-            while (_state.StationaryFor < StationarySettle)
+            while (true)
             {
-                if (wait.Elapsed > StationaryWindow)
-                {
-                    return false;
-                }
-
+                ct.ThrowIfCancellationRequested();
                 if (!_state.RefreshPlayerMovement())
                 {
-                    return false;
+                    return "live position read failed; cast not sent";
+                }
+
+                if (_state.StationaryFor >= StationarySettle)
+                {
+                    return null;
+                }
+
+                if (wait.Elapsed > StationaryWindow)
+                {
+                    return "player did not remain stationary for "
+                        + StationarySettle.TotalSeconds.ToString("0.0") + "s within "
+                        + StationaryWindow.TotalSeconds.ToString("0") + "s";
                 }
 
                 await Task.Delay(50, ct).ConfigureAwait(false);
             }
-            return true;
         }
 
         private void TrackObservedHpMax(CastResult result)
@@ -463,12 +574,12 @@ namespace CurePlease.Core
 
         /// <summary>
         /// Waits for spell-correlated 0x028 action events. The cast bar is NEVER used.
-        /// Started is only progress evidence, Finished is completion, and Rejected is
-        /// a failed start. A rejected report gets a short grace window because
-        /// GearSwap duplicate commands can produce a stray reject before the finish.
-        /// No-start and failure recovery timeouts keep a failed command from stalling
-        /// the engine. Once Started arrives, the resource's base cast time plus grace
-        /// and a packet allowance bound the wait; Fast Cast only makes this safer.
+        /// Started is progress and disproves an earlier stray rejection; Finished is
+        /// completion. A rejection before any start gets a short grace window because
+        /// GearSwap duplicate commands can produce a stray reject. No-start and failure
+        /// recovery timeouts keep a failed command from stalling the engine. Once Started
+        /// arrives, the resource's base cast time plus grace and a packet allowance bound
+        /// the wait; Fast Cast only makes this safer.
         /// </summary>
         private async Task<CastOutcome> WatchCastEvents(
             CastResult result, CancellationToken ct, TimeSpan? successSettle)
@@ -477,6 +588,7 @@ namespace CurePlease.Core
             DateTime blockedAt = DateTime.MinValue;
             bool started = false;
             TimeSpan startedAt = TimeSpan.Zero;
+            var observedEvents = new System.Collections.Generic.List<string>();
             var spell = _state.FindSpell(result.SpellName);
             int expectedSpellId = spell != null
                 ? spell.Index
@@ -495,11 +607,22 @@ namespace CurePlease.Core
             {
                 ct.ThrowIfCancellationRequested();
                 TrackObservedHpMax(result);
-
-                CastEventKind? addonEvent = TakeAddonEvent(out int eventSpellId);
-                if (addonEvent.HasValue
-                    && (expectedSpellId == 0 || eventSpellId == 0 || eventSpellId == expectedSpellId))
+                if (TakeCommandAcknowledgment("ma", result.SpellName))
                 {
+                    result.CommandAcknowledged = true;
+                }
+
+                CastEventKind? addonEvent = TakeAddonEvent(out AddonCastEvent castEvent);
+                if (addonEvent.HasValue)
+                {
+                    RecordCastEvent(observedEvents, castEvent);
+                }
+
+                bool matchingEvent = addonEvent.HasValue
+                    && (expectedSpellId == 0 || castEvent.SpellId == 0 || castEvent.SpellId == expectedSpellId);
+                if (matchingEvent)
+                {
+                    result.ActionEventObserved = true;
                     if (addonEvent == CastEventKind.Started)
                     {
                         if (!started)
@@ -508,6 +631,11 @@ namespace CurePlease.Core
                         }
 
                         started = true;
+                        if (blockedAt != DateTime.MinValue)
+                        {
+                            blockedAt = DateTime.MinValue;
+                            result.Detail = "addon reported rejected first, but the cast started; waiting for completion";
+                        }
                     }
                     else if (addonEvent == CastEventKind.Finished)
                     {
@@ -522,10 +650,11 @@ namespace CurePlease.Core
                     }
                     else if (addonEvent == CastEventKind.Interrupted)
                     {
+                        AppendCastEventDiagnostics(result, started, expectedSpellId, observedEvents);
                         await Task.Delay(FailureRecovery, ct).ConfigureAwait(false);
                         return CastOutcome.Interrupted;
                     }
-                    else if ((addonEvent == CastEventKind.Blocked || addonEvent == CastEventKind.Rejected)
+                    else if (!started && (addonEvent == CastEventKind.Blocked || addonEvent == CastEventKind.Rejected)
                         && blockedAt == DateTime.MinValue)
                     {
                         blockedAt = DateTime.UtcNow;
@@ -534,8 +663,9 @@ namespace CurePlease.Core
 
                 if (blockedAt != DateTime.MinValue && DateTime.UtcNow - blockedAt > BlockedGrace)
                 {
-                    result.Detail = "game rejected the command (addon rejected event; no finish within "
+                    result.Detail = "game rejected the command (addon rejected event; no start or finish within "
                         + BlockedGrace.TotalSeconds.ToString("0.0") + "s grace)";
+                    AppendCastEventDiagnostics(result, started, expectedSpellId, observedEvents);
                     await Task.Delay(FailureRecovery - BlockedGrace, ct).ConfigureAwait(false);
                     return CastOutcome.NotStarted;
                 }
@@ -544,6 +674,7 @@ namespace CurePlease.Core
                 {
                     result.Detail = "no matching action-packet start within "
                         + NoStartTimeout.TotalSeconds.ToString("0") + "s; retrying instead of waiting for completion";
+                    AppendCastEventDiagnostics(result, started, expectedSpellId, observedEvents);
                     return CastOutcome.Unknown;
                 }
 
@@ -554,6 +685,7 @@ namespace CurePlease.Core
                         + expectedSpellId + "; base cast " + baseCastSeconds.ToString("0.0")
                         + "s + grace " + graceSeconds.ToString("0.0") + "s + packet allowance "
                         + CompletionPacketAllowance.TotalSeconds.ToString("0") + "s)";
+                    AppendCastEventDiagnostics(result, started, expectedSpellId, observedEvents);
                     return CastOutcome.Unknown;
                 }
 
@@ -561,9 +693,38 @@ namespace CurePlease.Core
             }
 
             result.Detail = "no matching action-packet outcome within " + MaxCastDuration.TotalSeconds.ToString("0")
-                + "s overall (started=" + started + "; expected spell id=" + expectedSpellId
-                + "; addon missing, event lost, or cast unresolved)";
+                + "s overall; addon missing, event lost, or cast unresolved";
+            AppendCastEventDiagnostics(result, started, expectedSpellId, observedEvents);
             return CastOutcome.Unknown;
+        }
+
+        private static void RecordCastEvent(System.Collections.Generic.List<string> events, AddonCastEvent castEvent)
+        {
+            string detail = castEvent.Kind + "[spell=" + castEvent.SpellId;
+            if (castEvent.Category != 0 || castEvent.ActionParam != 0)
+            {
+                detail += ", category=" + castEvent.Category + ", param=" + castEvent.ActionParam;
+            }
+
+            if (!string.IsNullOrEmpty(castEvent.Reason))
+            {
+                detail += "; reason=" + castEvent.Reason;
+            }
+
+            events.Add(detail + "]");
+            if (events.Count > 6)
+            {
+                events.RemoveAt(0);
+            }
+        }
+
+        private static void AppendCastEventDiagnostics(CastResult result, bool started, int expectedSpellId,
+            System.Collections.Generic.List<string> events)
+        {
+            string diagnostics = "started=" + started + "; expected spell id=" + expectedSpellId
+                + "; command acknowledged=" + result.CommandAcknowledged
+                + "; events=" + (events.Count == 0 ? "none" : string.Join(" -> ", events));
+            result.Detail = result.Detail.Length == 0 ? diagnostics : result.Detail + "; " + diagnostics;
         }
     }
 }
