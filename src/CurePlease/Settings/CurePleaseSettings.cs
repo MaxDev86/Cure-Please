@@ -238,7 +238,7 @@ namespace CurePlease.Settings
     }
 
     /// <summary>
-    /// One tracked buff (docs/buff-upkeep-design.md). PL Buff Upkeep is PL-ONLY — these
+    /// One tracked buff (docs/modules/buff-upkeep-design.md). PL Buff Upkeep is PL-ONLY — these
     /// are the buffs kept on the character running Cure Please; per-member party
     /// buffs (and Accession) belong to the future Player Buffs page. The catalog
     /// supplies the buff id, default duration, and Perpetuance compatibility; the
@@ -328,7 +328,7 @@ namespace CurePlease.Settings
     /// <summary>
     /// Bard song engine. Party songs are AoE around the bard and tracked via the bard's
     /// own buffs (always readable); pianissimo targets need known buffs (self, monitored
-    /// process, or addon party data). See docs/bard-design-notes.md.
+    /// process, or addon party data). See docs/modules/bard-design-notes.md.
     /// </summary>
     public sealed class BardSettings
     {
@@ -451,7 +451,7 @@ namespace CurePlease.Settings
     /// <summary>
     /// Geomancer support: one Indicolure aura (presence-based via buff 612 Colure
     /// Active) plus one luopan (pet-based via Player.PetIndex). Spell names, not the
-    /// legacy combo indices. See docs/geo-design-notes.md.
+    /// legacy combo indices. See docs/modules/geo-design-notes.md.
     /// </summary>
     public sealed class GeoSettings
     {

@@ -91,7 +91,7 @@ grouped under non-selectable headers in the nav list:
   ordering of enabled PL buffs and selected job-available JAs, highest first; one-spell
   preparation buffs and sub-job 1-hour abilities are excluded). Per-member buffs are NOT a
   settings page — they are session-only assignments edited from the main
-  window's per-row "Buffs…" button (see docs/buff-upkeep-design.md).
+  window's per-row "Buffs…" button (see [PL Buff Upkeep design](../modules/buff-upkeep-design.md)).
 - **Jobs** (module gates on main/sub job): White Mage, Red Mage,
   Scholar, Bard, Geomancy. Generic healing must never be filed
   under a job page — none of the cure/debuff modules check the job.

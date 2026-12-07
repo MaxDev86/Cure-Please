@@ -120,4 +120,4 @@ and unknown target outcomes never become dispel, immunity, or overwrite evidence
 
 - FFXI.Memory/docs/windower-dependency.md — dependency map + removal plan (offset level)
 - FFXI.Memory/docs/maps.md — offset provenance, live-verification notes
-- docs/multi-instance-design.md — name-keyed protocol rationale, tabbed future
+- [Multi-instance design](multi-instance-design.md) — name-keyed protocol rationale, tabbed future

@@ -7,7 +7,7 @@ using FFXI.Memory;
 namespace CurePlease.Core.Modules
 {
     /// <summary>
-    /// Bard song engine (docs/bard-design-notes.md).
+    /// Bard song engine (docs/modules/bard-design-notes.md).
     ///
     /// Key mechanics implemented:
     ///  - Songs are tracked per recipient as ordered (name, family, landed-at, duration,

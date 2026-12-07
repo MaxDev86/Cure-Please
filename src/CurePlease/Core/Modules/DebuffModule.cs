@@ -9,7 +9,7 @@ namespace CurePlease.Core.Modules
     /// <summary>
     /// Debuff removal for the local and monitored characters from memory, plus
     /// own-party members from the addon's 0x076 buff reports. Alliance parties
-    /// receive no buff reports from the server; see docs/legacy-assessment.md
+    /// receive no buff reports from the server; see docs/research/legacy-assessment.md
     /// section 3.
     ///
     /// Legacy parity, three removal classes:

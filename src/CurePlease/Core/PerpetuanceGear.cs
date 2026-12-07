@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace CurePlease.Core
 {
     /// <summary>
-    /// Perpetuance duration gear detection (docs/buff-upkeep-design.md #4). Hands gear
+    /// Perpetuance duration gear detection (docs/modules/buff-upkeep-design.md #4). Hands gear
     /// raises the 2x stock multiplier per BG-wiki. The inventory scan covers portable
     /// containers only — bracers on a storage slip are invisible, so the Scholar page
     /// dropdown stays user-overridable and a manual choice stops the auto pre-set.

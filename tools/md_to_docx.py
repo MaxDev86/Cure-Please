@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Converts the QA markdown guides in docs/ to DOCX (same folder, same name).
+"""Converts the QA markdown guides in docs/qa/ to DOCX (same folder, same name).
 
 Handles the markdown subset the guides use: #/##/### headings, **bold**, - and 1.
 lists, | tables |, > quotes, and --- rules. Everything else becomes body text.
 
-Usage: python tools/md_to_docx.py [file.md ...]   (default: docs/qa-*.md)
+Usage: python tools/md_to_docx.py [file.md ...]   (default: docs/qa/qa-*.md)
 """
 import glob
 import os
@@ -109,7 +109,7 @@ def convert(md_path, docx_path):
 
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    paths = sys.argv[1:] or sorted(glob.glob(os.path.join(root, "docs", "qa-*.md")))
+    paths = sys.argv[1:] or sorted(glob.glob(os.path.join(root, "docs", "qa", "qa-*.md")))
     for md in paths:
         convert(md, os.path.splitext(md)[0] + ".docx")
 

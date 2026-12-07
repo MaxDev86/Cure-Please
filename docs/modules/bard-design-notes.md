@@ -59,7 +59,7 @@ is out of scope (the player gears the character; the bot sings).
   estimate and refresh margin.
 
 Legacy state: bard code in `legacy/Form1.cs` is partial and buggy
-(see legacy-assessment.md section 2, findings 5–7: wrong-name song guards,
+(see ../research/legacy-assessment.md section 2, findings 5–7: wrong-name song guards,
 one-song-per-tick `else if` recovery, songs counted on the monitored player
 instead of the bard). Replace wholesale with a real song engine; keep only
 the config *concepts* (song1–4 slots, dummy songs, clarion song,
@@ -118,7 +118,7 @@ pianissimo targets already exist in legacy Form2).
   Hymnus, Mazurka, and Scherzo. Exact local memory/packet timers override estimates.
 - Relevant existing API surface: party-member song buffs are visible in
   buff data (same mechanism as debuff tracking — addon packet 0x076 today;
-  see legacy-assessment.md section 3). Duration remaining is NOT in buff
+  see ../research/legacy-assessment.md section 3). Duration remaining is NOT in buff
   data → estimation is unavoidable.
 
 ## Recommended buff sequence (from the guide's walkthrough)

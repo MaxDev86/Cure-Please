@@ -14,7 +14,7 @@ namespace CurePlease.Core
     }
 
     /// <summary>
-    /// Static white-magic buff catalog behind PL Buff Upkeep v2 (docs/buff-upkeep-design.md).
+    /// Static white-magic buff catalog behind PL Buff Upkeep v2 (docs/modules/buff-upkeep-design.md).
     /// Buff status ids, stock durations, and job levels come from Windower's resources
     /// (spells.lua), so durations are stock — gear, Composure, and Perpetuance extend
     /// them and are handled via the entry's editable DurationMinutes / recorded landing

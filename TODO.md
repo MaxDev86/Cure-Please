@@ -5,12 +5,12 @@ when done. Nothing here is committed to a timeline.
 
 ## Before release (testing)
 - Run the QA docs end-to-end against live clients: QA-CurePlease3 (general),
-  plus the per-job plans (BRD, GEO, RDM, SCH) in docs/. The app is pre-alpha —
+  plus the per-job plans (BRD, GEO, RDM, SCH) in docs/qa/. The app is pre-alpha —
   most features have never been exercised live.
 - Verify multi-instance tab behavior live (attach two processes, confirm the PID
   registry blocks a double-attach and the shared UDP listener routes by name).
 
-## Code health (from the 2026-11-18 review, docs/Claude-Sonnet5_5-Review-November18.md)
+## Code health (from the 2026-11-18 review, docs/research/Claude-Sonnet5_5-Review-November18.md)
 - Enable nullable reference types incrementally (#nullable enable per folder).
 - Add a test project: engine scoring, settings migration, legacy importer are
   testable as-is; abstract GameStateService/CastingService behind interfaces so

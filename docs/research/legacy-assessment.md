@@ -3,7 +3,7 @@
 Consolidated findings from a full-codebase investigation of `legacy/`
 (Form1.cs, Form2.cs, Form2.Designer.cs, CustomClasses.cs, Items.cs,
 Settings.cs, Program.cs, WindowerAddon/, AshitaAddon/). Companion document
-to `casting-priority.md`, which covers the cure-tier/priority model and is
+to `../architecture/casting-priority.md`, which covers the cure-tier/priority model and is
 not repeated here.
 
 Finding types: **Bug** = wrong behavior today; **Design flaw** = works but
@@ -278,7 +278,7 @@ shutdown (cancel services → dispose API → close UDP).
 - Buff timestamps on initiation, not success (2.1)
 - Cast-lock deadlock via unhandled `ProtectCasting` failure (1.2)
 - Settings mapping bugs: barspell/blink/plShell (4.3); reversed Ctrl+S/Ctrl+O (4.8)
-- Already cataloged in casting-priority.md: BuffChecker swapped args,
+- Already cataloged in ../architecture/casting-priority.md: BuffChecker swapped args,
   Poisona JobChecker, plAttackDown double-gate
 
 ### P1 — Architectural foundations (build these first in the port; everything else hangs off them)
@@ -290,7 +290,7 @@ shutdown (cancel services → dispose API → close UDP).
 - Settings: MVVM + JSON + versioning + immutable engine snapshot (4.1, 4.2,
   4.5) — also fixes the settings-window lag (4.0)
 - Disposable API lifecycle + process watchdog (5.1, 5.2, 5.7)
-- Scored-candidate casting engine (see casting-priority.md)
+- Scored-candidate casting engine (see ../architecture/casting-priority.md)
 
 ### P2 — Feature robustness (after foundations)
 - Per-character buff-state objects: landing-time, tier-aware, dispel-

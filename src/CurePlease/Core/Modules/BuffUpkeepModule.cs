@@ -7,7 +7,7 @@ using FFXI.Memory;
 namespace CurePlease.Core.Modules
 {
     /// <summary>
-    /// PL Buff Upkeep, v2 — PL-ONLY (docs/buff-upkeep-design.md): keeps the enabled
+    /// PL Buff Upkeep, v2 — PL-ONLY (docs/modules/buff-upkeep-design.md): keeps the enabled
     /// <see cref="BuffSettings.Entries"/> on the character running Cure Please.
     /// Per-member party buffs (Haste on the tank, Refresh on the mage, Accession
     /// party Protect/Shell) belong to the separate Player Buffs feature.

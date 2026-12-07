@@ -8,7 +8,7 @@ Cure Please is a decision layer only: it reads game memory and sends `/ma` / `/j
 (and at most `/target`) commands. It never manages equipment — gear belongs to the
 player's client-side tooling (e.g. a GearSwap lua), and packet reading/injection is
 out of scope. Bard instrument configuration follows this rule (see
-[docs/bard-design-notes.md](docs/bard-design-notes.md)).
+[docs/modules/bard-design-notes.md](docs/modules/bard-design-notes.md)).
 
 ## In-game controls
 
@@ -19,10 +19,17 @@ outgoing text; monitored characters and incoming chat from other players are ign
 
 ## Repository layout
 
-- `src/CurePlease/` — the new .NET 10 WPF application (port in progress)
+- `src/CurePlease/` — the .NET 10 WPF application
 - `legacy/` — original 2.0.4.4 WinForms source, kept as the reference for the port.
   Does not build as-is: the committed proprietary EliteAPI binaries were removed.
 - `AshitaAddon/`, `WindowerAddon/` — companion addons for Ashita and Windower
+- `docs/README.md` — grouped documentation index and recommended starting point
+- `docs/architecture/` — runtime, multi-instance, and casting-priority design
+- `docs/application/` — settings and profile UI design
+- `docs/modules/` — Bard, GEO, and buff-upkeep implementation contracts
+- `docs/qa/` — general and per-job QA plans in Markdown and DOCX formats
+- `docs/research/` — legacy assessments and historical code reviews
+- `CHANGELOG.md`, `TODO.md`, `backlog.md` — project tracking and deferred work
 
 ## Building
 

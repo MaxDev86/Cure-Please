@@ -34,7 +34,7 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
   counting everyone in PL casting range; uncovered debuff recipients remain eligible
   for single-target removal. Convert now requires post-swap HP above the Cure emergency
   threshold, and its settings text explains the safeguard.
-- Added `docs/code-review-issues.md`, consolidating prioritized static-review findings
+- Added `docs/research/code-review-issues.md`, consolidating prioritized static-review findings
   and November 27 runtime evidence, including residual low-value self-cure limitations.
 - Cast events and item/ability completions now use ordered evidence queues; items and
   abilities no longer report success without packet, expected-buff, or fresh-recast proof.
@@ -210,7 +210,7 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
   preserved as .bad before any save can overwrite it.
 - UI log lines include the exception type; engine tick floor is a named constant;
   Converters empty catch narrowed to the three convertible exceptions.
-- Source: Claude-Sonnet5_5-Review-November18.md (docs/).
+- Source: Claude-Sonnet5_5-Review-November18.md (docs/research/).
 
 ### Core engine
 - Single decision loop with one immutable GameSnapshot per tick; modules offer

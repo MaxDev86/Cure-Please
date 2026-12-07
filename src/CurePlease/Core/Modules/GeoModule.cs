@@ -7,7 +7,7 @@ using FFXI.Memory;
 namespace CurePlease.Core.Modules
 {
     /// <summary>
-    /// Geomancer engine (docs/geo-design-notes.md).
+    /// Geomancer engine (docs/modules/geo-design-notes.md).
     ///
     /// Key mechanics implemented:
     ///  - Indicolure upkeep is presence-based: while an Indi-* aura is up the GEO

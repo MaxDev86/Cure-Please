@@ -213,7 +213,7 @@ or bounded operational problems.
 ### L5 — Regression tests are outside the repository and solution
 
 - **Status:** Fixed; Release solution build and in-repository harness passed.
-- **Code:** `CurePlease.slnx:1-5`; `docs/bard-design-notes.md:163-164`.
+- **Code:** `CurePlease.slnx:1-5`; `docs/modules/bard-design-notes.md:163-164`.
 - The comprehensive harness previously lived only in `D:\Code\tmp\BardTest`.
 - **Resolution:** `tests/BardTest` now contains the harness, uses a project reference
   instead of absolute DLL paths, and is included in `CurePlease.slnx`.
