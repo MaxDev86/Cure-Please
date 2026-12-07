@@ -61,6 +61,12 @@ namespace CurePlease.Core.Modules
 
         public void AddCandidates(GameSnapshot snapshot, CurePleaseSettings settings, List<ActionCandidate> candidates)
         {
+            if (!settings.Cures.Enabled)
+            {
+                _pendingSelfCure = null;
+                return;
+            }
+
             PlayerState pl = snapshot.Player;
             string monitored = snapshot.MonitoredName ?? string.Empty;
             _pendingSelfCure = null;

@@ -36,15 +36,18 @@ namespace CurePlease.Core
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool hasScholar = HasJob(player, JobScholar);
 
-            for (int i = 0; i < SpellBook.CureTierNames.Length && i < settings.Cures.Tiers.Count; i++)
+            if (settings.Cures.Enabled)
             {
-                if (settings.Cures.Tiers[i].Enabled)
+                for (int i = 0; i < SpellBook.CureTierNames.Length && i < settings.Cures.Tiers.Count; i++)
                 {
-                    AddSpell(requested, seen, "Cures", SpellBook.CureTierNames[i]);
+                    if (settings.Cures.Tiers[i].Enabled)
+                    {
+                        AddSpell(requested, seen, "Cures", SpellBook.CureTierNames[i]);
+                    }
                 }
             }
 
-            if (settings.Curaga.Enabled)
+            if (settings.Cures.Enabled && settings.Curaga.Enabled)
             {
                 for (int i = 0; i < SpellBook.CuragaTierNames.Length && i < settings.Curaga.Tiers.Count; i++)
                 {
@@ -60,12 +63,12 @@ namespace CurePlease.Core
                 }
             }
 
-            if (settings.Cures.UseMajesty && HasJob(player, JobPaladin))
+            if (settings.Cures.Enabled && settings.Cures.UseMajesty && HasJob(player, JobPaladin))
             {
                 AddAbility(requested, seen, "Cures", "Majesty");
             }
 
-            if ((settings.Cures.UseDivineSeal
+            if (((settings.Cures.Enabled && settings.Cures.UseDivineSeal)
                     || (settings.Debuffs.Enabled && settings.Debuffs.GroupRemovalUseDivineSeal))
                 && HasJob(player, JobWhiteMage))
             {
@@ -132,7 +135,8 @@ namespace CurePlease.Core
                 AddAbility(requested, seen, "Scholar", settings.Sch.DarkArts ? "Dark Arts" : null);
                 AddAbility(requested, seen, "Scholar", settings.Sch.AddendumBlack ? "Addendum: Black" : null);
                 AddAbility(requested, seen, "Scholar", settings.Sch.Sublimation ? "Sublimation" : null);
-                AddAbility(requested, seen, "Scholar", settings.Sch.UseRapture ? "Rapture" : null);
+                AddAbility(requested, seen, "Scholar",
+                    settings.Cures.Enabled && settings.Sch.UseRapture ? "Rapture" : null);
             }
 
             if (settings.Whm.Enabled && player.MainJob == JobWhiteMage)

@@ -4,6 +4,13 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="12">
 
+            <CheckBox Content="Enable healing (single-target cures and Curaga)"
+                      IsChecked="{Binding Settings.Cures.Enabled, UpdateSourceTrigger=PropertyChanged}"
+                      FontWeight="Bold"
+                      ToolTip="Turn all healing on or off. The individual cure tiers and Curaga option remain preserved."/>
+            <TextBlock Text="Sleep-wake removal is controlled separately on the Debuff Removal page."
+                       TextWrapping="Wrap" Foreground="Gray" Margin="0,4,0,12"/>
+
             <!-- Cures -->
             <TextBlock Text="Cures" FontWeight="Bold" FontSize="14"/>
             <TextBlock Text="Applies to any job with cure spells (WHM, RDM, SCH, PLD, or a healing sub job). A member becomes a cure candidate when their HP drops to the threshold; the tier is picked from the HP they're missing."

@@ -60,7 +60,7 @@ namespace CurePlease.Core.Modules
 
         public void AddCandidates(GameSnapshot snapshot, CurePleaseSettings settings, List<ActionCandidate> candidates)
         {
-            if (!settings.Curaga.Enabled)
+            if (!settings.Cures.Enabled || !settings.Curaga.Enabled)
             {
                 return;
             }

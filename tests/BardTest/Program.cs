@@ -495,6 +495,53 @@ namespace BardTest
 
         private static int Main()
         {
+            // --- RANGE1: direct target distance must include vertical floor separation ---
+            {
+                var distance3D = typeof(GameStateService).GetMethod("Distance3D",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                Check(distance3D != null && Math.Abs((float)distance3D.Invoke(null,
+                    new object[] { 0f, 0f, 0f, 0f, 40f, 0f }) - 40f) < 0.001f,
+                    "RANGE1a same-ground-position target on another floor is 40 yalms away");
+                Check(distance3D != null && Math.Abs((float)distance3D.Invoke(null,
+                    new object[] { 0f, 0f, 0f, 12f, 0f, 5f }) - 13f) < 0.001f,
+                    "RANGE1b ground-plane separation remains part of 3D distance");
+
+                var state = new FakeState();
+                state.EntitiesByIndex[1510] = new EntityInfo
+                {
+                    Index = 1510, Name = "Demoniclynx", ServerId = 116110,
+                    X = 4, Y = 42, Z = 3, Distance = 16.6f,
+                };
+                state.EntityDistances[1510] = 40.112f;
+                GameSnapshot snap = Snapshot(new short[0]);
+                snap.Player.X = 1;
+                snap.Player.Y = 2;
+                snap.Player.Z = 3;
+                snap.PartyMembers = new List<PartyMemberState>
+                {
+                    new PartyMemberState
+                    {
+                        Active = true, Name = "Demoniclynx", ServerId = 116110,
+                        TargetIndex = 1510, Zone = 37, CurrentHP = 100, CurrentHPP = 12,
+                    },
+                };
+                var engine = new Engine(state, new CastingService(state), new SettingsService());
+                string diagnostic = null;
+                engine.Log += line => diagnostic = line;
+                var logDiagnostics = typeof(Engine).GetMethod("LogCastDiagnostics",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                logDiagnostics.Invoke(engine, new object[]
+                {
+                    snap,
+                    new ActionCandidate { ActionName = "Cure VI", TargetName = "Demoniclynx" },
+                    new CastResult { Outcome = CastOutcome.NotStarted, ActionEventObserved = true },
+                });
+                Check(diagnostic != null && diagnostic.Contains("distance=40.1 yalms")
+                    && diagnostic.Contains("XYZ=(4.00, 42.00, 3.00), cached distance=16.60 yalms")
+                    && diagnostic.Contains("XYZ=(1.00, 2.00, 3.00)"),
+                    "RANGE1c failure diagnostics expose calculated distance, target XYZ, cached distance, and PL XYZ");
+            }
+
             // --- S1: first rotation song offered when nothing is up ---
             {
                 var module = new BardModule(new FakeState());
@@ -3995,6 +4042,25 @@ namespace BardTest
                 curaga.AddCandidates(snap, settings, cands);
                 Check(cands.Any(c => c.Category == ActionCategory.Curaga),
                     "AL2b three injured own-party members trigger Curaga");
+
+                Check(new CurePleaseSettings().Cures.Enabled, "HEAL1 healing master defaults on");
+                settings.Cures.Enabled = false;
+                settings.Cures.UseMajesty = true;
+                settings.Cures.UseDivineSeal = true;
+                settings.Curaga.UseAccession = true;
+                settings.Sch.UseRapture = true;
+                settings.Debuffs.GroupRemovalUseAccession = false;
+                settings.Debuffs.GroupRemovalUseDivineSeal = false;
+                cands = new List<ActionCandidate>();
+                cure.AddCandidates(snap, settings, cands);
+                curaga.AddCandidates(snap, settings, cands);
+                Check(cands.Count == 0, "HEAL2 healing master suppresses cures, Curaga, and cure prep abilities");
+                Check(CapabilityAudit.FindIssues(new FakeState(), settings, snap.Player).Count == 0,
+                    "HEAL3 disabled healing adds no unavailable-action audit entries");
+                HashSet<string> selected = PlActionPriority.SelectedAbilities(settings);
+                Check(!selected.Contains("Divine Seal") && !selected.Contains("Majesty")
+                      && !selected.Contains("Accession") && !selected.Contains("Rapture"),
+                    "HEAL4 disabled healing removes its dependent abilities from PL priority");
             }
 
             // --- CURSELF: direct PL HP/HPP/max-HP override stale party-slot data ---
@@ -5118,6 +5184,30 @@ namespace BardTest
                 module.AddCandidates(Snapshot(new short[] { 109 }), settings, cands = new List<ActionCandidate>());
                 Check(cands.Count == 1 && cands[0].ActionName == "Barfire",
                     "BU2c Barblind (other family) does not block Barfire");
+
+                module.OnLifecycleReset("SettingsChanged");
+                module.AddCandidates(Snapshot(new short[] { 101 }), settings, cands = new List<ActionCandidate>());
+                Check(cands.Count == 1 && cands[0].ActionName == "Barfire",
+                    "BU2d settings save replaces Barblizzard with selected Barfire");
+                module.AddCandidates(Snapshot(new short[] { 101 }), settings, cands = new List<ActionCandidate>());
+                Check(cands.Count == 1 && cands[0].ActionName == "Barfire",
+                    "BU2e family recheck survives until the selected buff is observed");
+                module.AddCandidates(Snapshot(new short[] { 100 }), settings, cands = new List<ActionCandidate>());
+                Check(cands.Count == 0, "BU2f selected Barfire stops the recheck once observed");
+
+                var statusModule = new BuffUpkeepModule(new FakeState());
+                var statusSettings = new CurePleaseSettings();
+                BuffEntryOf(statusSettings, "Baramnesia", e => e.Enabled = true);
+                short barsleep = BuffCatalog.Find("Barsleep").BuffId;
+                statusModule.AddCandidates(Snapshot(new short[] { barsleep }), statusSettings,
+                    cands = new List<ActionCandidate>());
+                Check(cands.Count == 0, "BU2g bar-status family remains protected during normal upkeep");
+                statusModule.OnLifecycleReset("SettingsChanged");
+                statusModule.OnLifecycleReset("Pause");
+                statusModule.AddCandidates(Snapshot(new short[] { barsleep }), statusSettings,
+                    cands = new List<ActionCandidate>());
+                Check(cands.Count == 1 && cands[0].ActionName == "Baramnesia",
+                    "BU2h saved bar-status selection replaces Barsleep even across pause");
             }
 
             // --- BU3: Perpetuance full sequence on SCH main (self buff) ---
@@ -7032,6 +7122,70 @@ namespace BardTest
                     + string.Join(",", candidates.Select(c => c.ActionName)));
             }
 
+            // --- ROT-RESUME: interrupted fresh plans retain dummy placement ---
+            {
+                var module = new BardModule(new FakeState());
+                var logs = new List<string>();
+                module.Log += logs.Add;
+                CurePleaseSettings settings = Settings(b =>
+                {
+                    b.UseNitro = false;
+                    b.OwnedInstruments = new List<string> { "Marsyas", "Daurdabla (99)" };
+                    b.PartySongs = new List<string>
+                    {
+                        "Honor March", "Valor Minuet IV", "Valor Minuet V", "Victory March",
+                    };
+                    b.DummySongs = new List<string> { "Army's Paeon", "Army's Paeon II" };
+                    b.DummyPlacement = "Middle";
+                });
+
+                List<ActionCandidate> candidates = Tick(module, Snapshot(new short[0]), settings);
+                Check(candidates.Count == 1 && candidates[0].ActionName == "Honor March",
+                    "RRESUME1 fresh six-step plan starts with Honor March");
+                module.OnActionExecuted(candidates[0], Success(candidates[0]));
+
+                CurePleaseSettings pauseChanged = settings.DeepClone();
+                pauseChanged.General.PauseActions = !pauseChanged.General.PauseActions;
+                module.OnLifecycleReset("SettingsChanged");
+                candidates = Tick(module, Snapshot(new short[] { 214 }), pauseChanged);
+                Check(candidates.Count == 1 && candidates[0].ActionName == "Valor Minuet IV"
+                      && candidates[0].StepId == 1
+                      && logs.Any(log => log.Contains("resuming interrupted rebuild")),
+                    "RRESUME2 non-Bard settings change resumes after the observed first song");
+                module.OnActionExecuted(candidates[0], Success(candidates[0]));
+
+                ExpectStep(module, pauseChanged, new short[] { 214, 198 }, "Army's Paeon",
+                    "RRESUME3 first dummy remains in the resumed plan");
+                ExpectStep(module, pauseChanged, new short[] { 214, 198, 195 }, "Army's Paeon II",
+                    "RRESUME4 second dummy remains in the resumed plan");
+                ExpectStep(module, pauseChanged, new short[] { 214, 198, 195, 195 }, "Valor Minuet V",
+                    "RRESUME5 third real song replaces the first dummy");
+                ExpectStep(module, pauseChanged, new short[] { 214, 198, 198, 195 }, "Victory March",
+                    "RRESUME6 fourth real song replaces the second dummy");
+                Check(Tick(module, Snapshot(new short[] { 214, 214, 198, 198 }), pauseChanged).Count == 0,
+                    "RRESUME7 resumed plan converges without a Victory March loop");
+
+                var changedSettingsModule = new BardModule(new FakeState());
+                var changedSettingsLogs = new List<string>();
+                changedSettingsModule.Log += changedSettingsLogs.Add;
+                ExpectStep(changedSettingsModule, settings, new short[0], "Honor March",
+                    "RRESUME8 second fresh plan starts normally");
+                changedSettingsModule.OnLifecycleReset("SettingsChanged");
+                CurePleaseSettings bardChanged = settings.DeepClone();
+                bardChanged.Bard.RefreshMarginSeconds--;
+                candidates = Tick(changedSettingsModule, Snapshot(new short[] { 214 }), bardChanged);
+                Check(candidates.Count == 1 && candidates[0].ActionName == "Victory March",
+                    "RRESUME9 changed Bard settings use reconciliation instead of the stale checkpoint");
+                changedSettingsModule.OnActionExecuted(candidates[0], Success(candidates[0]));
+                Tick(changedSettingsModule, Snapshot(new short[] { 214, 214 }), bardChanged);
+                candidates = Tick(changedSettingsModule, Snapshot(new short[] { 214, 214 }), bardChanged);
+                Check(candidates.Count == 0
+                      && changedSettingsLogs.Any(log => log.Contains("requires dummy-slot preparation")),
+                    "RRESUME10 maintenance cannot add a third real song with a two-song casting instrument: "
+                    + string.Join(",", candidates.Select(candidate => candidate.ActionName))
+                    + "; logs=" + string.Join("|", changedSettingsLogs));
+            }
+
             // --- PI: Pianissimo picker excludes enemy-target songs ---
             {
                 Check(CurePlease.Settings.Pages.BardEditModel.KnownPianissimoSongs.Contains("Honor March")
@@ -7337,6 +7491,62 @@ namespace BardTest
                         Check(jobsClosed && popupClosed && popups.Count == 0
                             && typeof(InstanceView).GetField("_jobsWindow", Flags).GetValue(view) == null,
                             "UI2 tab cleanup closes Character Info and every Buffs popup");
+
+                        var monitoredParty = new GameSnapshot
+                        {
+                            PartyFromMonitored = true,
+                            Player = new PlayerState
+                            {
+                                Name = "Alternate",
+                                ServerId = 100,
+                                HP = 1500,
+                                HPP = 83,
+                                MP = 800,
+                                MPP = 64,
+                                TP = 125,
+                                MainJob = 3,
+                                MainJobLevel = 99,
+                                SubJob = 20,
+                                SubJobLevel = 49,
+                            },
+                            PartyMembers = new List<PartyMemberState>
+                            {
+                                new PartyMemberState { Active = true, Name = "Bazek", ServerId = 200 },
+                                new PartyMemberState { Active = true, Name = "Imperfect", ServerId = 201, MemberNumber = 1 },
+                            },
+                        };
+                        System.Reflection.MethodInfo buildRows = typeof(InstanceView).GetMethod("BuildPartyRows",
+                            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                        object[] rowArgs =
+                        {
+                            monitoredParty, new PlayerBuffAssignments(), new PartyMemberSelections(), string.Empty,
+                        };
+                        var rows = ((System.Collections.IEnumerable)buildRows.Invoke(null, rowArgs))
+                            .Cast<object>().ToList();
+                        object RowValue(object row, string property) =>
+                            row.GetType().GetProperty(property).GetValue(row);
+                        Check(rows.Count == 3 && (string)RowValue(rows[0], "Name") == "Alternate"
+                            && (string)RowValue(rows[0], "PartyDisplay") == "PL"
+                            && (string)RowValue(rows[0], "MemberNumber") == "—",
+                            "UI3 monitored-party view prepends a separately labelled PL row");
+                        Check((bool)RowValue(rows[0], "IsSelf") && !(bool)RowValue(rows[0], "CanFollow")
+                            && (string)RowValue(rows[0], "JobDisplay") == "WHM99/SCH49"
+                            && (int)RowValue(rows[0], "HPP") == 83 && (int)RowValue(rows[0], "MPP") == 64
+                            && ((string)RowValue(rows[0], "BuffButtonTooltip")).Contains("PL Buff Upkeep"),
+                            "UI4 synthetic PL row uses live player data and existing self-buff behavior");
+                        Check(monitoredParty.PartyMembers.Count == 2
+                            && monitoredParty.PartyMembers.All(m => m.Name != "Alternate"),
+                            "UI5 display row does not alter the engine party roster");
+
+                        ((List<PartyMemberState>)monitoredParty.PartyMembers).Add(new PartyMemberState
+                        {
+                            Active = true, Name = "Alternate", ServerId = 100, MemberNumber = 2,
+                        });
+                        rows = ((System.Collections.IEnumerable)buildRows.Invoke(null, rowArgs))
+                            .Cast<object>().ToList();
+                        object selfRow = rows.Single(row => (string)RowValue(row, "Name") == "Alternate");
+                        Check(rows.Count == 3 && (string)RowValue(selfRow, "PartyDisplay") == "P1",
+                            "UI6 PL already in the monitored party is not duplicated or relabelled");
 
                         var converter = new PercentBarBrushConverter();
                         object invalid = converter.Convert("not-a-number", typeof(System.Windows.Media.Brush), null,

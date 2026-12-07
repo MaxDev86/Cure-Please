@@ -723,19 +723,25 @@ namespace CurePlease.Core
             string targetName = action.TargetName == "<me>" ? pl.Name : action.TargetName;
             PartyMemberState member = snapshot.PartyMembers.FirstOrDefault(m =>
                 m.Name.Equals(targetName, StringComparison.OrdinalIgnoreCase));
-            EntityInfo entity = member == null && !targetName.Equals(pl.Name, StringComparison.OrdinalIgnoreCase)
-                ? _state.FindEntityByName(targetName)
-                : null;
-            float distance = member != null ? _state.GetEntityDistance(member.TargetIndex)
-                : entity != null ? entity.Distance : 0;
             bool self = targetName.Equals(pl.Name, StringComparison.OrdinalIgnoreCase);
+            EntityInfo entity = self
+                ? null
+                : member != null
+                    ? _state.FindEntityByIndex((int)member.TargetIndex)
+                    : _state.FindEntityByName(targetName);
+            float distance = member != null ? _state.GetEntityDistance(member.TargetIndex)
+                : entity != null ? _state.GetEntityDistance((uint)entity.Index) : 0;
+            string targetPosition = entity != null
+                ? ", XYZ=(" + entity.X.ToString("0.00") + ", " + entity.Y.ToString("0.00") + ", "
+                    + entity.Z.ToString("0.00") + "), cached distance=" + entity.Distance.ToString("0.00") + " yalms"
+                : ", XYZ=unavailable";
             string targetState = member != null
                 ? "active=" + member.Active + ", HP=" + member.CurrentHPP + "%, server id=" + member.ServerId
                     + ", entity index=" + member.EntityIndex + ", target index=" + member.TargetIndex
-                    + ", zone=" + member.Zone + ", distance=" + distance.ToString("0.0") + " yalms"
+                    + ", zone=" + member.Zone + ", distance=" + distance.ToString("0.0") + " yalms" + targetPosition
                 : entity != null
                     ? "server id=" + entity.ServerId + ", entity index=" + entity.Index + ", entity status=" + entity.Status
-                        + ", distance=" + distance.ToString("0.0") + " yalms"
+                        + ", distance=" + distance.ToString("0.0") + " yalms" + targetPosition
                     : self
                         ? "self server id=" + pl.ServerId
                         : "target not present in party/entity data";
@@ -769,6 +775,7 @@ namespace CurePlease.Core
             RaiseLog("Cast diagnostics (" + result.Outcome + "): " + action.ActionName
                 + " [id=" + resourceId + "] -> " + targetName
                 + " [" + targetState + "]; PL server id=" + pl.ServerId + ", status=" + pl.EntityStatus
+                + ", XYZ=(" + pl.X.ToString("0.00") + ", " + pl.Y.ToString("0.00") + ", " + pl.Z.ToString("0.00") + ")"
                 + ", HP=" + pl.HP + "/" + pl.HPMax + ", MP=" + pl.MP + ", recast=" + recast
                 + "s, moving=" + moving + ", stationary=" + stationary
                 + "; command acknowledged=" + result.CommandAcknowledged

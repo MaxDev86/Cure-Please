@@ -90,6 +90,9 @@ namespace CurePlease.Settings
 
     public sealed class CureSettings
     {
+        /// <summary>Master switch for single-target cures and Curaga. Existing profiles default to enabled.</summary>
+        public bool Enabled { get; set; } = true;
+
         /// <summary>Party members at or below this HPP are cure candidates.</summary>
         public byte CurePercentage { get; set; } = 75;
 

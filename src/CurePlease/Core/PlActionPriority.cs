@@ -42,9 +42,9 @@ namespace CurePlease.Core
         public static HashSet<string> SelectedAbilities(CurePleaseSettings settings, byte mainJob = 0, byte subJob = 0)
         {
             var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            Add(selected, settings.Cures.UseDivineSeal || settings.Debuffs.GroupRemovalUseDivineSeal,
-                "Divine Seal", mainJob, subJob);
-            Add(selected, settings.Cures.UseMajesty, "Majesty", mainJob, subJob);
+            Add(selected, settings.Cures.Enabled && settings.Cures.UseDivineSeal
+                || settings.Debuffs.GroupRemovalUseDivineSeal, "Divine Seal", mainJob, subJob);
+            Add(selected, settings.Cures.Enabled && settings.Cures.UseMajesty, "Majesty", mainJob, subJob);
             Add(selected, settings.Debuffs.UseDivineCaress, "Divine Caress", mainJob, subJob);
 
             Add(selected, settings.Whm.UseAfflatusSolace, "Afflatus Solace", mainJob, subJob);
@@ -58,9 +58,10 @@ namespace CurePlease.Core
             Add(selected, settings.Sch.DarkArts, "Dark Arts", mainJob, subJob);
             Add(selected, settings.Sch.AddendumBlack, "Addendum: Black", mainJob, subJob);
             Add(selected, settings.Sch.Sublimation, "Sublimation", mainJob, subJob);
-            Add(selected, settings.Sch.UseRapture, "Rapture", mainJob, subJob);
+            Add(selected, settings.Cures.Enabled && settings.Sch.UseRapture, "Rapture", mainJob, subJob);
 
-            bool accession = settings.Curaga.UseAccession || settings.Debuffs.GroupRemovalUseAccession
+            bool accession = settings.Cures.Enabled && settings.Curaga.Enabled && settings.Curaga.UseAccession
+                || settings.Debuffs.GroupRemovalUseAccession
                 || settings.Buffs.Entries.Any(e => e.Enabled && e.UseAccession);
             Add(selected, accession, "Accession", mainJob, subJob);
             Add(selected, settings.Buffs.Entries.Any(e => e.Enabled && e.UsePerpetuance),

@@ -138,6 +138,7 @@ namespace CurePlease.Core.Modules
         public DateTime WaitStartedUtc { get; set; }
         public string PrepIntentHeld { get; set; }
         public string InvalidationReason { get; set; }
+        public string BardSettingsJson { get; set; }
 
         public BardPlanStepDefinition CurrentStep =>
             CurrentStepIndex >= 0 && CurrentStepIndex < Definition.Steps.Count

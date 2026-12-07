@@ -732,14 +732,28 @@ namespace CurePlease
             UpdateJobStats(pl);
 
             string followTarget = _settings.Current.General.FollowTargetName ?? string.Empty;
-            PartyGrid.ItemsSource = snapshot.PartyMembers
+            PartyGrid.ItemsSource = BuildPartyRows(snapshot, _playerBuffs, _partySelections, followTarget);
+        }
+
+        private static List<PartyRow> BuildPartyRows(GameSnapshot snapshot, PlayerBuffAssignments assignments,
+            PartyMemberSelections selections, string followTarget)
+        {
+            PlayerState pl = snapshot.Player;
+            List<PartyRow> rows = snapshot.PartyMembers
                 .Where(m => m.Active && m.Name.Length > 0)
                 .GroupBy(m => m.ServerId) // stale duplicate slots can carry the same character twice
                 .Select(g => g.First())
                 .OrderBy(m => m.MemberNumber)
-                .Select(m => new PartyRow(m, pl.Name, _playerBuffs, _partySelections, followTarget,
+                .Select(m => new PartyRow(m, pl.Name, assignments, selections, followTarget,
                     snapshot.PartyFromMonitored))
                 .ToList();
+
+            if (snapshot.PartyFromMonitored && rows.All(row => !row.IsSelf))
+            {
+                rows.Insert(0, new PartyRow(pl, assignments, selections, followTarget));
+            }
+
+            return rows;
         }
 
         private void SetTitle(string title)
@@ -1027,12 +1041,13 @@ namespace CurePlease
                 PlayerBuffAssignments assignments,
                 PartyMemberSelections selections,
                 string followTargetName,
-                bool partyFromMonitored)
+                bool partyFromMonitored,
+                bool displayAsPl = false)
             {
                 _selections = selections;
-                MemberNumber = m.MemberNumber;
-                PartyDisplay = "P" + (m.PartyIndex + 1);
-                PartyOnlyTargetable = !partyFromMonitored && m.PartyIndex == 0;
+                MemberNumber = displayAsPl ? "—" : m.MemberNumber.ToString();
+                PartyDisplay = displayAsPl ? "PL" : "P" + (m.PartyIndex + 1);
+                PartyOnlyTargetable = !displayAsPl && !partyFromMonitored && m.PartyIndex == 0;
                 Name = m.Name;
                 IsSelf = m.Name.Equals(plName, StringComparison.OrdinalIgnoreCase);
                 CanFollow = !IsSelf;
@@ -1063,7 +1078,27 @@ namespace CurePlease
                         + (PartyOnlyTargetable ? string.Empty : "; party-only spells are hidden");
             }
 
-            public byte MemberNumber { get; }
+            public PartyRow(PlayerState pl, PlayerBuffAssignments assignments,
+                PartyMemberSelections selections, string followTargetName)
+                : this(new PartyMemberState
+                {
+                    Active = true,
+                    Name = pl.Name,
+                    ServerId = pl.ServerId,
+                    CurrentHP = pl.HP,
+                    CurrentMP = pl.MP,
+                    CurrentTP = pl.TP,
+                    CurrentHPP = (byte)Math.Min(pl.HPP, 100u),
+                    CurrentMPP = (byte)Math.Min(pl.MPP, 100u),
+                    MainJob = pl.MainJob,
+                    MainJobLevel = pl.MainJobLevel,
+                    SubJob = pl.SubJob,
+                    SubJobLevel = pl.SubJobLevel,
+                }, pl.Name, assignments, selections, followTargetName, partyFromMonitored: false, displayAsPl: true)
+            {
+            }
+
+            public string MemberNumber { get; }
             public string PartyDisplay { get; }
             public bool PartyOnlyTargetable { get; }
             public string Name { get; }

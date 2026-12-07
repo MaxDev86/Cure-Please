@@ -802,18 +802,17 @@ namespace CurePlease.Core
             return required > 99 ? isMainJob && level >= 99 : required <= level;
         }
 
-        /// <summary>Distance in yalms to an entity by its target index; float.MaxValue when unknown.</summary>
+        /// <summary>Coordinate-derived 3D distance to an entity; float.MaxValue when either position is unreadable.</summary>
         public virtual float GetEntityDistance(uint targetIndex)
         {
-            if (_pl == null)
+            if (_pl == null || targetIndex > int.MaxValue)
             {
                 return float.MaxValue;
             }
 
             try
             {
-                EliteAPI.XiEntity entity = _pl.Entity.GetEntity((int)targetIndex);
-                return entity == null ? float.MaxValue : entity.Distance;
+                return GetDistanceBetweenEntities(_pl.Entity.LocalPlayerIndex, (int)targetIndex);
             }
             catch
             {
@@ -912,22 +911,27 @@ namespace CurePlease.Core
 
             try
             {
-                EliteAPI.XiEntity a = _pl.Entity.GetEntity(indexA);
-                EliteAPI.XiEntity b = _pl.Entity.GetEntity(indexB);
-                if (a == null || b == null)
+                EliteAPI.EntityEntry a = _pl.Entity.GetStaticEntity(indexA);
+                EliteAPI.EntityEntry b = _pl.Entity.GetStaticEntity(indexB);
+                if (a == null || b == null || a.ServerID == 0 || b.ServerID == 0)
                 {
                     return float.MaxValue;
                 }
 
-                float dx = a.X - b.X;
-                float dy = a.Y - b.Y;
-                float dz = a.Z - b.Z;
-                return (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                return Distance3D(a.X, a.Y, a.Z, b.X, b.Y, b.Z);
             }
             catch
             {
                 return float.MaxValue;
             }
+        }
+
+        private static float Distance3D(float ax, float ay, float az, float bx, float by, float bz)
+        {
+            float dx = ax - bx;
+            float dy = ay - by;
+            float dz = az - bz;
+            return (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
         }
 
         /// <summary>True while the client-side auto-follow flag is set (live-verified memory state).</summary>

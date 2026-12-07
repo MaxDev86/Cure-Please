@@ -942,7 +942,7 @@ namespace CurePlease.Core.Modules
             }
 
             EntityInfo entity = _state.FindEntityByName(targetName);
-            return entity != null && entity.Distance <= RemovalRange;
+            return entity != null && _state.GetEntityDistance((uint)entity.Index) <= RemovalRange;
         }
 
         private static bool HasBuff(short[] buffs, StatusEffect effect)

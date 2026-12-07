@@ -11,6 +11,7 @@ namespace CurePlease.Core.Modules
         private static readonly TimeSpan FreshPlanBackoff = TimeSpan.FromSeconds(15);
         private static readonly TimeSpan PlanObservationWindow = TimeSpan.FromSeconds(15);
         private BardSongPlanExecution _plan;
+        private BardSongPlanExecution _interruptedFreshPlan;
         private DateTime _lastFreshPlanAttemptUtc = DateTime.MinValue;
         private DateTime _lastFreshPlanCompletedUtc = DateTime.MinValue;
 
@@ -94,6 +95,23 @@ namespace CurePlease.Core.Modules
             _currentMarcatoSong = settings.Bard.MarcatoSong?.Trim() ?? string.Empty;
             _lastKnownPlayerBuffs = pl.Buffs ?? Array.Empty<short>();
             int observedSongCount = CountSongBuffs(pl.Buffs);
+            if (_plan == null && _interruptedFreshPlan != null)
+            {
+                BardSongPlanExecution interrupted = _interruptedFreshPlan;
+                _interruptedFreshPlan = null;
+                if (observedSongCount > 0
+                    && interrupted.BardSettingsJson == BardSettingsFingerprint(settings.Bard))
+                {
+                    _plan = ResumeFreshPlan(interrupted);
+                    LogSkip("plan-resume", "Bard: resuming interrupted rebuild at step "
+                        + (_plan.CurrentStepIndex + 1) + "/" + _plan.Definition.Steps.Count);
+                }
+                else if (observedSongCount > 0)
+                {
+                    LogSkip("plan-resume-settings", "Bard: interrupted rebuild was not resumed because its Bard settings changed");
+                }
+            }
+
             if (_plan == null && observedSongCount == 0 && HasConfiguredPartySongs(settings.Bard))
             {
                 if (DateTime.UtcNow - _lastFreshPlanCompletedUtc < FreshPlanBackoff
@@ -121,8 +139,12 @@ namespace CurePlease.Core.Modules
                 }
 
                 built.Plan.ContinuationPlan = BuildPianissimoContinuations(snapshot, settings, availability, built.Plan);
-                _plan = new BardSongPlanExecution(built.Plan);
-                _plan.Phase = BardExecutionPhase.OfferAction;
+                _plan = new BardSongPlanExecution(built.Plan)
+                {
+                    Phase = BardExecutionPhase.OfferAction,
+                    BardSettingsJson = BardSettingsFingerprint(settings.Bard),
+                };
+                _interruptedFreshPlan = null;
             }
             else if (_plan == null && observedSongCount > 0 && HasConfiguredPartySongs(settings.Bard))
             {
@@ -161,6 +183,39 @@ namespace CurePlease.Core.Modules
             OfferPlanStep(snapshot, settings, candidates);
             IsPartyRotationActive = _plan != null;
             return true;
+        }
+
+        private static string BardSettingsFingerprint(BardSettings settings)
+        {
+            return System.Text.Json.JsonSerializer.Serialize(settings ?? new BardSettings());
+        }
+
+        private static BardSongPlanExecution ResumeFreshPlan(BardSongPlanExecution interrupted)
+        {
+            BardSongPlanDefinition source = interrupted.Definition;
+            var definition = new BardSongPlanDefinition
+            {
+                PlanId = Guid.NewGuid(),
+                Kind = source.Kind,
+                CreatedUtc = DateTime.UtcNow,
+                DesiredAoESongs = source.DesiredAoESongs,
+                AoETargetSlotCount = source.AoETargetSlotCount,
+                Steps = source.Steps,
+                ContinuationPlan = source.ContinuationPlan,
+            };
+            bool awaitObservation = interrupted.Phase == BardExecutionPhase.VerifyStep
+                || interrupted.Phase == BardExecutionPhase.WaitForAbility
+                || interrupted.Phase == BardExecutionPhase.Retry;
+            return new BardSongPlanExecution(definition)
+            {
+                CurrentStepIndex = interrupted.CurrentStepIndex,
+                Phase = awaitObservation ? interrupted.Phase : BardExecutionPhase.OfferAction,
+                ExecutionResult = interrupted.ExecutionResult,
+                RetryCount = interrupted.RetryCount,
+                NextEligibleUtc = interrupted.NextEligibleUtc,
+                WaitStartedUtc = interrupted.WaitStartedUtc,
+                BardSettingsJson = interrupted.BardSettingsJson,
+            };
         }
 
         private void ProcessPlanWait(GameSnapshot snapshot)
@@ -621,6 +676,16 @@ namespace CurePlease.Core.Modules
             if (_plan != null && reason != "Zone")
             {
                 LogSkip("plan-cancelled|" + reason, "Bard plan cancelled: " + reason);
+            }
+
+            if (_plan != null && _plan.Definition.Kind == BardPlanKind.FreshRebuild
+                && (reason == "Pause" || reason == "SettingsChanged"))
+            {
+                _interruptedFreshPlan = _plan;
+            }
+            else if (reason != "Pause" && reason != "SettingsChanged")
+            {
+                _interruptedFreshPlan = null;
             }
 
             _plan = null;

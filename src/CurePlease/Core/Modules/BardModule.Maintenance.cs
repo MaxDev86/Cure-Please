@@ -55,11 +55,14 @@ namespace CurePlease.Core.Modules
             }
 
             int capacity = availability.BaseSlots + (clarionActive || clarionPlanned ? 1 : 0);
-            if (!exactActive && observed >= capacity)
+            BardInstrumentRole role = InstrumentRoleFor(song);
+            int castingCapacity = Math.Min(capacity,
+                2 + InstrumentBonusFor(role) + (clarionActive || clarionPlanned ? 1 : 0));
+            if (!exactActive && observed >= castingCapacity)
             {
                 _maintenanceBlocked = true;
-                LogSkip("maintenance-unknown|" + song,
-                    "Bard: " + song + " is not confidently tracked and every song slot is occupied; no overwrite will be guessed");
+                LogSkip("maintenance-slot-prep|" + song,
+                    "Bard: " + song + " requires dummy-slot preparation; no overwrite will be guessed");
                 return false;
             }
 
@@ -93,7 +96,6 @@ namespace CurePlease.Core.Modules
             }
 
             var current = new BardSimulatedRecipientState { Songs = tracked.Select(SimulatedSong).ToList() };
-            BardInstrumentRole role = InstrumentRoleFor(song);
             BardSimulatedRecipientState next = BardSlotPlanner.SimulateStep(current, song, (int)FamilyOf(song),
                 InstrumentBonusFor(role), clarionActive || clarionPlanned, 100, capacity);
             if (next.RemovedSong != null)

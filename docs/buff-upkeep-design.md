@@ -306,7 +306,10 @@ page as four more group rows ("Protectra", "Shellra", "Bar-ra (element)",
 changes: they grant the SAME status ids as the single-target versions (Protectra
 -> 40, Barfira -> 100, ...), so presence checks, family exclusivity and recast
 timers treat singles and -ra interchangeably — a Protectra row is satisfied by
-Protect V and a Barfira row won't be cast over Barblizzard. Perpetuance follows
+Protect V and, during ordinary upkeep, a Barfira row won't be cast over
+Barblizzard. Saving settings rechecks every selected buff; a missing selected
+family buff may then replace the active family member, and the replacement is
+retried until the selected buff is observed. Perpetuance follows
 the SCH-access rule (WHM sub cap 49): Protectra I–III, Shellra I–II and all
 bar-ra except Baramnesra (WHM 78 main) can be Perpetuanced; Protectra IV/V and
 Shellra III–V cannot. Enabling both a single and its -ra row is harmless — the
@@ -362,10 +365,11 @@ so the timer fallback respects it. Accession + Perpetuance combine on SCH main
 1. **Bar-spells (decided): one bar-ELEMENT and one bar-STATUS per player, enforced.**
    The catalog keeps the 16 individual entries (each has its own status-effect id)
    but tags each with a family: `BarElement` or `BarStatus`. The engine enforces
-   exclusivity per target: a bar-* spell is only offered when the target has NO
-   other buff of the same family up (recasting a different one would just
-   overwrite — wasted MP and a silent settings fight). UI groups the two families
-   into collapsed sections so the page stays readable.
+   exclusivity per target during ordinary upkeep: a bar-* spell is only offered
+   when the target has NO other buff of the same family up. A settings save is
+   the explicit exception: every selected buff is rechecked, and a missing new
+   selection may overwrite the old family member until its landing is observed.
+   UI groups the two families into collapsed sections so the page stays readable.
 
 2. **Regen (decided): keep it in the catalog.** Duration is build-dependent —
    ~1–2 min stock, 4–5 min with WHM enhancements, 10+ min under Perpetuance. No

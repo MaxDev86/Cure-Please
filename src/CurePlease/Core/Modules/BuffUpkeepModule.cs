@@ -77,12 +77,24 @@ namespace CurePlease.Core.Modules
         /// <summary>JA name -> last execution time (Perpetuance verify window).</summary>
         private readonly Dictionary<string, DateTime> _jaAttempted = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
+        private bool _settingsRecheckPending;
+        private readonly HashSet<string> _familyRechecks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         public BuffUpkeepModule(GameStateService state)
         {
             _state = state;
         }
 
         public string Name => "Buffs";
+
+        public void OnLifecycleReset(string reason)
+        {
+            if (reason == "SettingsChanged")
+            {
+                _settingsRecheckPending = true;
+                _lastAttempt.Clear();
+            }
+        }
 
         /// <summary>Zoning strips every buff — drop all landing/attempt tracking.</summary>
         public void OnZoneChanged()
@@ -91,6 +103,8 @@ namespace CurePlease.Core.Modules
             _lastAttempt.Clear();
             _plannedDuration.Clear();
             _jaAttempted.Clear();
+            _settingsRecheckPending = false;
+            _familyRechecks.Clear();
         }
 
         public void AddCandidates(GameSnapshot snapshot, CurePleaseSettings settings, List<ActionCandidate> candidates)
@@ -99,6 +113,13 @@ namespace CurePlease.Core.Modules
             if (pl.HP == 0)
             {
                 return;
+            }
+
+            bool recheckAfterSettings = _settingsRecheckPending;
+            _settingsRecheckPending = false;
+            if (recheckAfterSettings)
+            {
+                _familyRechecks.Clear();
             }
 
             var priorityRanks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -132,9 +153,22 @@ namespace CurePlease.Core.Modules
                     continue;
                 }
 
-                // Family exclusivity: another bar-element / bar-status / enspell /
-                // storm is already up — casting would silently overwrite it.
-                if (catalog.Family != BuffFamily.None && HasFamilyConflict(pl.Buffs, catalog))
+                // The player's own buffs are always known: recast only when missing.
+                bool present = HasBuff(pl.Buffs, catalog.BuffId);
+                if (recheckAfterSettings && !present && catalog.Family != BuffFamily.None)
+                {
+                    _familyRechecks.Add(catalog.Spell);
+                }
+
+                // Family exclusivity normally prevents an automatic overwrite. Saving
+                // settings explicitly rechecks selected missing buffs, allowing the new
+                // selection to replace the old family member until the landing is observed.
+                if (present)
+                {
+                    _familyRechecks.Remove(catalog.Spell);
+                }
+                else if (catalog.Family != BuffFamily.None && HasFamilyConflict(pl.Buffs, catalog)
+                    && !_familyRechecks.Contains(catalog.Spell))
                 {
                     continue;
                 }
@@ -149,8 +183,6 @@ namespace CurePlease.Core.Modules
                 bool usePerpetuance = entry.UsePerpetuance && catalog.PerpetuanceCompatible
                     && pl.MainJob == JobScholar && pl.MainJobLevel >= 87;
 
-                // The player's own buffs are always known: recast only when missing.
-                bool present = HasBuff(pl.Buffs, catalog.BuffId);
                 if (present)
                 {
                     // PL is covered — but a party-wide cast may have missed someone
