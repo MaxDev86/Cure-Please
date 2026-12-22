@@ -14,6 +14,10 @@
   <!-- FFXI.Memory is expected to be cloned alongside this repo (D:\Code\repos\FFXI.Memory) -->
   <ItemGroup>
     <ProjectReference Include="..\..\..\FFXI.Memory\FFXI.Memory.csproj" AdditionalProperties="Configuration=$(Configuration)" />
+    <None Include="..\..\WindowerAddon\CurePlease3\CurePlease3.lua"
+          Link="addons\CurePlease3\CurePlease3.lua"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="Always" />
   </ItemGroup>
 
   <ItemGroup>

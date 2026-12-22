@@ -12,13 +12,15 @@ namespace CurePlease.Core.Modules
     /// receive no buff reports from the server; see docs/research/legacy-assessment.md
     /// section 3.
     ///
-    /// Legacy parity, three removal classes:
+    /// Legacy parity, four removal classes:
     ///  - ailments removable with -na spells (Poisona, Silena, Paralyna, Blindna,
     ///    Stona, Viruna, Cursna);
     ///  - status effects removable only with Erase (stat-downs, elemental DoTs,
     ///    Dia/Bio, Helix, Elegy/Threnody/Requiem, ...);
     ///  - Sleep/Sleep2, woken with a plain cure spell (Cure/Cura/Curaga — user
-    ///    setting). Sleep is never woken on the PL: a sleeping PL cannot cast.
+    ///    setting). Sleep is never woken on the PL: a sleeping PL cannot cast;
+    ///  - Zombie/Curse (Recovery), status 20, removed from another own-party member
+    ///    with Sacrifice under Afflatus Solace. Legacy's Cursna mapping was wrong.
     ///
     /// PL self-removal while silenced falls to ITEMS (Echo Drops / Catholicon /
     /// Remedy / Vicar's Drink) since the PL cannot cast Silena on themselves;
@@ -28,6 +30,7 @@ namespace CurePlease.Core.Modules
     ///
     /// Group removals (N+ members sharing an ailment within 10 yalms of the target)
     /// are handled by one AoE cast; uncovered recipients remain single-target casts.
+    /// Sacrifice is excluded: it is incompatible with Accession and Divine Seal.
     /// The mechanism is picked automatically: Yagrush's always-on Divine Veil (free) when
     /// enabled on WHM main and equipped/owned (GearSwap equips it), then Accession
     /// (SCH, 1 stratagem charge), then Divine Seal (WHM
@@ -86,7 +89,7 @@ namespace CurePlease.Core.Modules
             new Removal { Debuff = StatusEffect.Paralysis,      Spell = "Paralyna", Severity = 0.90 },
             new Removal { Debuff = StatusEffect.Silence,        Spell = "Silena",   Severity = 0.80 },
             new Removal { Debuff = StatusEffect.Curse,          Spell = "Cursna",   Severity = 0.75 },
-            new Removal { Debuff = StatusEffect.Curse2,         Spell = "Cursna",   Severity = 0.75 },
+            new Removal { Debuff = StatusEffect.Curse2,         Spell = "Sacrifice", Severity = 0.85 },
             new Removal { Debuff = StatusEffect.Bane,           Spell = "Cursna",   Severity = 0.75 },
             new Removal { Debuff = StatusEffect.Disease,        Spell = "Viruna",   Severity = 0.70 },
             new Removal { Debuff = StatusEffect.Plague,         Spell = "Viruna",   Severity = 0.70 },
@@ -185,7 +188,7 @@ namespace CurePlease.Core.Modules
 
         private static string SettingName(Removal removal)
         {
-            return removal.Debuff.ToString();
+            return removal.Debuff == StatusEffect.Curse2 ? "Zombie" : removal.Debuff.ToString();
         }
 
         private static IReadOnlyList<(string Name, string Spell)> BuildKnownRemovals()
@@ -258,16 +261,17 @@ namespace CurePlease.Core.Modules
             PlayerState pl = snapshot.Player;
             _selfName = pl.Name;
 
-            // Stage removal candidates so the addendum gate and the group-AoE pass
-            // can rewrite them before they join the shared list.
+            // Stage removal candidates so the addendum/Solace gates and the group-AoE
+            // pass can rewrite them before they join the shared list.
             var staged = new List<ActionCandidate>();
             var addendumBlocked = new List<ActionCandidate>();
+            var solaceBlocked = new List<ActionCandidate>();
 
-            ScanTarget(snapshot, settings, staged, addendumBlocked, pl.Name, pl.Buffs, isMonitored: false);
+            ScanTarget(snapshot, settings, staged, addendumBlocked, solaceBlocked, pl.Name, pl.Buffs, isMonitored: false);
 
             if (!string.IsNullOrEmpty(snapshot.MonitoredName) && snapshot.MonitoredBuffs.Length > 0)
             {
-                ScanTarget(snapshot, settings, staged, addendumBlocked, snapshot.MonitoredName, snapshot.MonitoredBuffs, isMonitored: true);
+                ScanTarget(snapshot, settings, staged, addendumBlocked, solaceBlocked, snapshot.MonitoredName, snapshot.MonitoredBuffs, isMonitored: true);
             }
 
             // Addon-provided party buffs (own party only). Skip names already scanned
@@ -280,7 +284,7 @@ namespace CurePlease.Core.Modules
                     continue;
                 }
 
-                ScanTarget(snapshot, settings, staged, addendumBlocked, pair.Key, pair.Value, isMonitored: false);
+                ScanTarget(snapshot, settings, staged, addendumBlocked, solaceBlocked, pair.Key, pair.Value, isMonitored: false);
             }
 
             // Addendum: White gate (SCH main only, and only when the sub job does not
@@ -301,6 +305,26 @@ namespace CurePlease.Core.Modules
                     TargetName = "<me>",
                     IsJobAbility = true,
                     Description = "Addendum: White (before -na removal)",
+                });
+            }
+
+            if (solaceBlocked.Count > 0
+                && pl.MainJob == JobWhiteMage
+                && !RecentlyAttempted("Afflatus Solace")
+                && _state.HasAbility("Afflatus Solace")
+                && _state.GetAbilityRecast("Afflatus Solace") == 0)
+            {
+                double best = solaceBlocked.Max(c => c.Score);
+                candidates.Add(new ActionCandidate
+                {
+                    Category = ActionCategory.JobAbility,
+                    Score = best + 5,
+                    ActionName = "Afflatus Solace",
+                    TargetName = "<me>",
+                    IsJobAbility = true,
+                    PrepBuff = StatusEffect.Afflatus_Solace,
+                    PrepForSpell = "Sacrifice",
+                    Description = "Afflatus Solace (before Zombie Sacrifice)",
                 });
             }
 
@@ -828,6 +852,7 @@ namespace CurePlease.Core.Modules
             CurePleaseSettings settings,
             List<ActionCandidate> candidates,
             List<ActionCandidate> addendumBlocked,
+            List<ActionCandidate> solaceBlocked,
             string targetName,
             short[] buffs,
             bool isMonitored)
@@ -900,6 +925,13 @@ namespace CurePlease.Core.Modules
                     continue;
                 }
 
+                if (removal.Debuff == StatusEffect.Curse2
+                    && (isSelf || snapshot.PartyFromMonitored || !snapshot.PartyMembers.Any(m => m.Active
+                        && m.PartyIndex == 0 && m.Name.Equals(targetName, StringComparison.OrdinalIgnoreCase))))
+                {
+                    continue;
+                }
+
                 // Correct spell gate (legacy bug: Poisona branch checked JobChecker("Erase")).
                 EliteAPI.ISpell spell = SpellBook.IsCastable(_state, removal.Spell, pl.MP);
                 if (spell == null || RemovalOnBackoff(spell.Name[0], targetName))
@@ -914,7 +946,7 @@ namespace CurePlease.Core.Modules
                     ActionName = spell.Name[0],
                     TargetName = targetName,
                     RemovalBuff = removal.Debuff,
-                    Description = string.Format("{0} -> {1} ({2})", spell.Name[0], targetName, removal.Debuff),
+                    Description = string.Format("{0} -> {1} ({2})", spell.Name[0], targetName, SettingName(removal)),
                 };
 
                 // SCH main without the sub job providing the spell: Addendum: White
@@ -923,6 +955,12 @@ namespace CurePlease.Core.Modules
                 if (!pl.HasBuff(StatusEffect.Addendum_White) && NeedsAddendum(pl, spell))
                 {
                     addendumBlocked.Add(candidate);
+                    continue;
+                }
+
+                if (removal.Debuff == StatusEffect.Curse2 && !pl.HasBuff(StatusEffect.Afflatus_Solace))
+                {
+                    solaceBlocked.Add(candidate);
                     continue;
                 }
 

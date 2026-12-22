@@ -166,7 +166,6 @@ namespace CurePlease.Settings.Pages
             {
                 Mode = original.Mode,
                 UpdateSourceTrigger = original.UpdateSourceTrigger,
-                Source = original.Source,
                 Converter = original.Converter,
                 ConverterParameter = original.ConverterParameter,
                 ConverterCulture = original.ConverterCulture,
@@ -184,6 +183,10 @@ namespace CurePlease.Settings.Pages
                 ValidatesOnExceptions = true,
                 NotifyOnValidationError = true,
             };
+            if (original.Source != null)
+            {
+                binding.Source = original.Source;
+            }
             if (original.RelativeSource != null)
             {
                 binding.RelativeSource = original.RelativeSource;

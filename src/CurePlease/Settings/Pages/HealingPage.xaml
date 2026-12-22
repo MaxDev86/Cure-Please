@@ -58,7 +58,8 @@
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <CheckBox Content="Divine Seal before critical cures, at or below HP%:"
                           IsChecked="{Binding Settings.Cures.UseDivineSeal, UpdateSourceTrigger=PropertyChanged}"
-                          VerticalAlignment="Center"/>
+                          VerticalAlignment="Center"
+                          ToolTip="Skipped at or below the emergency-HP threshold so the critical cure is not delayed. Set this above the emergency threshold to use Divine Seal before less severe cures."/>
                 <TextBox Text="{Binding Settings.Cures.DivineSealHpBelowPercent, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="6,0,0,0"/>
                 <TextBlock Text="(WHM 15 — works from a sub job; the cure is doubled. Shares a 10-minute recast with group removals)"
                            Foreground="Gray" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap"/>

@@ -20,6 +20,11 @@ namespace CurePlease.Core
         public int Index { get; set; }
         public string Name { get; set; } = string.Empty;
         public uint ServerId { get; set; }
+        public byte HealthPercent { get; set; }
+        public byte Type { get; set; }
+        public byte Race { get; set; }
+        public int SpawnFlags { get; set; }
+        public ushort Face { get; set; }
 
         /// <summary>Raw entity status field (1 = engaged/fighting).</summary>
         public uint Status { get; set; }
@@ -112,6 +117,16 @@ namespace CurePlease.Core
     /// </summary>
     public class GameStateService
     {
+        public static bool EntityNamesEqual(string left, string right)
+        {
+            return string.Equals(NormalizeEntityName(left), NormalizeEntityName(right), StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string NormalizeEntityName(string name)
+        {
+            return (name ?? string.Empty).Trim().Replace('・', ' ');
+        }
+
         private readonly object _attachmentGate = new object();
         private EliteAPI _pl;
         private EliteAPI _monitored;
@@ -270,6 +285,36 @@ namespace CurePlease.Core
                 {
                     return false;
                 }
+            }
+        }
+
+        /// <summary>Reads fresh local-player coordinates and zone for pre-dispatch target validation.</summary>
+        public virtual bool TryGetLocalPlayerPosition(out int zoneId, out float x, out float y, out float z)
+        {
+            zoneId = 0;
+            x = y = z = 0;
+            if (_pl == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                EliteAPI.EntityEntry entity = _pl.Entity.GetStaticEntity(_pl.Entity.LocalPlayerIndex);
+                if (entity == null || entity.ServerID == 0)
+                {
+                    return false;
+                }
+
+                zoneId = _pl.Player.ZoneId;
+                x = entity.X;
+                y = entity.Y;
+                z = entity.Z;
+                return true;
+            }
+            catch
+            {
+                return false;
             }
         }
 
@@ -471,6 +516,22 @@ namespace CurePlease.Core
                     }
                 }
 
+                if (_monitored != null)
+                {
+                    try
+                    {
+                        EliteAPI.TargetInfo monitoredTarget = _monitored.Target.GetTargetInfo();
+                        if (monitoredTarget != null && monitoredTarget.TargetId != 0)
+                        {
+                            snapshot.MonitoredTarget = FindEntityByServerId(monitoredTarget.TargetId);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        LogSecondarySnapshotReadFailure("Monitored target", ex);
+                    }
+                }
+
                 try
                 {
                     EliteAPI allianceSource = useMonitoredParty ? _monitored : _pl;
@@ -502,14 +563,24 @@ namespace CurePlease.Core
                     LogSecondarySnapshotReadFailure("PL target", ex);
                 }
 
+                int petEntityIndex = 0;
                 try
                 {
                     // Pet data is best-effort (GEO luopan). PetIndex is 0 when no pet is
                     // out — entity slot 0 must NOT be read as a pet in that case.
-                    snapshot.PetIndex = _pl.Player.PetIndex;
-                    if (snapshot.PetIndex != 0)
+                    petEntityIndex = _pl.Player.PetIndex;
+                    snapshot.PetIndex = (ushort)petEntityIndex;
+                    if (petEntityIndex == 0)
                     {
-                        EliteAPI.XiEntity pet = _pl.Entity.GetEntity(snapshot.PetIndex);
+                        snapshot.Pet = PetSnapshot.ConfirmedNoPet();
+                    }
+                    else
+                    {
+                        EliteAPI.XiEntity pet = _pl.Entity.GetEntity(petEntityIndex);
+                        EntityInfo petInfo = DescribeEntity(pet, petEntityIndex);
+                        snapshot.Pet = petInfo != null
+                            ? PetSnapshot.FromEntity(petInfo)
+                            : PetSnapshot.Unreadable(petEntityIndex);
                         if (pet != null)
                         {
                             snapshot.PetHealthPercent = pet.HealthPercent;
@@ -519,6 +590,7 @@ namespace CurePlease.Core
                 }
                 catch
                 {
+                    snapshot.Pet = PetSnapshot.Unreadable(petEntityIndex);
                     snapshot.PetIndex = 0;
                 }
 
@@ -846,20 +918,70 @@ namespace CurePlease.Core
                 }
 
                 if (entity != null && !string.IsNullOrEmpty(entity.Name)
-                    && entity.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase))
+                    && EntityNamesEqual(entity.Name, wanted))
                 {
-                    return new EntityInfo
-                    {
-                        Index = i,
-                        Name = entity.Name,
-                        ServerId = entity.ServerID,
-                        Status = entity.Status,
-                        TargetIndex = entity.TargetingIndex,
-                        Distance = entity.Distance,
-                        X = entity.X,
-                        Y = entity.Y,
-                        Z = entity.Z,
-                    };
+                    return DescribeEntity(entity, i);
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>Finds all spawned entities with a display name; null when the entity array cannot be read.</summary>
+        public virtual IReadOnlyList<EntityInfo> FindEntitiesByName(string name)
+        {
+            if (_pl == null || string.IsNullOrWhiteSpace(name))
+            {
+                return null;
+            }
+
+            string wanted = name.Trim();
+            var matches = new List<EntityInfo>();
+            for (int i = 0; i < 2304; i++)
+            {
+                EliteAPI.XiEntity entity;
+                try
+                {
+                    entity = _pl.Entity.GetEntity(i);
+                }
+                catch
+                {
+                    return null;
+                }
+
+                if (entity != null && !string.IsNullOrEmpty(entity.Name)
+                    && EntityNamesEqual(entity.Name, wanted))
+                {
+                    matches.Add(DescribeEntity(entity, i));
+                }
+            }
+
+            return matches;
+        }
+
+        /// <summary>Finds a spawned entity by its stable server ID. Costs one full entity-array scan.</summary>
+        public virtual EntityInfo FindEntityByServerId(uint serverId)
+        {
+            if (_pl == null || serverId == 0)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < 2304; i++)
+            {
+                EliteAPI.XiEntity entity;
+                try
+                {
+                    entity = _pl.Entity.GetEntity(i);
+                }
+                catch
+                {
+                    return null;
+                }
+
+                if (entity != null && entity.ServerID == serverId)
+                {
+                    return DescribeEntity(entity, i);
                 }
             }
 
@@ -876,29 +998,38 @@ namespace CurePlease.Core
 
             try
             {
-                EliteAPI.XiEntity entity = _pl.Entity.GetEntity(index);
-                if (entity == null || string.IsNullOrEmpty(entity.Name))
-                {
-                    return null;
-                }
-
-                return new EntityInfo
-                {
-                    Index = index,
-                    Name = entity.Name,
-                    ServerId = entity.ServerID,
-                    Status = entity.Status,
-                    TargetIndex = entity.TargetingIndex,
-                    Distance = entity.Distance,
-                    X = entity.X,
-                    Y = entity.Y,
-                    Z = entity.Z,
-                };
+                return DescribeEntity(_pl.Entity.GetEntity(index), index);
             }
             catch
             {
                 return null;
             }
+        }
+
+        private static EntityInfo DescribeEntity(EliteAPI.XiEntity entity, int index)
+        {
+            if (entity == null || string.IsNullOrEmpty(entity.Name))
+            {
+                return null;
+            }
+
+            return new EntityInfo
+            {
+                Index = index,
+                Name = entity.Name,
+                ServerId = entity.ServerID,
+                HealthPercent = entity.HealthPercent,
+                Type = entity.Type,
+                Race = entity.Race,
+                SpawnFlags = entity.SpawnFlags,
+                Face = entity.Face,
+                Status = entity.Status,
+                TargetIndex = entity.TargetingIndex,
+                Distance = entity.Distance,
+                X = entity.X,
+                Y = entity.Y,
+                Z = entity.Z,
+            };
         }
 
         /// <summary>3D distance in yalms between two entity-array slots; float.MaxValue when either is unreadable.</summary>
@@ -1013,7 +1144,26 @@ namespace CurePlease.Core
             }
         }
 
-        /// <summary>Sets the player's current target by entity-array index (0 clears). Used by native /follow mode.</summary>
+        /// <summary>Reads the PL's current target server ID; zero when untargeted or unavailable.</summary>
+        public virtual uint GetCurrentTargetServerId()
+        {
+            if (_pl == null)
+            {
+                return 0;
+            }
+
+            try
+            {
+                return _pl.Target.GetTargetInfo()?.TargetId ?? 0;
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "Reading the current target failed");
+                return 0;
+            }
+        }
+
+        /// <summary>Sets the player's current target by entity-array index (0 clears). Used by native /follow mode and exact-target casts.</summary>
         public virtual bool SetTargetByIndex(int entityIndex)
         {
             if (_pl == null)

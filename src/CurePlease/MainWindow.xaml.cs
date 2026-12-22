@@ -52,6 +52,7 @@ namespace CurePlease
             _addon.ActionCompleted += OnAddonActionCompleted;
             _addon.CommandAcknowledged += OnAddonCommandAcknowledged;
             _addon.CommandRejected += OnAddonCommandRejected;
+            _addon.VersionReceived += OnAddonVersion;
             _addon.Command += OnAddonCommand;
             _addon.Handshake += OnAddonHandshake;
             _addon.Error += OnAddonError;
@@ -279,6 +280,17 @@ namespace CurePlease
                 if (name.Equals(view.CharacterName, StringComparison.OrdinalIgnoreCase))
                 {
                     view.NotifyCommandRejected(reason);
+                }
+            }
+        }
+
+        private void OnAddonVersion(string name, string version)
+        {
+            foreach (InstanceView view in SnapshotViews())
+            {
+                if (name.Equals(view.CharacterName, StringComparison.OrdinalIgnoreCase))
+                {
+                    view.NotifyAddonVersion(version);
                 }
             }
         }

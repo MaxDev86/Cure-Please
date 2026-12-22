@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using FFXI.Memory;
 
 namespace CurePlease.Core
@@ -137,6 +138,79 @@ namespace CurePlease.Core
         public int Seconds { get; set; }
     }
 
+    public enum LuopanState
+    {
+        NoPet,
+        VerifiedLuopan,
+        OtherPet,
+        Unknown,
+    }
+
+    /// <summary>Pet entity data with explicit read validity and fail-safe luopan classification.</summary>
+    public sealed class PetSnapshot
+    {
+        public bool IsReadValid { get; set; }
+        public int EntityIndex { get; set; }
+        public uint ServerId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public byte HealthPercent { get; set; }
+        public Vector3 Position { get; set; }
+        public byte EntityType { get; set; }
+        public byte Race { get; set; }
+        public int SpawnFlags { get; set; }
+
+        /// <summary>Raw Face model ID for diagnostics only; luopan Face values vary by Geocolure spell.</summary>
+        public uint DiscriminatorValue { get; set; }
+
+        public LuopanState Classification { get; set; } = LuopanState.Unknown;
+
+        public static PetSnapshot ConfirmedNoPet()
+        {
+            return new PetSnapshot
+            {
+                IsReadValid = true,
+                Classification = LuopanState.NoPet,
+            };
+        }
+
+        public static PetSnapshot Unreadable(int entityIndex = 0)
+        {
+            return new PetSnapshot
+            {
+                IsReadValid = false,
+                EntityIndex = entityIndex,
+                Classification = LuopanState.Unknown,
+            };
+        }
+
+        public static PetSnapshot FromEntity(EntityInfo entity)
+        {
+            if (entity == null)
+            {
+                return Unreadable();
+            }
+
+            bool isValid = entity.ServerId != 0;
+            bool isLuopan = isValid && entity.Type == 2
+                && string.Equals(entity.Name, "Luopan", StringComparison.OrdinalIgnoreCase);
+            return new PetSnapshot
+            {
+                IsReadValid = isValid,
+                EntityIndex = entity.Index,
+                ServerId = entity.ServerId,
+                Name = entity.Name ?? string.Empty,
+                HealthPercent = entity.HealthPercent,
+                Position = new Vector3(entity.X, entity.Y, entity.Z),
+                EntityType = entity.Type,
+                Race = entity.Race,
+                SpawnFlags = entity.SpawnFlags,
+                DiscriminatorValue = entity.Face,
+                Classification = !isValid ? LuopanState.Unknown
+                    : isLuopan ? LuopanState.VerifiedLuopan : LuopanState.OtherPet,
+            };
+        }
+    }
+
     /// <summary>
     /// One consistent read of everything the engine needs for a decision tick.
     /// Built once per tick by <see cref="GameStateService"/> and shared by all modules.
@@ -188,13 +262,19 @@ namespace CurePlease.Core
         /// </summary>
         public EntityStatus MonitoredStatus { get; set; }
 
-        /// <summary>The local player's pet entity index; 0 when no pet (e.g. no luopan) is out.</summary>
+        /// <summary>Monitored process target resolved by server ID in the PL's entity array; null when unavailable.</summary>
+        public EntityInfo MonitoredTarget { get; set; }
+
+        /// <summary>Fail-safe pet data for the GEO state machine; unreadable before the first successful pet read.</summary>
+        public PetSnapshot Pet { get; set; } = PetSnapshot.Unreadable();
+
+        /// <summary>Legacy compatibility field; GEO decisions use <see cref="Pet"/>.</summary>
         public ushort PetIndex { get; set; }
 
-        /// <summary>Pet health percent (0..100); 0 when no pet or unreadable.</summary>
+        /// <summary>Legacy compatibility field; GEO decisions use <see cref="Pet"/>.</summary>
         public byte PetHealthPercent { get; set; }
 
-        /// <summary>Pet distance from the local player in yalms; 0 when no pet or unreadable.</summary>
+        /// <summary>Legacy compatibility field; GEO decisions use <see cref="Pet"/>.</summary>
         public float PetDistance { get; set; }
 
         /// <summary>

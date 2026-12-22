@@ -37,7 +37,7 @@ namespace CurePlease.Settings.Pages
 
         public string Name { get; }
         public string Spell { get; }
-        public string DisplayName => Name.Replace('_', ' ');
+        public string DisplayName => Name == "Zombie" ? "Zombie (ST20)" : Name.Replace('_', ' ');
 
         public bool IsChecked
         {

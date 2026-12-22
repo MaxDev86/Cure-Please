@@ -5,7 +5,7 @@
         <StackPanel Margin="12">
 
             <TextBlock Text="Priorities" FontWeight="Bold" FontSize="14"/>
-            <TextBlock Text="Every engine tick scores every action it could take right now and performs the highest-scoring one. These numbers tune that scoring — raise a score to make that kind of action win more often. Defaults put emergency work (debuffs, cures) far above upkeep (songs, buffs, stances)."
+            <TextBlock Text="Every engine tick scores every action it could take right now and performs the highest-scoring one. Emergency cures at or below the Healing page's emergency-HP threshold are the exception: they go before every non-emergency action. These numbers tune ordinary scoring — raise a score to make that kind of action win more often. Defaults put urgent work (debuffs, cures) far above upkeep (songs, buffs, stances)."
                        TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
 
             <!-- Member priority -->

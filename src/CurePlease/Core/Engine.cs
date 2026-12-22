@@ -49,14 +49,36 @@ namespace CurePlease.Core
         public int StepId { get; set; } = -1;
         public Guid AttemptId { get; set; }
 
+        /// <summary>Stable entity ID for opt-in fresh pre-dispatch validation; zero disables validation.</summary>
+        public uint TargetServerId { get; set; }
+
+        /// <summary>Zone in which the target was resolved; negative disables the zone check.</summary>
+        public int ExpectedZoneId { get; set; } = -1;
+
+        /// <summary>Maximum fresh 3D target distance in yalms.</summary>
+        public float MaxRangeYalms { get; set; }
+
+        /// <summary>Resource valid-target bitmask used to verify the resolved entity category.</summary>
+        public int ValidTargetsMask { get; set; }
+
+        /// <summary>Optional related entity for module-specific dispatch correlation (GEO hate enemy, luopan, or Entrust recipient).</summary>
+        public uint RelatedTargetServerId { get; set; }
+
+        /// <summary>Display name associated with <see cref="RelatedTargetServerId"/>.</summary>
+        public string RelatedTargetName { get; set; }
+
         /// <summary>
         /// Life-or-death candidate (cure target at/below CureSettings.IntentEmergencyHpPercent):
-        /// may consume another module's claimed stratagem buff — the claim owner re-preps.
+        /// wins arbitration over non-emergency actions and may consume another module's
+        /// claimed stratagem buff — the claim owner re-preps.
         /// </summary>
         public bool IsEmergency { get; set; }
 
         /// <summary>Debuff this action is intended to remove (0 = not a removal).</summary>
         public StatusEffect RemovalBuff { get; set; }
+
+        /// <summary>Member whose missing buff prompted a coverage-repair cast.</summary>
+        public string CoverageRepairTarget { get; set; }
     }
 
     /// <summary>
@@ -144,6 +166,9 @@ namespace CurePlease.Core
         private bool _wasDead;
         private bool _deferredForMovement;
         private DateTime _lastMovementDeferralLogUtc = DateTime.MinValue;
+        private readonly Dictionary<string, DateTime> _targetValidationLogs =
+            new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        private static readonly TimeSpan TargetValidationLogInterval = TimeSpan.FromSeconds(15);
         private readonly SpellCircuitBreaker _spellCircuitBreaker = new SpellCircuitBreaker();
 
         public Engine(GameStateService state, CastingService casting, SettingsService settings)
@@ -225,6 +250,7 @@ namespace CurePlease.Core
             _intents.Clear();
             _unresolvedEmergency = null;
             _spellCircuitBreaker.Reset();
+            _targetValidationLogs.Clear();
             Follow.Reset();
             foreach (IDecisionModule module in _modules)
             {
@@ -252,6 +278,7 @@ namespace CurePlease.Core
             _intents.Clear();
             _unresolvedEmergency = null;
             _spellCircuitBreaker.Reset();
+            _targetValidationLogs.Clear();
             foreach (IDecisionModule module in _modules)
             {
                 try
@@ -464,6 +491,7 @@ namespace CurePlease.Core
                 if (_state.PlayerDataUnavailable)
                 {
                     _spellCircuitBreaker.Reset();
+                    _targetValidationLogs.Clear();
                     SnapshotReady?.Invoke(null);
                     return;
                 }
@@ -574,6 +602,10 @@ namespace CurePlease.Core
                     for (int i = before; i < candidates.Count; i++)
                     {
                         candidates[i].OwnerModule = module.Name;
+                        if (module.Name == "Geomancer")
+                        {
+                            candidates[i].AttemptId = Guid.NewGuid();
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -648,6 +680,18 @@ namespace CurePlease.Core
 
             _deferredForMovement = false;
 
+            if (!TryValidateCandidateTarget(best, out string validationReason))
+            {
+                LogTargetValidationSkipped(best, validationReason);
+                return;
+            }
+
+            if (!TrySelectExactEnemyTarget(best, out validationReason))
+            {
+                LogTargetValidationSkipped(best, validationReason);
+                return;
+            }
+
             foreach (IDecisionModule module in _modules)
             {
                 try
@@ -668,16 +712,18 @@ namespace CurePlease.Core
                 ? await _casting.UseItemAsync(best.ActionName, best.TargetName, ct).ConfigureAwait(false)
                 : best.IsJobAbility
                     ? await _casting.JobAbilityAsync(best.ActionName, best.TargetName, ct, best.PrepBuff).ConfigureAwait(false)
-                    : await _casting.CastAsync(best.ActionName, best.TargetName, ct,
+                    : await _casting.CastAsync(best.ActionName,
+                        RequiresExactEnemyTarget(best) ? "<t>" : best.TargetName, ct,
                         TimeSpan.FromSeconds(settings.General.CastGracePeriodSeconds)).ConfigureAwait(false);
-            if (ct.IsCancellationRequested || result.Outcome == CastOutcome.Cancelled)
-            {
-                return;
-            }
-
             result.PlanId = best.PlanId;
             result.StepId = best.StepId;
             result.AttemptId = best.AttemptId;
+            if (ct.IsCancellationRequested || result.Outcome == CastOutcome.Cancelled)
+            {
+                result.Outcome = CastOutcome.Cancelled;
+                NotifyGeoCancelled(best, result);
+                return;
+            }
 
             RaiseLog(string.Format("[{0:0.0}] {1} — {2}{3}", best.Score, best.Description, result.Outcome,
                 result.Detail.Length > 0 ? " (" + result.Detail + ")" : string.Empty));
@@ -710,6 +756,234 @@ namespace CurePlease.Core
             ActionExecuted?.Invoke(result);
         }
 
+        private static bool RequiresExactEnemyTarget(ActionCandidate candidate)
+        {
+            return candidate.OwnerModule == "Geomancer" && !candidate.IsJobAbility
+                && candidate.Category != ActionCategory.Item && (candidate.ValidTargetsMask & 32) != 0;
+        }
+
+        private bool TrySelectExactEnemyTarget(ActionCandidate candidate, out string reason)
+        {
+            reason = null;
+            if (!RequiresExactEnemyTarget(candidate))
+            {
+                return true;
+            }
+
+            if (candidate.TargetServerId == 0)
+            {
+                reason = "TargetSelectionMissingServerId";
+                return false;
+            }
+
+            if (_state.GetCurrentTargetServerId() == candidate.TargetServerId)
+            {
+                return true;
+            }
+
+            EntityInfo target = _state.FindEntityByServerId(candidate.TargetServerId);
+            if (target == null || target.Index <= 0)
+            {
+                reason = "TargetSelectionUnavailable";
+                return false;
+            }
+
+            if (!_state.SetTargetByIndex(target.Index))
+            {
+                reason = "TargetSelectionFailed";
+                return false;
+            }
+
+            if (_state.GetCurrentTargetServerId() != candidate.TargetServerId)
+            {
+                reason = "TargetSelectionMismatch";
+                return false;
+            }
+
+            return true;
+        }
+
+        private bool TryValidateCandidateTarget(ActionCandidate candidate, out string reason)
+        {
+            reason = null;
+            if (candidate.TargetServerId == 0)
+            {
+                return true;
+            }
+
+            if (candidate.MaxRangeYalms <= 0 || float.IsNaN(candidate.MaxRangeYalms)
+                || float.IsInfinity(candidate.MaxRangeYalms))
+            {
+                reason = "InvalidTargetValidationMetadata";
+                return false;
+            }
+
+            if (!_state.TryGetLocalPlayerPosition(out int zoneId, out float px, out float py, out float pz))
+            {
+                reason = "PlayerPositionUnavailable";
+                return false;
+            }
+
+            if (candidate.ExpectedZoneId >= 0 && zoneId != candidate.ExpectedZoneId)
+            {
+                reason = "TargetZoneChanged";
+                return false;
+            }
+
+            EntityInfo target = _state.FindEntityByServerId(candidate.TargetServerId);
+            if (target == null || target.ServerId != candidate.TargetServerId)
+            {
+                reason = "TargetUnavailable";
+                return false;
+            }
+
+            if (!IsAliveAndActive(target))
+            {
+                reason = "TargetNotAlive";
+                return false;
+            }
+
+            if (candidate.ValidTargetsMask != 0 && !MatchesValidTargets(target, candidate.ValidTargetsMask))
+            {
+                reason = "TargetTypeMismatch";
+                return false;
+            }
+
+            float distance = Distance3D(px, py, pz, target.X, target.Y, target.Z);
+            if (float.IsNaN(distance) || float.IsInfinity(distance))
+            {
+                reason = "TargetPositionUnavailable";
+                return false;
+            }
+
+            if (distance > candidate.MaxRangeYalms)
+            {
+                reason = "TargetOutOfRange (" + distance.ToString("0.0") + " > "
+                    + candidate.MaxRangeYalms.ToString("0.0") + " yalms)";
+                return false;
+            }
+
+            if (!candidate.IsJobAbility && candidate.Category != ActionCategory.Item
+                && (candidate.ValidTargetsMask & 32) != 0
+                && !candidate.TargetName.StartsWith("<", StringComparison.Ordinal))
+            {
+                IReadOnlyList<EntityInfo> namesakes = _state.FindEntitiesByName(candidate.TargetName);
+                if (namesakes == null)
+                {
+                    reason = "TargetReadFailed";
+                    return false;
+                }
+
+                int ambiguousCount = 0;
+                foreach (EntityInfo other in namesakes)
+                {
+                    if (!IsAliveAndActive(other)
+                        || (other.SpawnFlags & (int)EntitySpawnFlags.Monster) == 0)
+                    {
+                        continue;
+                    }
+
+                    float namesakeDistance = Distance3D(px, py, pz, other.X, other.Y, other.Z);
+                    if (float.IsNaN(namesakeDistance) || float.IsInfinity(namesakeDistance))
+                    {
+                        reason = "TargetReadFailed";
+                        return false;
+                    }
+
+                    if (namesakeDistance <= candidate.MaxRangeYalms)
+                    {
+                        ambiguousCount++;
+                    }
+                }
+
+                if (ambiguousCount > 1)
+                {
+                    reason = "AmbiguousDuplicateEnemyName";
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsAliveAndActive(EntityInfo entity)
+        {
+            return entity.HealthPercent > 0
+                && entity.Status != (uint)EntityStatus.Dead
+                && entity.Status != (uint)EntityStatus.DeadEngaged;
+        }
+
+        private static bool MatchesValidTargets(EntityInfo target, int validTargets)
+        {
+            bool monster = (target.SpawnFlags & (int)EntitySpawnFlags.Monster) != 0;
+            if (monster)
+            {
+                return (validTargets & 32) != 0;
+            }
+
+            bool player = target.Type == (byte)EntityTypes.Player
+                || (target.SpawnFlags & (int)EntitySpawnFlags.Player) != 0;
+            if (player)
+            {
+                return (validTargets & 15) != 0;
+            }
+
+            if ((target.SpawnFlags & (int)EntitySpawnFlags.Npc) != 0)
+            {
+                return (validTargets & 16) != 0;
+            }
+
+            return (target.SpawnFlags & (int)EntitySpawnFlags.Object) != 0 && (validTargets & 64) != 0;
+        }
+
+        private static float Distance3D(float ax, float ay, float az, float bx, float by, float bz)
+        {
+            double dx = ax - bx;
+            double dy = ay - by;
+            double dz = az - bz;
+            return (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        }
+
+        private void LogTargetValidationSkipped(ActionCandidate candidate, string reason)
+        {
+            string key = candidate.ActionName + "|" + candidate.TargetName + "|" + candidate.TargetServerId + "|" + reason;
+            DateTime now = DateTime.UtcNow;
+            if (_targetValidationLogs.TryGetValue(key, out DateTime logged)
+                && now - logged < TargetValidationLogInterval)
+            {
+                return;
+            }
+
+            _targetValidationLogs[key] = now;
+            RaiseLog("Pre-dispatch validation skipped " + candidate.Description + ": " + reason);
+        }
+
+        private void NotifyGeoCancelled(ActionCandidate candidate, CastResult result)
+        {
+            if (candidate.OwnerModule != "Geomancer")
+            {
+                return;
+            }
+
+            foreach (IDecisionModule module in _modules)
+            {
+                if (module.Name != candidate.OwnerModule)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    module.OnActionExecuted(candidate, result);
+                }
+                catch (Exception ex)
+                {
+                    RaiseLog(module.Name + " cancellation feedback error: " + ex.GetType().Name + ": " + ex.Message);
+                    Serilog.Log.Error(ex, "Module {Module} cancellation feedback failed", module.Name);
+                }
+            }
+        }
+
         private static bool NeedsCastDiagnostics(CastResult result)
         {
             return result.Outcome == CastOutcome.Unknown || result.Outcome == CastOutcome.Timeout
@@ -719,6 +993,12 @@ namespace CurePlease.Core
 
         private void LogCastDiagnostics(GameSnapshot snapshot, ActionCandidate action, CastResult result)
         {
+            GameSnapshot fresh = _state.TakeSnapshot();
+            if (fresh?.Player != null)
+            {
+                snapshot = fresh;
+            }
+
             PlayerState pl = snapshot.Player;
             string targetName = action.TargetName == "<me>" ? pl.Name : action.TargetName;
             PartyMemberState member = snapshot.PartyMembers.FirstOrDefault(m =>
@@ -731,10 +1011,13 @@ namespace CurePlease.Core
                     : _state.FindEntityByName(targetName);
             float distance = member != null ? _state.GetEntityDistance(member.TargetIndex)
                 : entity != null ? _state.GetEntityDistance((uint)entity.Index) : 0;
-            string targetPosition = entity != null
-                ? ", XYZ=(" + entity.X.ToString("0.00") + ", " + entity.Y.ToString("0.00") + ", "
-                    + entity.Z.ToString("0.00") + "), cached distance=" + entity.Distance.ToString("0.00") + " yalms"
-                : ", XYZ=unavailable";
+            string targetPosition = self
+                ? ", XYZ=(" + pl.X.ToString("0.00") + ", " + pl.Y.ToString("0.00") + ", "
+                    + pl.Z.ToString("0.00") + "), cached distance=0.00 yalms"
+                : entity != null
+                    ? ", XYZ=(" + entity.X.ToString("0.00") + ", " + entity.Y.ToString("0.00") + ", "
+                        + entity.Z.ToString("0.00") + "), cached distance=" + entity.Distance.ToString("0.00") + " yalms"
+                    : ", XYZ=unavailable";
             string targetState = member != null
                 ? "active=" + member.Active + ", HP=" + member.CurrentHPP + "%, server id=" + member.ServerId
                     + ", entity index=" + member.EntityIndex + ", target index=" + member.TargetIndex
@@ -743,7 +1026,7 @@ namespace CurePlease.Core
                     ? "server id=" + entity.ServerId + ", entity index=" + entity.Index + ", entity status=" + entity.Status
                         + ", distance=" + distance.ToString("0.0") + " yalms" + targetPosition
                     : self
-                        ? "self server id=" + pl.ServerId
+                        ? "self server id=" + pl.ServerId + targetPosition
                         : "target not present in party/entity data";
 
             EliteAPI.ISpell spell = action.IsJobAbility || action.Category == ActionCategory.Item

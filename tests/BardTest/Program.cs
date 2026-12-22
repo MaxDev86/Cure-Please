@@ -67,12 +67,28 @@ namespace BardTest
 
         public override EntityInfo FindEntityByName(string name)
         {
-            return name != null && Entities.TryGetValue(name, out EntityInfo e) ? e : null;
+            return name != null ? Entities.Values.FirstOrDefault(e => EntityNamesEqual(e.Name, name)) : null;
         }
 
         public override EntityInfo FindEntityByIndex(int index)
         {
             return EntitiesByIndex.TryGetValue(index, out EntityInfo e) ? e : null;
+        }
+
+        public override EntityInfo FindEntityByServerId(uint serverId)
+        {
+            return serverId != 0
+                ? EntitiesByIndex.Values.FirstOrDefault(e => e.ServerId == serverId)
+                : null;
+        }
+
+        public override IReadOnlyList<EntityInfo> FindEntitiesByName(string name)
+        {
+            return Entities.Values.Concat(EntitiesByIndex.Values)
+                .Where(e => name != null && EntityNamesEqual(e.Name, name))
+                .GroupBy(e => e.Index)
+                .Select(g => g.First())
+                .ToList();
         }
 
         /// <summary>Fallback distance returned by GetDistanceBetweenEntities.</summary>
@@ -168,6 +184,9 @@ namespace BardTest
         public float LastFollowY;
         public float LastFollowZ;
         public List<int> SetTargetCalls = new List<int>();
+        public uint CurrentTargetServerId;
+        public bool SetTargetResult = true;
+        public override uint GetCurrentTargetServerId() => CurrentTargetServerId;
 
         public override bool IsAutoFollowActive() => AutoFollowActive;
         public override bool SetAutoFollowInfo(int entityIndex, uint serverId)
@@ -193,7 +212,13 @@ namespace BardTest
         public override bool SetTargetByIndex(int entityIndex)
         {
             SetTargetCalls.Add(entityIndex);
-            return true;
+            if (SetTargetResult)
+            {
+                CurrentTargetServerId = entityIndex == 0 ? 0
+                    : EntitiesByIndex.TryGetValue(entityIndex, out EntityInfo target) ? target.ServerId : 0;
+            }
+
+            return SetTargetResult;
         }
 
         /// <summary>Cast bar read; -1 = detached (default), 1 = idle.</summary>
@@ -206,6 +231,16 @@ namespace BardTest
         }
         public override bool RefreshPlayerMovement() => true;
         public override GameSnapshot TakeSnapshot() => NextSnapshot;
+        public bool LocalPositionAvailable = true;
+        public override bool TryGetLocalPlayerPosition(out int zoneId, out float x, out float y, out float z)
+        {
+            PlayerState player = NextSnapshot?.Player;
+            zoneId = player?.ZoneId ?? 0;
+            x = player?.X ?? 0;
+            y = player?.Y ?? 0;
+            z = player?.Z ?? 0;
+            return LocalPositionAvailable && player != null;
+        }
         public override uint GetCurrentHp() => NextSnapshot?.Player?.HP ?? 0;
         public override uint GetCurrentHpMax() => NextSnapshot?.Player?.HPMax ?? 0;
 
@@ -372,24 +407,37 @@ namespace BardTest
             string monitored = null,
             EntityStatus monitoredStatus = EntityStatus.Idle)
         {
+            PetSnapshot pet = petIndex == 0 ? PetSnapshot.ConfirmedNoPet() : PetSnapshot.FromEntity(new EntityInfo
+            {
+                Index = petIndex,
+                ServerId = 9000u + petIndex,
+                Name = "Luopan",
+                HealthPercent = petHp,
+                Type = 2,
+                SpawnFlags = (int)EntitySpawnFlags.Monster,
+                Status = 1,
+                X = petDistance,
+            });
             return new GameSnapshot
             {
                 Timestamp = DateTime.UtcNow,
                 Player = new PlayerState
                 {
-                    Name = "Altgeo",
+                    Name = "Altgeo", ServerId = 777,
                     HP = 1000, HPP = 100, MP = 800, MPMax = 800,
                     MainJob = 21, MainJobLevel = 99,
                     ZoneId = 0,
                     EntityStatus = engaged ? EntityStatus.Engaged : EntityStatus.Idle,
                     Buffs = plBuffs,
                 },
+                Pet = pet,
                 PetIndex = petIndex,
                 PetHealthPercent = petHp,
                 PetDistance = petDistance,
                 MonitoredName = monitored,
                 MonitoredStatus = monitoredStatus,
                 TargetId = engaged ? 555u : 0,
+                TargetIndex = engaged ? 50u : 0,
                 TargetName = engaged ? "Lust Lydia" : string.Empty,
                 TargetHpp = (byte)(engaged ? 80 : 0),
             };
@@ -403,11 +451,157 @@ namespace BardTest
             return s;
         }
 
+        private static void PrepareGeoEntities(FakeState state, GameSnapshot snapshot, CurePleaseSettings settings)
+        {
+            PlayerState pl = snapshot.Player;
+            var playerNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { pl.Name, "Ally", "Self" };
+            if (!string.IsNullOrEmpty(snapshot.MonitoredName))
+            {
+                playerNames.Add(snapshot.MonitoredName);
+            }
+
+            if (!string.IsNullOrWhiteSpace(settings.Geo.EnmityPlayerName))
+            {
+                playerNames.Add(settings.Geo.EnmityPlayerName);
+            }
+
+            foreach (PartyMemberState member in snapshot.PartyMembers)
+            {
+                playerNames.Add(member.Name);
+            }
+
+            foreach (EntityInfo entity in state.Entities.Values.Concat(state.EntitiesByIndex.Values).Distinct().ToList())
+            {
+                if (entity.ServerId == 0)
+                {
+                    entity.ServerId = (uint)(10000 + entity.Index);
+                }
+
+                if (entity.HealthPercent == 0 && entity.Status != (uint)EntityStatus.Dead
+                    && entity.Status != (uint)EntityStatus.DeadEngaged)
+                {
+                    entity.HealthPercent = 100;
+                }
+
+                if (entity.SpawnFlags == 0)
+                {
+                    bool player = playerNames.Contains(entity.Name);
+                    entity.SpawnFlags = (int)(player ? EntitySpawnFlags.Player : EntitySpawnFlags.Monster);
+                    entity.Type = player ? (byte)EntityTypes.Player : (byte)2;
+                }
+            }
+
+            var self = new EntityInfo
+            {
+                Index = 10, ServerId = pl.ServerId, Name = pl.Name, HealthPercent = (byte)pl.HPP,
+                Type = (byte)EntityTypes.Player, SpawnFlags = (int)EntitySpawnFlags.Player,
+                Status = (uint)pl.EntityStatus, X = pl.X, Y = pl.Y, Z = pl.Z,
+            };
+            state.Entities[pl.Name] = self;
+            state.EntitiesByIndex[self.Index] = self;
+
+            if (snapshot.TargetId != 0 && !state.EntitiesByIndex.Values.Any(e => e.ServerId == snapshot.TargetId))
+            {
+                var target = new EntityInfo
+                {
+                    Index = (int)snapshot.TargetIndex, ServerId = snapshot.TargetId, Name = snapshot.TargetName,
+                    HealthPercent = snapshot.TargetHpp, Type = 2, SpawnFlags = (int)EntitySpawnFlags.Monster,
+                    Status = (uint)EntityStatus.Engaged,
+                };
+                state.EntitiesByIndex[target.Index] = target;
+            }
+
+            if (!string.IsNullOrEmpty(snapshot.MonitoredName))
+            {
+                var monitored = new EntityInfo
+                {
+                    Index = 70, ServerId = 700, Name = snapshot.MonitoredName, HealthPercent = 100,
+                    Type = (byte)EntityTypes.Player, SpawnFlags = (int)EntitySpawnFlags.Player,
+                    Status = (uint)snapshot.MonitoredStatus,
+                };
+                state.Entities[monitored.Name] = monitored;
+                state.EntitiesByIndex[monitored.Index] = monitored;
+            }
+
+            if (snapshot.MonitoredTarget != null)
+            {
+                state.EntitiesByIndex[snapshot.MonitoredTarget.Index] = snapshot.MonitoredTarget;
+            }
+
+            foreach (PartyMemberState member in snapshot.PartyMembers.Where(m => m.Active))
+            {
+                if (!state.Entities.TryGetValue(member.Name, out EntityInfo memberEntity))
+                {
+                    memberEntity = new EntityInfo
+                    {
+                        Index = member.TargetIndex != 0 ? (int)member.TargetIndex : 80 + member.MemberNumber,
+                        ServerId = member.ServerId != 0 ? member.ServerId : 800u + member.MemberNumber,
+                        Name = member.Name,
+                        Type = (byte)EntityTypes.Player, SpawnFlags = (int)EntitySpawnFlags.Player,
+                    };
+                }
+
+                memberEntity.HealthPercent = member.CurrentHPP;
+                memberEntity.Status = member.CurrentHP > 0 ? (uint)EntityStatus.Idle : (uint)EntityStatus.Dead;
+                state.Entities[member.Name] = memberEntity;
+                state.EntitiesByIndex[memberEntity.Index] = memberEntity;
+            }
+        }
+
         private static List<ActionCandidate> GeoTick(GeoModule m, GameSnapshot snap, CurePleaseSettings settings)
         {
+            var stateField = typeof(GeoModule).GetField("_state", System.Reflection.BindingFlags.NonPublic
+                | System.Reflection.BindingFlags.Instance);
+            if (stateField.GetValue(m) is FakeState state)
+            {
+                PrepareGeoEntities(state, snap, settings);
+            }
+
             var list = new List<ActionCandidate>();
             m.AddCandidates(snap, settings, list);
+            foreach (ActionCandidate candidate in list)
+            {
+                candidate.OwnerModule = m.Name;
+                candidate.AttemptId = Guid.NewGuid();
+            }
+
             return list;
+        }
+
+        private static void SetGeoNow(GeoModule module, DateTime now)
+        {
+            typeof(GeoModule).GetField("_now", System.Reflection.BindingFlags.NonPublic
+                | System.Reflection.BindingFlags.Instance).SetValue(module, (Func<DateTime>)(() => now));
+        }
+
+        private static T GeoPrivate<T>(GeoModule module, string field)
+        {
+            return (T)typeof(GeoModule).GetField(field, System.Reflection.BindingFlags.NonPublic
+                | System.Reflection.BindingFlags.Instance).GetValue(module);
+        }
+
+        private static void GeoComplete(GeoModule module, ActionCandidate candidate, CastResult result)
+        {
+            module.OnActionDispatched(candidate);
+            module.OnActionExecuted(candidate, result);
+        }
+
+        private static bool ValidateEngineTarget(Engine engine, ActionCandidate candidate, out string reason)
+        {
+            var method = typeof(Engine).GetMethod("TryValidateCandidateTarget",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            object[] arguments = { candidate, null };
+            bool valid = (bool)method.Invoke(engine, arguments);
+            reason = (string)arguments[1];
+            return valid;
+        }
+
+        private static void RunEngineTick(Engine engine)
+        {
+            var method = typeof(Engine).GetMethod("Tick",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            ((Task)method.Invoke(engine, new object[] { System.Threading.CancellationToken.None }))
+                .GetAwaiter().GetResult();
         }
 
         private static GameSnapshot SchSnapshot(short[] plBuffs, uint mp = 800, uint mpMax = 800, byte mainJob = 20)
@@ -453,12 +647,12 @@ namespace BardTest
 
         private static CastResult Failed(ActionCandidate c, CastOutcome outcome)
         {
-            return new CastResult { Outcome = outcome, SpellName = c.ActionName, TargetName = c.TargetName };
+            return new CastResult { Outcome = outcome, SpellName = c.ActionName, TargetName = c.TargetName, AttemptId = c.AttemptId };
         }
 
         private static CastResult Success(ActionCandidate c)
         {
-            return new CastResult { Outcome = CastOutcome.Success, SpellName = c.ActionName, TargetName = c.TargetName };
+            return new CastResult { Outcome = CastOutcome.Success, SpellName = c.ActionName, TargetName = c.TargetName, AttemptId = c.AttemptId };
         }
 
         private static void ExpireRemovalVerification(DebuffModule module)
@@ -486,15 +680,1135 @@ namespace BardTest
             }
         }
 
-        /// <summary>Clears GEO's 15 s genuine-failure backoff so time-dependent paths can be tested without sleeping.</summary>
+        /// <summary>Clears GEO retry windows so time-dependent paths can be tested without sleeping.</summary>
         private static void ClearGeoBackoff(GeoModule m)
         {
-            var field = typeof(GeoModule).GetField("_lastAttempt", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var field = typeof(GeoModule).GetField("_retryUntil", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
             ((System.Collections.IDictionary)field.GetValue(m)).Clear();
+        }
+
+        private static void RunGeoPhase3AcceptanceTests()
+        {
+            void SetField<T>(GeoModule module, string name, T value)
+            {
+                typeof(GeoModule).GetField(name, System.Reflection.BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags.Instance).SetValue(module, value);
+            }
+
+            T Field<T>(GeoModule module, string name) => GeoPrivate<T>(module, name);
+
+            T Member<T>(object instance, string name)
+            {
+                return instance == null ? default : (T)instance.GetType().GetProperty(name).GetValue(instance);
+            }
+
+            GameSnapshot PartySnapshot(short[] buffs)
+            {
+                GameSnapshot snap = GeoSnapshot(buffs);
+                snap.PartyMembers = new List<PartyMemberState>
+                {
+                    new PartyMemberState
+                    {
+                        Active = true, Name = "Ally", CurrentHP = 500, CurrentHPP = 100,
+                        Zone = 0, PartyIndex = 0, TargetIndex = 42,
+                    },
+                };
+                return snap;
+            }
+
+            PetSnapshot Luopan(uint serverId = 9100, byte hp = 100, float x = 0)
+            {
+                return PetSnapshot.FromEntity(new EntityInfo
+                {
+                    Index = 100, ServerId = serverId, Name = "Luopan", HealthPercent = hp,
+                    Type = 2, SpawnFlags = (int)EntitySpawnFlags.Monster, Status = 1, X = x,
+                });
+            }
+
+            FakeState HateState(uint enemyId = 999)
+            {
+                var state = new FakeState();
+                state.SpellValidTargets["Geo-Frailty"] = 32;
+                state.Entities["Ally"] = new EntityInfo { Index = 100, Name = "Ally", Status = 1, TargetIndex = 500 };
+                state.EntitiesByIndex[500] = new EntityInfo
+                {
+                    Index = 500, ServerId = enemyId, Name = "Lust Lydia", HealthPercent = 100,
+                    Type = 2, SpawnFlags = (int)EntitySpawnFlags.Monster, Status = 1,
+                };
+                return state;
+            }
+
+            CurePleaseSettings HateSettings(Action<GeoSettings> tune = null)
+            {
+                return GeoSettingsOf(g =>
+                {
+                    g.LuopanEnabled = true;
+                    g.GeoSpell = "Geo-Frailty";
+                    g.EnmityAssist = true;
+                    g.EnmityPlayerName = "Ally";
+                    tune?.Invoke(g);
+                });
+            }
+
+            // 1. Main and sub GEO both work; off-GEO remains inert.
+            {
+                var settings = GeoSettingsOf(g => g.IndiSpell = "Indi-Fury");
+                GameSnapshot main = GeoSnapshot(new short[0]);
+                GameSnapshot sub = GeoSnapshot(new short[0]);
+                sub.Player.MainJob = 3;
+                sub.Player.SubJob = 21;
+                GameSnapshot off = GeoSnapshot(new short[0]);
+                off.Player.MainJob = 3;
+                Check(GeoTick(new GeoModule(new FakeState()), main, settings).Count == 1
+                    && GeoTick(new GeoModule(new FakeState()), sub, settings).Count == 1
+                    && GeoTick(new GeoModule(new FakeState()), off, settings).Count == 0,
+                    "GEOP3-01 main/sub GEO capability gate");
+            }
+
+            // 2. Another pet cannot be managed as a luopan.
+            {
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; });
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                snap.Pet = PetSnapshot.FromEntity(new EntityInfo
+                {
+                    Index = 100, ServerId = 9100, Name = "Carbuncle", HealthPercent = 20, Type = 2,
+                });
+                Check(GeoTick(new GeoModule(new FakeState()), snap, settings).Count == 0,
+                    "GEOP3-02 OtherPet blocks placement and management");
+            }
+
+            // 3. Unknown pet data blocks destructive work.
+            {
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; });
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                snap.Pet = PetSnapshot.Unreadable(100);
+                Check(GeoTick(new GeoModule(new FakeState()), snap, settings).Count == 0,
+                    "GEOP3-03 Unknown pet state blocks placement and management");
+            }
+
+            // 4. BoG lowers the healthy-pet threshold from 90% to 45%.
+            {
+                var settings = GeoSettingsOf(g =>
+                {
+                    g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; g.UseLifeCycle = false;
+                    g.UseDematerialize = true;
+                });
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                snap.Pet = Luopan(hp: 50);
+                Check(GeoTick(new GeoModule(new FakeState()), snap, settings).Count == 0,
+                    "GEOP3-04a normal luopan at 50% is below the management threshold");
+                var module = new GeoModule(new FakeState());
+                SetField(module, "_lastLuopanServerId", 9100u);
+                SetField(module, "_currentLuopanSpawnedWithBoG", true);
+                var cands = GeoTick(module, snap, settings);
+                Check(cands.Count == 1 && cands[0].ActionName == "Dematerialize",
+                    "GEOP3-04b dispatch-recorded BoG luopan at 50% is manageable");
+            }
+
+            // 5. An unavailable blocking hate probe fails closed, then recovers.
+            {
+                var state = HateState();
+                state.SpellMpCosts["Cure"] = 9999;
+                var module = new GeoModule(state);
+                var settings = HateSettings();
+                Check(GeoTick(module, GeoSnapshot(new short[0]), settings).Count == 0,
+                    "GEOP3-05a failed hate probe blocks offensive placement");
+                state.SpellMpCosts["Cure"] = 0;
+                var cands = GeoTick(module, GeoSnapshot(new short[0]), settings);
+                Check(cands.Count == 1 && cands[0].ActionName == "Cure",
+                    "GEOP3-05b hate becomes available without a lifecycle reset");
+            }
+
+            // 6. Interrupted Ecliptic Attrition retries after 1.5 seconds.
+            {
+                var settings = GeoSettingsOf(g =>
+                {
+                    g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; g.UseLifeCycle = false;
+                    g.UseEclipticAttrition = true;
+                });
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                snap.Pet = Luopan();
+                var module = new GeoModule(new FakeState());
+                DateTime now = DateTime.UtcNow;
+                SetGeoNow(module, now);
+                var cands = GeoTick(module, snap, settings);
+                GeoComplete(module, cands[0], Failed(cands[0], CastOutcome.Interrupted));
+                Check(GeoTick(module, snap, settings).Count == 0, "GEOP3-06a interrupted Ecliptic is briefly held");
+                SetGeoNow(module, now.AddSeconds(1.5));
+                cands = GeoTick(module, snap, settings);
+                Check(cands.Count == 1 && cands[0].ActionName == "Ecliptic Attrition",
+                    "GEOP3-06b Ecliptic retries after the transient window");
+            }
+
+            // 7. A rejected Geo cast neither creates spawn state nor session-disables.
+            {
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; });
+                var module = new GeoModule(new FakeState());
+                DateTime now = DateTime.UtcNow;
+                SetGeoNow(module, now);
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                var cands = GeoTick(module, snap, settings);
+                GeoComplete(module, cands[0], Failed(cands[0], CastOutcome.NotStarted));
+                Check(GeoTick(module, snap, settings).Count == 0
+                    && Field<object>(module, "_pendingGeoSpawn") == null, "GEOP3-07a rejected Geo has no spawn intent");
+                SetGeoNow(module, now.AddSeconds(1.5));
+                Check(GeoTick(module, snap, settings).Count == 1, "GEOP3-07b rejected Geo retries cleanly");
+            }
+
+            // 8. Entrust pre-validates the recipient's real position.
+            {
+                var state = new FakeState();
+                var settings = GeoSettingsOf(g =>
+                {
+                    g.UseEntrust = true; g.EntrustSpell = "Indi-Fury"; g.EntrustTarget = "Ally";
+                });
+                GameSnapshot snap = PartySnapshot(new short[0]);
+                PrepareGeoEntities(state, snap, settings);
+                state.Entities["Ally"].X = 30;
+                Check(GeoTick(new GeoModule(state), snap, settings).Count == 0,
+                    "GEOP3-08 out-of-range Entrust recipient is not offered");
+            }
+
+            // 9. Settings changes cannot redirect an existing intent without a lifecycle reset.
+            {
+                var state = new FakeState();
+                var module = new GeoModule(state);
+                var settings = GeoSettingsOf(g =>
+                {
+                    g.UseEntrust = true; g.EntrustSpell = "Indi-Fury"; g.EntrustTarget = "Ally";
+                });
+                GameSnapshot snap = PartySnapshot(new short[0]);
+                var cands = GeoTick(module, snap, settings);
+                GeoComplete(module, cands[0], Success(cands[0]));
+                settings.Geo.EntrustTarget = "Other";
+                snap.Player.Buffs = new short[] { 584 };
+                cands = GeoTick(module, snap, settings);
+                Check(cands.Count == 1 && cands[0].TargetName == "Ally",
+                    "GEOP3-09 mid-intent settings change preserves the bound recipient");
+            }
+
+            // 10. Named engagement and hate targets must match by exact server ID.
+            {
+                var state = HateState(999);
+                state.Entities["Named A"] = new EntityInfo
+                {
+                    Index = 600, ServerId = 6000, Name = "Named A", HealthPercent = 100,
+                    SpawnFlags = (int)EntitySpawnFlags.Monster, Status = 1,
+                };
+                var settings = HateSettings(g => g.EngagedTargetName = "Named A");
+                Check(GeoTick(new GeoModule(state), GeoSnapshot(new short[0]), settings).Count == 0,
+                    "GEOP3-10 hate/placement ID mismatch fails closed");
+            }
+
+            // 11. Zone and luopan-ID transitions clear only their intended state.
+            {
+                var module = new GeoModule(new FakeState());
+                SetField(module, "_lastLuopanServerId", 111u);
+                SetField(module, "_eclipticConfirmedOnLuopanServerId", 111u);
+                SetField(module, "_currentLuopanSpawnedWithBoG", true);
+                module.OnZoneChanged();
+                Check(Field<uint>(module, "_lastLuopanServerId") == 0
+                    && Field<uint>(module, "_eclipticConfirmedOnLuopanServerId") == 0
+                    && !Field<bool>(module, "_currentLuopanSpawnedWithBoG"), "GEOP3-11a zoning fully resets GEO");
+                SetField(module, "_lastLuopanServerId", 111u);
+                SetField(module, "_eclipticConfirmedOnLuopanServerId", 111u);
+                SetField(module, "_currentLuopanSpawnedWithBoG", true);
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                snap.Pet = Luopan(222);
+                GeoTick(module, snap, GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; }));
+                Check(Field<uint>(module, "_lastLuopanServerId") == 222
+                    && Field<uint>(module, "_eclipticConfirmedOnLuopanServerId") == 0
+                    && !Field<bool>(module, "_currentLuopanSpawnedWithBoG"), "GEOP3-11b new luopan ID resets per-pet metadata");
+            }
+
+            // 12. Full Circle success starts both removal and anti-loop cooldown windows.
+            {
+                var state = new FakeState();
+                var settings = GeoSettingsOf(g =>
+                {
+                    g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; g.UseLifeCycle = false;
+                });
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                snap.Pet = Luopan(x: 15);
+                var module = new GeoModule(state);
+                DateTime now = DateTime.UtcNow;
+                SetGeoNow(module, now);
+                GeoTick(module, snap, settings);
+                SetGeoNow(module, now.AddSeconds(2));
+                var cands = GeoTick(module, snap, settings);
+                GeoComplete(module, cands[0], Success(cands[0]));
+                SetGeoNow(module, now.AddSeconds(5));
+                Check(GeoTick(module, snap, settings).Count == 0, "GEOP3-12a pending removal suppresses repeat Full Circle");
+                SetGeoNow(module, now.AddSeconds(7.1));
+                Check(GeoTick(module, snap, settings).Count == 0, "GEOP3-12b removal timeout does not bypass cooldown");
+                SetGeoNow(module, now.AddSeconds(12));
+                cands = GeoTick(module, snap, settings);
+                Check(cands.Count == 1 && cands[0].ActionName == "Full Circle", "GEOP3-12c cooldown expires cleanly");
+            }
+
+            // 13. Losing arbitration leaves no active intent behind.
+            {
+                var module = new GeoModule(new FakeState());
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; });
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                var first = GeoTick(module, snap, settings);
+                Check(first.Count == 1 && Field<object>(module, "_activeAttempt") == null
+                    && Field<object>(module, "_pendingGeoSpawn") == null
+                    && GeoTick(module, snap, settings).Count == 1,
+                    "GEOP3-13 offered-but-not-dispatched candidates mutate no action intent");
+            }
+
+            // 14. Monitored targeting reconciles namesakes by server ID.
+            {
+                var state = new FakeState();
+                state.SpellValidTargets["Geo-Frailty"] = 32;
+                var first = new EntityInfo
+                {
+                    Index = 501, ServerId = 111, Name = "Same Name", HealthPercent = 100,
+                    SpawnFlags = (int)EntitySpawnFlags.Monster, Status = 1,
+                };
+                var second = new EntityInfo
+                {
+                    Index = 502, ServerId = 222, Name = "Same Name", HealthPercent = 100,
+                    SpawnFlags = (int)EntitySpawnFlags.Monster, Status = 1,
+                };
+                state.EntitiesByIndex[first.Index] = first;
+                state.EntitiesByIndex[second.Index] = second;
+                GameSnapshot snap = GeoSnapshot(new short[0], monitored: "Ally", monitoredStatus: EntityStatus.Engaged);
+                snap.MonitoredTarget = second;
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Frailty"; });
+                var cands = GeoTick(new GeoModule(state), snap, settings);
+                Check(cands.Count == 1 && cands[0].TargetServerId == 222,
+                    "GEOP3-14 same-name monitored target retains exact ID 222");
+            }
+
+            // 15. Blocking hate failure holds placement even with a valid enemy.
+            {
+                var state = HateState();
+                state.SpellMpCosts["Cure"] = 9999;
+                Check(GeoTick(new GeoModule(state), GeoSnapshot(new short[0]), HateSettings()).Count == 0,
+                    "GEOP3-15 fail-closed hate suppresses the initial bubble");
+            }
+
+            // 16. Periodic hate failure does not suppress survival management.
+            {
+                var state = HateState();
+                state.SpellMpCosts["Cure"] = 9999;
+                var module = new GeoModule(state);
+                SetField(module, "_lastHateEnemyServerId", 999u);
+                SetField(module, "_hateEstablishedForBubble", true);
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                snap.Pet = Luopan(hp: 20);
+                var cands = GeoTick(module, snap, HateSettings(g => g.EnmityRefreshSeconds = 1));
+                Check(cands.Count == 1 && cands[0].ActionName == "Life Cycle",
+                    "GEOP3-16 failed periodic hate still allows Life Cycle");
+            }
+
+            // 17. BoG is captured at dispatch, not sampled after the result.
+            {
+                var module = new GeoModule(new FakeState());
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; });
+                var cands = GeoTick(module, GeoSnapshot(new short[] { 569 }), settings);
+                module.OnActionDispatched(cands[0]);
+                module.OnActionExecuted(cands[0], Success(cands[0]));
+                object pending = Field<object>(module, "_pendingGeoSpawn");
+                Check(Member<bool>(pending, "UsedBlazeOfGlory"), "GEOP3-17 dispatch-time BoG survives later buff loss");
+            }
+
+            // 18. Cure-owned callbacks cannot create GEO state.
+            {
+                var module = new GeoModule(new FakeState());
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; });
+                var cands = GeoTick(module, GeoSnapshot(new short[0]), settings);
+                cands[0].OwnerModule = "Cures";
+                module.OnActionDispatched(cands[0]);
+                module.OnActionExecuted(cands[0], Success(cands[0]));
+                Check(Field<object>(module, "_activeAttempt") == null
+                    && Field<object>(module, "_pendingGeoSpawn") == null, "GEOP3-18 Cure module callbacks do not interfere");
+            }
+
+            // 19. Ecliptic confirmation uses the luopan ID captured at dispatch.
+            {
+                var settings = GeoSettingsOf(g =>
+                {
+                    g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; g.UseLifeCycle = false;
+                    g.UseEclipticAttrition = true;
+                });
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                snap.Pet = Luopan(111);
+                var module = new GeoModule(new FakeState());
+                var cands = GeoTick(module, snap, settings);
+                module.OnActionDispatched(cands[0]);
+                snap.Pet = Luopan(222);
+                module.OnActionExecuted(cands[0], Success(cands[0]));
+                Check(Field<uint>(module, "_eclipticConfirmedOnLuopanServerId") == 111,
+                    "GEOP3-19 Ecliptic result cannot move to a replacement luopan");
+            }
+
+            // 20. Unknown Geo outcome reconciles against a subsequent verified pet.
+            {
+                var module = new GeoModule(new FakeState());
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; });
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                var cands = GeoTick(module, snap, settings);
+                GeoComplete(module, cands[0], Failed(cands[0], CastOutcome.Unknown));
+                snap.Pet = Luopan(333);
+                Check(GeoTick(module, snap, settings).Count == 0
+                    && Field<object>(module, "_pendingGeoSpawn") == null,
+                    "GEOP3-20 Unknown Geo reconciles without a duplicate cast");
+            }
+        }
+
+        private static void RunGeoPhase3AcceptanceTestsPart2()
+        {
+            void SetField<T>(GeoModule module, string name, T value)
+            {
+                typeof(GeoModule).GetField(name, System.Reflection.BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags.Instance).SetValue(module, value);
+            }
+
+            T Field<T>(GeoModule module, string name) => GeoPrivate<T>(module, name);
+
+            T Member<T>(object instance, string name)
+            {
+                return instance == null ? default : (T)instance.GetType().GetProperty(name).GetValue(instance);
+            }
+
+            GameSnapshot PartySnapshot(short[] buffs)
+            {
+                GameSnapshot snap = GeoSnapshot(buffs);
+                snap.PartyMembers = new List<PartyMemberState>
+                {
+                    new PartyMemberState
+                    {
+                        Active = true, Name = "Ally", CurrentHP = 500, CurrentHPP = 100,
+                        Zone = 0, PartyIndex = 0, TargetIndex = 42,
+                    },
+                };
+                return snap;
+            }
+
+            PetSnapshot Luopan(uint serverId = 9100, byte hp = 100, float x = 0)
+            {
+                return PetSnapshot.FromEntity(new EntityInfo
+                {
+                    Index = 100, ServerId = serverId, Name = "Luopan", HealthPercent = hp,
+                    Type = 2, SpawnFlags = (int)EntitySpawnFlags.Monster, Status = 1, X = x,
+                });
+            }
+
+            FakeState HateState(uint enemyId = 999)
+            {
+                var state = new FakeState();
+                state.SpellValidTargets["Geo-Frailty"] = 32;
+                state.Entities["Ally"] = new EntityInfo { Index = 100, Name = "Ally", Status = 1, TargetIndex = 500 };
+                state.EntitiesByIndex[500] = new EntityInfo
+                {
+                    Index = 500, ServerId = enemyId, Name = "Lust Lydia", HealthPercent = 100,
+                    Type = 2, SpawnFlags = (int)EntitySpawnFlags.Monster, Status = 1,
+                };
+                return state;
+            }
+
+            CurePleaseSettings HateSettings()
+            {
+                return GeoSettingsOf(g =>
+                {
+                    g.LuopanEnabled = true; g.GeoSpell = "Geo-Frailty";
+                    g.EnmityAssist = true; g.EnmityPlayerName = "Ally";
+                });
+            }
+
+            // 21. An already-active Entrust has unknown intent after attach/reset.
+            {
+                var module = new GeoModule(new FakeState());
+                var settings = GeoSettingsOf(g => { g.IndiSpell = "Indi-Fury"; g.UseEntrust = true; g.EntrustSpell = "Indi-Fury"; });
+                Check(GeoTick(module, GeoSnapshot(new short[] { 584 }), settings).Count == 0
+                    && Field<bool>(module, "_unknownEntrustIntent"),
+                    "GEOP3-21 active-on-attach Entrust neither guesses nor casts self-Indi");
+            }
+
+            // 22. Successful but unobserved prep times out and recovers after backoff.
+            {
+                var state = new FakeState();
+                var module = new GeoModule(state);
+                var settings = GeoSettingsOf(g => { g.UseEntrust = true; g.EntrustSpell = "Indi-Fury"; g.EntrustTarget = "Ally"; });
+                GameSnapshot snap = PartySnapshot(new short[0]);
+                DateTime now = DateTime.UtcNow;
+                SetGeoNow(module, now);
+                var cands = GeoTick(module, snap, settings);
+                GeoComplete(module, cands[0], Success(cands[0]));
+                SetGeoNow(module, now.AddSeconds(4));
+                Check(GeoTick(module, snap, settings).Count == 0
+                    && Field<object>(module, "_entrustIntent") == null, "GEOP3-22a four-second prep timeout clears intent");
+                SetGeoNow(module, now.AddSeconds(9));
+                cands = GeoTick(module, snap, settings);
+                Check(cands.Count == 1 && cands[0].ActionName == "Entrust", "GEOP3-22b bounded backoff permits a fresh prep");
+            }
+
+            // 23. Full Circle removal suppresses work until NoPet is observed.
+            {
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; g.UseLifeCycle = false; });
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                snap.Pet = Luopan(x: 15);
+                var module = new GeoModule(new FakeState());
+                DateTime now = DateTime.UtcNow;
+                SetGeoNow(module, now);
+                GeoTick(module, snap, settings);
+                SetGeoNow(module, now.AddSeconds(2));
+                var cands = GeoTick(module, snap, settings);
+                GeoComplete(module, cands[0], Success(cands[0]));
+                Check(Field<DateTime>(module, "_petPendingRemovalUntil") > now
+                    && GeoTick(module, snap, settings).Count == 0, "GEOP3-23a Full Circle enters pending removal");
+                snap.Pet = PetSnapshot.ConfirmedNoPet();
+                cands = GeoTick(module, snap, settings);
+                Check(cands.Count == 1 && cands[0].ActionName == "Geo-Refresh"
+                    && Field<DateTime>(module, "_petPendingRemovalUntil") == DateTime.MinValue,
+                    "GEOP3-23b NoPet clears removal and permits replacement");
+            }
+
+            // 24. GEO candidates opt into fresh 3D range validation.
+            {
+                var state = new FakeState();
+                state.SpellValidTargets["Geo-Frailty"] = 32;
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Frailty"; });
+                var cands = GeoTick(new GeoModule(state), snap, settings);
+                state.NextSnapshot = snap;
+                state.EntitiesByIndex[(int)snap.TargetIndex].X = 21;
+                var engine = new Engine(state, new CastingService(state), new SettingsService());
+                Check(!ValidateEngineTarget(engine, cands[0], out string reason) && reason.StartsWith("TargetOutOfRange")
+                    && cands[0].MaxRangeYalms == 20.5f && cands[0].TargetServerId == 555,
+                    "GEOP3-24 pre-dispatch range check uses GEO candidate metadata: " + reason);
+            }
+
+            // 25. Partial incapacitation blocks only the affected action kind.
+            {
+                var settings = GeoSettingsOf(g =>
+                {
+                    g.IndiSpell = "Indi-Fury"; g.UseRadialArcana = true; g.RadialArcanaMpBelow = 800;
+                });
+                GameSnapshot mute = GeoSnapshot(new short[] { (short)StatusEffect.Mute });
+                mute.Pet = Luopan();
+                var muteCands = GeoTick(new GeoModule(new FakeState()), mute, settings);
+                GameSnapshot omerta = GeoSnapshot(new short[] { (short)StatusEffect.Omerta });
+                omerta.Pet = Luopan();
+                var omertaCands = GeoTick(new GeoModule(new FakeState()), omerta, settings);
+                GameSnapshot impairment = GeoSnapshot(new short[] { (short)StatusEffect.Impairment });
+                impairment.Pet = Luopan();
+                var impairmentCands = GeoTick(new GeoModule(new FakeState()), impairment, settings);
+                Check(muteCands.TrueForAll(c => c.ActionName != "Indi-Fury")
+                    && omertaCands.TrueForAll(c => c.ActionName != "Indi-Fury")
+                    && muteCands.Exists(c => c.ActionName == "Radial Arcana")
+                    && impairmentCands.TrueForAll(c => !c.IsJobAbility)
+                    && impairmentCands.Exists(c => c.ActionName == "Indi-Fury"),
+                    "GEOP3-25 Mute/Omerta block spells; Impairment blocks JAs");
+            }
+
+            // 26. Hate player engagement is authoritative when monitored and local are idle.
+            {
+                var state = HateState();
+                var module = new GeoModule(state);
+                GameSnapshot snap = GeoSnapshot(new short[0], engaged: false);
+                var cands = GeoTick(module, snap, HateSettings());
+                Check(cands.Count == 1 && cands[0].ActionName == "Cure", "GEOP3-26a authoritative hate permits probe while idle");
+                GeoComplete(module, cands[0], Success(cands[0]));
+                cands = GeoTick(module, snap, HateSettings());
+                Check(cands.Count == 1 && cands[0].ActionName == "Geo-Frailty",
+                    "GEOP3-26b authoritative hate permits offensive placement while idle");
+            }
+
+            // 27. Spawn timeout expires BoG metadata before a late pet appears.
+            {
+                var module = new GeoModule(new FakeState());
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; });
+                GameSnapshot snap = GeoSnapshot(new short[] { 569 });
+                DateTime now = DateTime.UtcNow;
+                SetGeoNow(module, now);
+                var cands = GeoTick(module, snap, settings);
+                GeoComplete(module, cands[0], Failed(cands[0], CastOutcome.Unknown));
+                snap.Player.Buffs = new short[0];
+                SetGeoNow(module, now.AddSeconds(6));
+                GeoTick(module, snap, settings);
+                Check(Field<object>(module, "_pendingGeoSpawn") == null, "GEOP3-27a six-second spawn timeout is unconditional");
+                snap.Pet = Luopan(444);
+                GeoTick(module, snap, settings);
+                Check(!Field<bool>(module, "_currentLuopanSpawnedWithBoG"), "GEOP3-27b late pet does not inherit expired BoG");
+            }
+
+            // 28. Provisional Entrust intent is promoted by observation and consumed once.
+            {
+                var state = new FakeState();
+                var module = new GeoModule(state);
+                var settings = GeoSettingsOf(g =>
+                {
+                    g.IndiSpell = "Indi-Fury"; g.UseEntrust = true; g.EntrustSpell = "Indi-Fury"; g.EntrustTarget = "Ally";
+                });
+                GameSnapshot snap = PartySnapshot(new short[0]);
+                DateTime now = DateTime.UtcNow;
+                SetGeoNow(module, now);
+                var cands = GeoTick(module, snap, settings);
+                GeoComplete(module, cands[0], Failed(cands[0], CastOutcome.Unknown));
+                snap.Player.Buffs = new short[] { 584 };
+                cands = GeoTick(module, snap, settings);
+                Check(cands.Count == 1 && cands[0].ActionName == "Indi-Fury" && cands[0].TargetName == "Ally",
+                    "GEOP3-28a buff arrival promotes provisional intent on the bound recipient");
+                GeoComplete(module, cands[0], Success(cands[0]));
+                state.AbilityRecasts["Entrust"] = 60;
+                cands = GeoTick(module, snap, settings);
+                Check(cands.Count == 0 && !Field<bool>(module, "_unknownEntrustIntent"),
+                    "GEOP3-28b lingering Entrust after success is neither unknown nor recast");
+                SetGeoNow(module, now.AddSeconds(4));
+                cands = GeoTick(module, snap, settings);
+                Check(cands.Count == 0 && Field<bool>(module, "_unknownEntrustIntent"),
+                    "GEOP3-28c abnormally persistent Entrust eventually fails closed");
+                snap.Player.Buffs = new short[0];
+                cands = GeoTick(module, snap, settings);
+                Check(cands.Count == 1 && cands[0].TargetName == "<me>", "GEOP3-28d entrusted spell is not cast twice");
+            }
+
+            // 29. Provisional Entrust timeout clears all intent and later recovers.
+            {
+                var module = new GeoModule(new FakeState());
+                var settings = GeoSettingsOf(g => { g.UseEntrust = true; g.EntrustSpell = "Indi-Fury"; g.EntrustTarget = "Ally"; });
+                GameSnapshot snap = PartySnapshot(new short[0]);
+                DateTime now = DateTime.UtcNow;
+                SetGeoNow(module, now);
+                var cands = GeoTick(module, snap, settings);
+                GeoComplete(module, cands[0], Failed(cands[0], CastOutcome.Unknown));
+                SetGeoNow(module, now.AddSeconds(4));
+                GeoTick(module, snap, settings);
+                Check(Field<object>(module, "_entrustIntent") == null && !Field<bool>(module, "_entrustPendingVerification"),
+                    "GEOP3-29a provisional intent expires without a buff");
+                SetGeoNow(module, now.AddSeconds(9));
+                cands = GeoTick(module, snap, settings);
+                Check(cands.Count == 1 && cands[0].ActionName == "Entrust", "GEOP3-29b provisional timeout recovers cleanly");
+            }
+
+            // 30. Unknown Geo plus verified spawn preserves dispatch-time BoG.
+            {
+                var module = new GeoModule(new FakeState());
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; });
+                GameSnapshot snap = GeoSnapshot(new short[] { 569 });
+                var cands = GeoTick(module, snap, settings);
+                GeoComplete(module, cands[0], Failed(cands[0], CastOutcome.Unknown));
+                snap.Player.Buffs = new short[0];
+                snap.Pet = Luopan(555);
+                Check(GeoTick(module, snap, settings).Count == 0
+                    && Field<object>(module, "_pendingGeoSpawn") == null
+                    && Field<bool>(module, "_currentLuopanSpawnedWithBoG"),
+                    "GEOP3-30 Unknown Geo preserves BoG through observed spawn reconciliation");
+            }
+
+            // 31. The full six-second spawn window starts at result receipt.
+            {
+                var module = new GeoModule(new FakeState());
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; });
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                DateTime now = DateTime.UtcNow;
+                SetGeoNow(module, now);
+                var cands = GeoTick(module, snap, settings);
+                module.OnActionDispatched(cands[0]);
+                SetGeoNow(module, now.AddSeconds(20));
+                module.OnActionExecuted(cands[0], Failed(cands[0], CastOutcome.Timeout));
+                object pending = Field<object>(module, "_pendingGeoSpawn");
+                Check(Member<DateTime>(pending, "ExpiresAt") == now.AddSeconds(26)
+                    && Member<DateTime>(pending, "DispatchedAt") == now,
+                    "GEOP3-31a spawn expiry is result +6 seconds");
+                SetGeoNow(module, now.AddSeconds(22.5));
+                Check(GeoTick(module, snap, settings).Count == 0 && Field<object>(module, "_pendingGeoSpawn") != null,
+                    "GEOP3-31b grace expiry does not end the six-second window");
+                SetGeoNow(module, now.AddSeconds(29));
+                Check(GeoTick(module, snap, settings).Count == 1, "GEOP3-31c spawn retry backoff ends at result +9 seconds");
+            }
+
+            // 32. Expiry during Unknown neither resets per-pet state nor transfers BoG.
+            {
+                var module = new GeoModule(new FakeState());
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; });
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                DateTime now = DateTime.UtcNow;
+                SetGeoNow(module, now);
+                var cands = GeoTick(module, snap, settings);
+                GeoComplete(module, cands[0], Failed(cands[0], CastOutcome.Unknown));
+                SetField(module, "_lastLuopanServerId", 4242u);
+                SetField(module, "_eclipticConfirmedOnLuopanServerId", 4242u);
+                snap.Pet = PetSnapshot.Unreadable(100);
+                SetGeoNow(module, now.AddSeconds(6));
+                GeoTick(module, snap, settings);
+                Check(Field<object>(module, "_pendingGeoSpawn") == null
+                    && Field<uint>(module, "_eclipticConfirmedOnLuopanServerId") == 4242,
+                    "GEOP3-32a Unknown pet expiry causes no per-luopan reset");
+                snap.Pet = Luopan(555);
+                GeoTick(module, snap, settings);
+                Check(!Field<bool>(module, "_currentLuopanSpawnedWithBoG"), "GEOP3-32b late pet inherits no expired metadata");
+            }
+
+            // 33. Real engine validation failure sends nothing and creates no active GEO attempt.
+            {
+                var state = new FakeState { SendOk = true, NextSnapshot = GeoSnapshot(new short[0]) };
+                state.SetLoginStatus((int)LoginStatus.LoggedIn);
+                var service = new SettingsService();
+                service.Current.Geo.Enabled = true;
+                service.Current.Geo.LuopanEnabled = true;
+                service.Current.Geo.GeoSpell = "Geo-Refresh";
+                PrepareGeoEntities(state, state.NextSnapshot, service.Current);
+                state.LocalPositionAvailable = false;
+                var module = new GeoModule(state);
+                var engine = new Engine(state, new CastingService(state), service);
+                engine.RegisterModule(module);
+                RunEngineTick(engine);
+                Check(state.SentCommands.Count == 0 && Field<object>(module, "_activeAttempt") == null
+                    && Field<object>(module, "_pendingGeoSpawn") == null,
+                    "GEOP3-33 rejected pre-dispatch validation has no command or GEO attempt");
+            }
+
+            // 34. Cancelled clears the active attempt without spawn state.
+            {
+                var module = new GeoModule(new FakeState());
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; });
+                var cands = GeoTick(module, GeoSnapshot(new short[0]), settings);
+                GeoComplete(module, cands[0], Failed(cands[0], CastOutcome.Cancelled));
+                Check(Field<object>(module, "_activeAttempt") == null && Field<object>(module, "_pendingGeoSpawn") == null,
+                    "GEOP3-34 Cancelled clears only transient attempt state");
+            }
+
+            // 35. Exact same-name reconciliation still fails dispatch on ambiguity.
+            {
+                var state = new FakeState();
+                state.SpellValidTargets["Geo-Frailty"] = 32;
+                var first = new EntityInfo
+                {
+                    Index = 501, ServerId = 111, Name = "Same Name", HealthPercent = 100,
+                    SpawnFlags = (int)EntitySpawnFlags.Monster, Status = 1,
+                };
+                var second = new EntityInfo
+                {
+                    Index = 502, ServerId = 222, Name = "Same・Name", HealthPercent = 100,
+                    SpawnFlags = (int)EntitySpawnFlags.Monster, Status = 1,
+                };
+                state.EntitiesByIndex[first.Index] = first;
+                state.EntitiesByIndex[second.Index] = second;
+                GameSnapshot snap = GeoSnapshot(new short[0], monitored: "Ally", monitoredStatus: EntityStatus.Engaged);
+                snap.MonitoredTarget = second;
+                state.NextSnapshot = snap;
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Frailty"; });
+                var cands = GeoTick(new GeoModule(state), snap, settings);
+                var engine = new Engine(state, new CastingService(state), new SettingsService());
+                Check(cands[0].TargetServerId == 222
+                    && !ValidateEngineTarget(engine, cands[0], out string reason) && reason == "AmbiguousDuplicateEnemyName",
+                    "GEOP3-35 same-name exact-ID reconciliation remains dispatch-safe");
+            }
+
+            // 36. Blocking hate failure suppresses Full Circle but allows Life Cycle.
+            {
+                var state = HateState();
+                state.SpellMpCosts["Cure"] = 9999;
+                var module = new GeoModule(state);
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                snap.Pet = Luopan(hp: 20, x: 15);
+                DateTime now = DateTime.UtcNow;
+                SetGeoNow(module, now);
+                GeoTick(module, snap, HateSettings());
+                SetGeoNow(module, now.AddSeconds(2));
+                var cands = GeoTick(module, snap, HateSettings());
+                Check(cands.Count == 1 && cands[0].ActionName == "Life Cycle",
+                    "GEOP3-36 failed blocking hate allows survival but not Full Circle");
+            }
+
+            // 37. Radial Arcana shares the five-second pending-removal window.
+            {
+                var module = new GeoModule(new FakeState());
+                var settings = GeoSettingsOf(g => { g.UseRadialArcana = true; g.RadialArcanaMpBelow = 800; });
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                snap.Pet = Luopan();
+                DateTime now = DateTime.UtcNow;
+                SetGeoNow(module, now);
+                var cands = GeoTick(module, snap, settings);
+                GeoComplete(module, cands[0], Success(cands[0]));
+                Check(GeoTick(module, snap, settings).Count == 0
+                    && Field<DateTime>(module, "_petPendingRemovalUntil") == now.AddSeconds(5),
+                    "GEOP3-37a Radial success suppresses management and placement");
+                SetGeoNow(module, now.AddSeconds(5));
+                cands = GeoTick(module, snap, settings);
+                Check(cands.Count == 1 && cands[0].ActionName == "Radial Arcana",
+                    "GEOP3-37b removal timeout permits a controlled retry");
+            }
+
+            // 38. Unreadable pet entity data never manufactures a per-pet reset.
+            {
+                var module = new GeoModule(new FakeState());
+                SetField(module, "_lastLuopanServerId", 4242u);
+                SetField(module, "_eclipticConfirmedOnLuopanServerId", 4242u);
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                snap.Pet = PetSnapshot.Unreadable(100);
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; });
+                Check(GeoTick(module, snap, settings).Count == 0 && !snap.Pet.IsReadValid
+                    && Field<uint>(module, "_lastLuopanServerId") == 4242
+                    && Field<uint>(module, "_eclipticConfirmedOnLuopanServerId") == 4242,
+                    "GEOP3-38 pet read failure stays Unknown and preserves per-pet state");
+            }
+
+            // 39. Monitored-first targeting wins over a different local target.
+            {
+                var state = new FakeState();
+                state.SpellValidTargets["Geo-Frailty"] = 32;
+                var monitoredTarget = new EntityInfo
+                {
+                    Index = 600, ServerId = 222, Name = "Monitored Enemy", HealthPercent = 100,
+                    SpawnFlags = (int)EntitySpawnFlags.Monster, Status = 1,
+                };
+                state.EntitiesByIndex[600] = monitoredTarget;
+                GameSnapshot snap = GeoSnapshot(new short[0], monitored: "Ally", monitoredStatus: EntityStatus.Engaged);
+                snap.MonitoredTarget = monitoredTarget;
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Frailty"; });
+                var cands = GeoTick(new GeoModule(state), snap, settings);
+                Check(cands.Count == 1 && cands[0].TargetServerId == 222 && cands[0].TargetName == "Monitored Enemy",
+                    "GEOP3-39 monitored-first offensive fallback uses exact server ID");
+            }
+
+            // 40. Full Circle honors exact stationary timing and 10.0/8.5 hysteresis.
+            {
+                var module = new GeoModule(new FakeState());
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; g.UseLifeCycle = false; });
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                snap.Pet = Luopan(x: 10);
+                DateTime now = DateTime.UtcNow;
+                SetGeoNow(module, now);
+                Check(GeoTick(module, snap, settings).Count == 0, "GEOP3-40a first anchor sample is not stationary for two seconds");
+                SetGeoNow(module, now.AddSeconds(1.999));
+                Check(GeoTick(module, snap, settings).Count == 0, "GEOP3-40b 1.999 seconds remains below the threshold");
+                SetGeoNow(module, now.AddSeconds(2));
+                var cands = GeoTick(module, snap, settings);
+                Check(cands.Count == 1 && cands[0].ActionName == "Full Circle", "GEOP3-40c exactly two seconds permits Full Circle");
+                SetGeoNow(module, now.AddSeconds(2.1));
+                snap.Pet = Luopan(x: 9);
+                cands = GeoTick(module, snap, settings);
+                Check(cands.Count == 1 && cands[0].ActionName == "Full Circle", "GEOP3-40d 9.0 retains off-position hysteresis");
+                SetGeoNow(module, now.AddSeconds(2.2));
+                snap.Pet = Luopan(x: 8.5f);
+                Check(GeoTick(module, snap, settings).Count == 0, "GEOP3-40e 8.5 resets off-position hysteresis");
+            }
+
+            // Exact correlation rejects a stale result even when its action name matches.
+            {
+                var module = new GeoModule(new FakeState());
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; });
+                var cands = GeoTick(module, GeoSnapshot(new short[0]), settings);
+                module.OnActionDispatched(cands[0]);
+                CastResult stale = Failed(cands[0], CastOutcome.Unknown);
+                stale.AttemptId = Guid.NewGuid();
+                module.OnActionExecuted(cands[0], stale);
+                Check(Field<object>(module, "_activeAttempt") != null && Field<object>(module, "_pendingGeoSpawn") == null,
+                    "GEOP3-41 stale attempt result cannot commit or clear the active attempt");
+            }
+
+            // A verified pet observed before the result still inherits dispatch-time BoG.
+            {
+                var module = new GeoModule(new FakeState());
+                var settings = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh"; });
+                GameSnapshot snap = GeoSnapshot(new short[] { 569 });
+                var cands = GeoTick(module, snap, settings);
+                module.OnActionDispatched(cands[0]);
+                snap.Player.Buffs = new short[0];
+                snap.Pet = Luopan(777);
+                GeoTick(module, snap, settings);
+                module.OnActionExecuted(cands[0], Success(cands[0]));
+                Check(Field<bool>(module, "_currentLuopanSpawnedWithBoG")
+                    && Field<object>(module, "_pendingGeoSpawn") == null,
+                    "GEOP3-42 pet observation before result preserves dispatch-time BoG without a duplicate window");
+            }
+
+            // FFXI action/entity names may use a middle dot where the UI shows a space.
+            {
+                var state = new FakeState();
+                state.SpellValidTargets["Geo-Frailty"] = 32;
+                state.EntitiesByIndex[610] = new EntityInfo
+                {
+                    Index = 610, ServerId = 333, Name = "Glowering・Ladybug", HealthPercent = 100,
+                    SpawnFlags = (int)EntitySpawnFlags.Monster, Status = 1,
+                };
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                state.NextSnapshot = snap;
+                var settings = GeoSettingsOf(g =>
+                {
+                    g.LuopanEnabled = true; g.GeoSpell = "Geo-Frailty"; g.EngagedTargetName = "Glowering Ladybug";
+                });
+                var cands = GeoTick(new GeoModule(state), snap, settings);
+                var engine = new Engine(state, new CastingService(state), new SettingsService());
+                Check(cands.Count == 1 && cands[0].TargetServerId == 333
+                    && GameStateService.EntityNamesEqual(cands[0].TargetName, "Glowering Ladybug")
+                    && ValidateEngineTarget(engine, cands[0], out _),
+                    "GEOP3-43 configured spaces match FFXI middle-dot enemy names");
+            }
+
+            // Sub-GEO can upkeep Indi, but Geocolure and all luopan work are main-only.
+            {
+                var state = new FakeState();
+                var settings = GeoSettingsOf(g =>
+                {
+                    g.IndiSpell = "Indi-Fury"; g.LuopanEnabled = true; g.GeoSpell = "Geo-Regen";
+                    g.EnmityAssist = true; g.EnmityPlayerName = "Ally"; g.EnmitySpell = "Cure";
+                    g.UseEntrust = true; g.EntrustSpell = "Indi-Fury"; g.EntrustTarget = "Ally";
+                    g.UseRadialArcana = true; g.RadialArcanaMpBelow = 99999;
+                    g.UseBlazeOfGlory = true; g.UseEclipticAttrition = true; g.UseDematerialize = true;
+                    g.UseLifeCycle = true; g.UseFullCircle = true;
+                });
+                GameSnapshot snap = GeoSnapshot(new short[0]);
+                snap.Player.MainJob = 3;
+                snap.Player.SubJob = 21;
+                snap.Player.SubJobLevel = 59;
+                snap.Player.MP = 0;
+                snap.Pet = Luopan();
+                var cands = GeoTick(new GeoModule(state), snap, settings);
+                var geoCandidate = new ActionCandidate { Category = ActionCategory.Geo, ActionName = "Geo-Regen" };
+                Check(cands.Count == 1 && cands[0].ActionName == "Indi-Fury" && cands[0].TargetName == "<me>"
+                    && !CapabilityAudit.IsAvailable(state, geoCandidate, snap.Player)
+                    && CapabilityAudit.FindIssues(state, settings, snap.Player)
+                        .Any(issue => issue.Contains("Geo-Regen") && issue.Contains("requires GEO main")),
+                    "GEOP3-44 sub-GEO offers Indi only and rejects all Geocolure work");
+            }
         }
 
         private static int Main()
         {
+            RunGeoPhase3AcceptanceTests();
+            RunGeoPhase3AcceptanceTestsPart2();
+            // --- GEOP1: offline pet/target snapshot contracts ---
+            {
+                GameSnapshot snapshot = Snapshot(new short[0]);
+                Check(snapshot.Pet != null && !snapshot.Pet.IsReadValid
+                    && snapshot.Pet.Classification == LuopanState.Unknown,
+                    "GEOP1a an unread pet snapshot defaults to Unknown, never NoPet");
+
+                PetSnapshot noPet = PetSnapshot.ConfirmedNoPet();
+                Check(noPet.IsReadValid && noPet.Classification == LuopanState.NoPet && noPet.EntityIndex == 0,
+                    "GEOP1b a valid zero pet index produces confirmed NoPet");
+
+                PetSnapshot unreadable = PetSnapshot.Unreadable(73);
+                Check(!unreadable.IsReadValid && unreadable.EntityIndex == 73
+                    && unreadable.Classification == LuopanState.Unknown,
+                    "GEOP1c a failed pet entity read preserves its index and produces Unknown");
+
+                var rawPet = new EntityInfo
+                {
+                    Index = 73, ServerId = 0x10203040, Name = "Luopan", HealthPercent = 50,
+                    Type = 2, Race = 0, SpawnFlags = 0x102, Face = 2856,
+                    X = 4.5f, Y = 42f, Z = -3.25f,
+                };
+                PetSnapshot luopan = PetSnapshot.FromEntity(rawPet);
+                Check(luopan.IsReadValid && luopan.Classification == LuopanState.VerifiedLuopan
+                    && luopan.ServerId == rawPet.ServerId && luopan.HealthPercent == 50
+                    && luopan.EntityType == 2 && luopan.Race == 0 && luopan.SpawnFlags == 0x102
+                    && luopan.DiscriminatorValue == 2856,
+                    "GEOP1d an owned Luopan name with NPC entity type is verified and preserves diagnostics");
+                Check(luopan.Position.X == 4.5f && luopan.Position.Y == 42f
+                    && luopan.Position.Z == -3.25f && PetSnapshot.FromEntity(null).Classification == LuopanState.Unknown,
+                    "GEOP1e pet XYZ survives the snapshot contract and null resolution fails safe");
+
+                rawPet.Face = 2850;
+                Check(PetSnapshot.FromEntity(rawPet).Classification == LuopanState.VerifiedLuopan,
+                    "GEOP1g a different Geocolure Face value does not affect luopan verification");
+                rawPet.Face = 0;
+                rawPet.ServerId = 0;
+                PetSnapshot invalidPet = PetSnapshot.FromEntity(rawPet);
+                Check(!invalidPet.IsReadValid && invalidPet.Classification == LuopanState.Unknown,
+                    "GEOP1h an invalid pet server ID remains Unknown even when its name is Luopan");
+
+                PetSnapshot jugPet = PetSnapshot.FromEntity(new EntityInfo
+                {
+                    Index = 74, ServerId = 0x10203041, Name = "VivaciousVickie", Type = 2,
+                });
+                PetSnapshot automaton = PetSnapshot.FromEntity(new EntityInfo
+                {
+                    Index = 75, ServerId = 0x10203042, Name = "Drille", Type = 7,
+                });
+                Check(jugPet.IsReadValid && jugPet.Classification == LuopanState.OtherPet
+                    && automaton.IsReadValid && automaton.Classification == LuopanState.OtherPet,
+                    "GEOP1i live-observed jug-pet and automaton identities classify as OtherPet");
+
+                var targetState = new FakeState();
+                targetState.EntitiesByIndex[101] = new EntityInfo { Index = 101, Name = "SameName", ServerId = 111 };
+                targetState.EntitiesByIndex[102] = new EntityInfo { Index = 102, Name = "SameName", ServerId = 222 };
+                snapshot.MonitoredTarget = targetState.FindEntityByServerId(222);
+                Check(snapshot.MonitoredTarget != null && snapshot.MonitoredTarget.Index == 102
+                    && snapshot.MonitoredTarget.ServerId == 222
+                    && targetState.FindEntityByServerId(111).Index == 101
+                    && targetState.FindEntityByServerId(0) == null
+                    && targetState.FindEntityByServerId(333) == null,
+                    "GEOP1f monitored target resolution uses exact server ID despite duplicate names");
+            }
+
+            // --- GEOP2: shared pre-dispatch validation and GEO attempt lifecycle ---
+            {
+                var state = new FakeState { SendOk = true, NextSnapshot = GeoSnapshot(new short[0]) };
+                state.NextSnapshot.Player.ZoneId = 100;
+                var enemy = new EntityInfo
+                {
+                    Index = 10, ServerId = 111, Name = "Young Quadav", HealthPercent = 100,
+                    Type = 2, SpawnFlags = (int)EntitySpawnFlags.Monster, Status = (uint)EntityStatus.Engaged,
+                    X = 10,
+                };
+                state.EntitiesByIndex[enemy.Index] = enemy;
+                var engine = new Engine(state, new CastingService(state), new SettingsService());
+                var candidate = new ActionCandidate
+                {
+                    Category = ActionCategory.Geo, ActionName = "Geo-Frailty", TargetName = enemy.Name,
+                    TargetServerId = enemy.ServerId, ExpectedZoneId = 100,
+                    MaxRangeYalms = 20.5f, ValidTargetsMask = 32,
+                };
+
+                Check(ValidateEngineTarget(engine, candidate, out string reason),
+                    "GEOP2a a living hostile with the exact server ID and fresh in-range XYZ validates: " + reason);
+                Check(ValidateEngineTarget(engine, new ActionCandidate { TargetServerId = 0 }, out _),
+                    "GEOP2b candidates without target metadata retain existing dispatch behavior");
+
+                enemy.Y = 21;
+                Check(!ValidateEngineTarget(engine, candidate, out reason) && reason.StartsWith("TargetOutOfRange"),
+                    "GEOP2c fresh vertical separation is included in pre-dispatch range: " + reason);
+                enemy.Y = 0;
+                enemy.X = float.NaN;
+                Check(!ValidateEngineTarget(engine, candidate, out reason) && reason == "TargetPositionUnavailable",
+                    "GEOP2c2 unreadable target coordinates fail closed");
+                enemy.X = 10;
+                candidate.ExpectedZoneId = 101;
+                Check(!ValidateEngineTarget(engine, candidate, out reason) && reason == "TargetZoneChanged",
+                    "GEOP2d a zone mismatch rejects the stale candidate");
+                candidate.ExpectedZoneId = 100;
+                enemy.HealthPercent = 0;
+                Check(!ValidateEngineTarget(engine, candidate, out reason) && reason == "TargetNotAlive",
+                    "GEOP2e a dead target is rejected before dispatch");
+                enemy.HealthPercent = 100;
+                enemy.SpawnFlags = (int)EntitySpawnFlags.Npc;
+                Check(!ValidateEngineTarget(engine, candidate, out reason) && reason == "TargetTypeMismatch",
+                    "GEOP2f the resolved entity must satisfy the resource target mask");
+                enemy.SpawnFlags = (int)EntitySpawnFlags.Monster;
+
+                var duplicate = new EntityInfo
+                {
+                    Index = 11, ServerId = 112, Name = enemy.Name, HealthPercent = 100,
+                    Type = 2, SpawnFlags = (int)EntitySpawnFlags.Monster, Status = (uint)EntityStatus.Engaged,
+                    X = -10,
+                };
+                state.EntitiesByIndex[duplicate.Index] = duplicate;
+                Check(!ValidateEngineTarget(engine, candidate, out reason) && reason == "AmbiguousDuplicateEnemyName",
+                    "GEOP2g a second living hostile namesake holds name-based enemy dispatch");
+                duplicate.X = -30;
+                Check(ValidateEngineTarget(engine, candidate, out reason),
+                    "GEOP2h an out-of-range namesake does not create false ambiguity: " + reason);
+                duplicate.X = -10;
+                state.LocalPositionAvailable = false;
+                Check(!ValidateEngineTarget(engine, candidate, out reason) && reason == "PlayerPositionUnavailable",
+                    "GEOP2i unavailable fresh PL coordinates fail closed");
+
+                var rejectedState = new FakeState { SendOk = true, NextSnapshot = GeoSnapshot(new short[0]) };
+                rejectedState.SetLoginStatus((int)LoginStatus.LoggedIn);
+                rejectedState.EntitiesByIndex[10] = new EntityInfo
+                {
+                    Index = 10, ServerId = 111, Name = "Young Quadav", HealthPercent = 100,
+                    Type = 2, SpawnFlags = (int)EntitySpawnFlags.Monster, X = 10,
+                };
+                rejectedState.EntitiesByIndex[11] = new EntityInfo
+                {
+                    Index = 11, ServerId = 112, Name = "Young Quadav", HealthPercent = 100,
+                    Type = 2, SpawnFlags = (int)EntitySpawnFlags.Monster, X = -10,
+                };
+                var rejectedService = new SettingsService();
+                var rejectedEngine = new Engine(rejectedState, new CastingService(rejectedState), rejectedService);
+                var rejectedModule = new StubModule { ModuleName = "Geomancer" };
+                var rejectedCandidate = new ActionCandidate
+                {
+                    Category = ActionCategory.Geo, Score = 24, ActionName = "Geo-Frailty",
+                    TargetName = "Young Quadav", Description = "Geo-Frailty -> Young Quadav",
+                    TargetServerId = 111, ExpectedZoneId = 0, MaxRangeYalms = 20.5f, ValidTargetsMask = 32,
+                };
+                rejectedModule.ToOffer.Add(rejectedCandidate);
+                rejectedEngine.RegisterModule(rejectedModule);
+                var rejectedLogs = new List<string>();
+                rejectedEngine.Log += rejectedLogs.Add;
+                RunEngineTick(rejectedEngine);
+                Guid firstAttempt = rejectedCandidate.AttemptId;
+                RunEngineTick(rejectedEngine);
+                Check(firstAttempt != Guid.Empty && rejectedCandidate.AttemptId != Guid.Empty
+                    && rejectedCandidate.AttemptId != firstAttempt,
+                    "GEOP2j each GEO offering receives a fresh nonempty attempt ID without a dispatch hook");
+                Check(rejectedState.SentCommands.Count == 0 && rejectedModule.DispatchCount == 0
+                    && rejectedModule.ExecutionResults.Count == 0
+                    && rejectedLogs.Any(l => l.Contains("AmbiguousDuplicateEnemyName")),
+                    "GEOP2k rejected validation sends no command and invokes neither dispatch nor execution feedback");
+
+                var exactState = new FakeState { SendOk = true, NextSnapshot = GeoSnapshot(new short[0]) };
+                exactState.SetLoginStatus((int)LoginStatus.LoggedIn);
+                exactState.EntitiesByIndex[10] = new EntityInfo
+                {
+                    Index = 10, ServerId = 111, Name = "Young Quadav", HealthPercent = 100,
+                    Type = 2, SpawnFlags = (int)EntitySpawnFlags.Monster, X = 10,
+                };
+                var exactEngine = new Engine(exactState, new CastingService(exactState), new SettingsService());
+                var exactModule = new StubModule { ModuleName = "Geomancer" };
+                exactModule.ToOffer.Add(new ActionCandidate
+                {
+                    Category = ActionCategory.Geo, Score = 24, ActionName = "Geo-Frailty",
+                    TargetName = "Young Quadav", Description = "Geo-Frailty -> Young Quadav",
+                    TargetServerId = 111, ExpectedZoneId = 0, MaxRangeYalms = 20.5f, ValidTargetsMask = 32,
+                });
+                exactEngine.RegisterModule(exactModule);
+                RunEngineTick(exactEngine);
+                Check(exactState.SetTargetCalls.SequenceEqual(new[] { 10 })
+                    && exactState.CurrentTargetServerId == 111
+                    && exactState.SentCommands.Contains("/ma \"Geo-Frailty\" <t>")
+                    && !exactState.SentCommands.Any(c => c.Contains("\"Young Quadav\"")),
+                    "GEOP2m GEO enemy casts select the exact entity and emit <t>");
+
+                var selectionState = new FakeState
+                {
+                    SendOk = true, SetTargetResult = false, NextSnapshot = GeoSnapshot(new short[0]),
+                };
+                selectionState.SetLoginStatus((int)LoginStatus.LoggedIn);
+                selectionState.EntitiesByIndex[10] = new EntityInfo
+                {
+                    Index = 10, ServerId = 111, Name = "Young Quadav", HealthPercent = 100,
+                    Type = 2, SpawnFlags = (int)EntitySpawnFlags.Monster, X = 10,
+                };
+                var selectionEngine = new Engine(selectionState, new CastingService(selectionState), new SettingsService());
+                var selectionModule = new StubModule { ModuleName = "Geomancer" };
+                selectionModule.ToOffer.Add(new ActionCandidate
+                {
+                    Category = ActionCategory.Geo, Score = 24, ActionName = "Geo-Frailty",
+                    TargetName = "Young Quadav", Description = "Geo-Frailty -> Young Quadav",
+                    TargetServerId = 111, ExpectedZoneId = 0, MaxRangeYalms = 20.5f, ValidTargetsMask = 32,
+                });
+                selectionEngine.RegisterModule(selectionModule);
+                var selectionLogs = new List<string>();
+                selectionEngine.Log += selectionLogs.Add;
+                RunEngineTick(selectionEngine);
+                Check(selectionState.SentCommands.Count == 0 && selectionModule.DispatchCount == 0
+                    && selectionLogs.Any(l => l.Contains("TargetSelectionFailed")),
+                    "GEOP2n failed exact-target selection sends no command and creates no attempt");
+
+                var cancelState = new FakeState { SendOk = true, NextSnapshot = GeoSnapshot(new short[0]) };
+                cancelState.SetLoginStatus((int)LoginStatus.LoggedIn);
+                var cancelService = new SettingsService();
+                cancelService.Current.General.TickIntervalMs = 50;
+                var cancelEngine = new Engine(cancelState, new CastingService(cancelState), cancelService);
+                var cancelModule = new StubModule { ModuleName = "Geomancer" };
+                var cancelCandidate = new ActionCandidate
+                {
+                    Category = ActionCategory.Geo, Score = 24, ActionName = "Geo-Frailty",
+                    TargetName = "<t>", Description = "Geo-Frailty -> <t>",
+                };
+                cancelModule.ToOffer.Add(cancelCandidate);
+                cancelEngine.RegisterModule(cancelModule);
+                cancelEngine.Start();
+                bool commandSent = SpinUntil(() => cancelState.SentCommands.Any(c => c.Contains("Geo-Frailty")), 1500);
+                cancelEngine.StopAsync().GetAwaiter().GetResult();
+                Check(commandSent && cancelModule.DispatchCount == 1 && cancelModule.ExecutionResults.Count == 1
+                    && cancelModule.ExecutionResults[0].Outcome == CastOutcome.Cancelled
+                    && cancelModule.ExecutionResults[0].AttemptId == cancelCandidate.AttemptId
+                    && cancelModule.ExecutionResults[0].AttemptId != Guid.Empty,
+                    "GEOP2l cancellation reaches the owning GEO module with the correlated attempt ID");
+            }
+
             // --- RANGE1: direct target distance must include vertical floor separation ---
             {
                 var distance3D = typeof(GameStateService).GetMethod("Distance3D",
@@ -540,6 +1854,24 @@ namespace BardTest
                     && diagnostic.Contains("XYZ=(4.00, 42.00, 3.00), cached distance=16.60 yalms")
                     && diagnostic.Contains("XYZ=(1.00, 2.00, 3.00)"),
                     "RANGE1c failure diagnostics expose calculated distance, target XYZ, cached distance, and PL XYZ");
+
+                var selfState = new FakeState();
+                var selfEngine = new Engine(selfState, new CastingService(selfState), new SettingsService());
+                string selfDiagnostic = null;
+                selfEngine.Log += line => selfDiagnostic = line;
+                selfState.NextSnapshot = Snapshot(new short[0]);
+                selfState.NextSnapshot.Player.X = 7;
+                selfState.NextSnapshot.Player.Y = 8;
+                selfState.NextSnapshot.Player.Z = 9;
+                logDiagnostics.Invoke(selfEngine, new object[]
+                {
+                    snap,
+                    new ActionCandidate { ActionName = "Cure V", TargetName = "<me>" },
+                    new CastResult { Outcome = CastOutcome.Unknown },
+                });
+                Check(selfDiagnostic != null && selfDiagnostic.Contains("XYZ=(7.00, 8.00, 9.00)")
+                    && !selfDiagnostic.Contains("XYZ=unavailable"),
+                    "RANGE1d self diagnostics use fresh PL coordinates instead of unavailable placeholders");
             }
 
             // --- S1: first rotation song offered when nothing is up ---
@@ -1017,15 +2349,27 @@ namespace BardTest
                 engine.ActionExecuted += _ => executed.Set();
                 service.Current.General.TickIntervalMs = 50;
 
-                // Silenced: spells blocked, job abilities allowed.
+                // Silenced: even emergency spells are blocked; recovery items and JAs remain eligible.
                 state.NextSnapshot = Snapshot(new short[] { 6 }); // Silence
                 stub.ToOffer = new List<ActionCandidate>
                 {
-                    new ActionCandidate { Category = ActionCategory.Cure, Score = 10, ActionName = "Cure", TargetName = "<me>" },
+                    new ActionCandidate
+                    {
+                        Category = ActionCategory.Cure, Score = 96, ActionName = "Cure VI", TargetName = "<me>",
+                        IsEmergency = true,
+                    },
                 };
                 engine.Start();
-                Check(!executed.Wait(TimeSpan.FromMilliseconds(500)), "S24a silence blocks spell casting");
+                Check(!executed.Wait(TimeSpan.FromMilliseconds(500)), "S24a silence blocks emergency spell casting");
 
+                stub.ToOffer = new List<ActionCandidate>
+                {
+                    new ActionCandidate { Category = ActionCategory.Item, Score = 132, ActionName = "Remedy", TargetName = "<me>" },
+                };
+                Check(SpinUntil(() => state.SentCommands.Any(c => c.StartsWith("/item \"Remedy\"", StringComparison.Ordinal)), 2000),
+                    "S24b1 silence recovery item remains eligible while emergency spells are blocked");
+
+                executed.Reset();
                 stub.ToOffer = new List<ActionCandidate>
                 {
                     new ActionCandidate { Category = ActionCategory.JobAbility, Score = 10, ActionName = "Divine Seal", TargetName = "<me>", IsJobAbility = true },
@@ -2097,13 +3441,13 @@ namespace BardTest
                 cands = GeoTick(new GeoModule(new FakeState()), GeoSnapshot(new short[0]), settings);
                 Check(cands.Count == 1 && cands[0].TargetName == "<me>", "G5c beneficial luopan on self without monitored");
 
-                // Offensive colure on the PL's target via <t>.
+                // Offensive colure uses the exact resolved enemy ID and its command-safe name.
                 var state = new FakeState();
                 state.SpellValidTargets["Geo-Frailty"] = 32;
                 var offensive = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Frailty"; });
                 cands = GeoTick(new GeoModule(state), GeoSnapshot(new short[0]), offensive);
-                Check(cands.Count == 1 && cands[0].TargetName == "<t>",
-                    "G5d offensive luopan on <t>: " + string.Join(",", cands.Select(c => c.ActionName + "->" + c.TargetName)));
+                Check(cands.Count == 1 && cands[0].TargetName == "Lust Lydia" && cands[0].TargetServerId == 555,
+                    "G5d offensive luopan binds the local target's exact ID: " + string.Join(",", cands.Select(c => c.ActionName + "->" + c.TargetName)));
 
                 // Offensive colure on a named engaged target.
                 var state2 = new FakeState();
@@ -2132,15 +3476,16 @@ namespace BardTest
                 Check(cands.Count == 1 && cands[0].IsJobAbility && cands[0].ActionName == "Blaze of Glory",
                     "G6a BoG offered before the drop");
 
-                module.OnActionExecuted(cands[0], Success(cands[0]));
+                GeoComplete(module, cands[0], Success(cands[0]));
                 cands = GeoTick(module, GeoSnapshot(new short[0]), settings);
                 Check(cands.Count == 0, "G6b Geo spell held while BoG verifies");
 
                 cands = GeoTick(module, GeoSnapshot(new short[] { 569 }), settings); // Blaze_of_Glory
-                Check(cands.Count == 1 && cands[0].ActionName == "Geo-Refresh", "G6c drop once BoG visible");
+                Check(cands.Count == 1 && cands[0].ActionName == "Geo-Refresh" && cands[0].Score == settings.Priorities.GeoWeight + 10,
+                    "G6c active-BoG drop receives its priority boost");
             }
 
-            // --- G7: Entrust pending -> single-target Indi, exactly once ---
+            // --- G7: Entrust requires a correlated intent and keeps its original binding ---
             {
                 var state = new FakeState();
                 var module = new GeoModule(state);
@@ -2164,42 +3509,62 @@ namespace BardTest
                     return snap;
                 }
 
-                var cands = GeoTick(module, EntrustSnap(new short[] { 584 }), settings); // Entrust
-                Check(cands.Count == 1 && cands[0].ActionName == "Indi-Fury" && cands[0].TargetName == "Ally",
-                    "G7a entrusted Indi on the entrust target: " + string.Join(",", cands.Select(c => c.ActionName + "->" + c.TargetName)));
+                var cands = GeoTick(module, EntrustSnap(new short[] { 584 }), settings);
+                Check(cands.Count == 1 && cands[0].ActionName == "Geo-Refresh",
+                    "G7a active Entrust without an intent never guesses the recipient and permits non-Indi work");
 
-                // Buff consumed by the cast -> normal upkeep resumes next tick.
-                module.OnActionExecuted(cands[0], Success(cands[0]));
+                module.OnLifecycleReset("ProfileLoad");
                 cands = GeoTick(module, EntrustSnap(new short[0]), settings);
-                Check(cands.Any(c => c.ActionName == "Indi-Fury" && c.TargetName == "<me>"),
-                    "G7b normal Indi upkeep after the entrusted cast: " + string.Join(",", cands.Select(c => c.ActionName)));
+                Check(cands.Count == 1 && cands[0].ActionName == "Entrust" && cands[0].RelatedTargetName == "Ally",
+                    "G7b Entrust carries its intended recipient into dispatch");
+                GeoComplete(module, cands[0], Success(cands[0]));
+                state.AbilityRecasts["Entrust"] = 60;
+                settings.Geo.EntrustTarget = "SomeoneElse";
+                cands = GeoTick(module, EntrustSnap(new short[0]), settings);
+                Check(cands.Count == 1 && cands[0].ActionName == "Geo-Refresh",
+                    "G7c pending Entrust suppresses self-Indi but not non-Indi GEO work");
+                cands = GeoTick(module, EntrustSnap(new short[] { 584 }), settings);
+                Check(cands.Count == 1 && cands[0].ActionName == "Indi-Fury" && cands[0].TargetName == "Ally",
+                    "G7d mid-intent settings change cannot redirect the bound entrusted cast");
+                GeoComplete(module, cands[0], Success(cands[0]));
+                cands = GeoTick(module, EntrustSnap(new short[0]), settings);
+                Check(cands.Count == 1 && cands[0].ActionName == "Indi-Fury" && cands[0].TargetName == "<me>",
+                    "G7e normal Indi upkeep resumes after the entrusted cast");
 
+                settings.Geo.EntrustTarget = "Ally";
+                state.AbilityRecasts["Entrust"] = 0;
+                module.OnLifecycleReset("ProfileLoad");
+                cands = GeoTick(module, EntrustSnap(new short[0]), settings);
+                GeoComplete(module, cands[0], Success(cands[0]));
                 GameSnapshot dead = EntrustSnap(new short[] { 584 });
                 dead.PartyMembers[0].CurrentHP = 0;
-                cands = GeoTick(new GeoModule(state), dead, settings);
-                Check(cands.Count == 0, "G7c entrusted Indi is held when the recipient is dead");
+                cands = GeoTick(module, dead, settings);
+                Check(!cands.Any(c => c.TargetName == "Ally") && cands.Any(c => c.ActionName == "Geo-Refresh"),
+                    "G7f a dead bound recipient holds only the entrusted cast");
 
+                state.AbilityRecasts["Entrust"] = 0;
+                module.OnLifecycleReset("ProfileLoad");
                 GameSnapshot alliance = EntrustSnap(new short[0]);
                 alliance.PartyMembers[0].PartyIndex = 1;
-                cands = GeoTick(new GeoModule(state), alliance, settings);
+                cands = GeoTick(module, alliance, settings);
                 Check(!cands.Any(c => c.ActionName == "Entrust" || c.TargetName == "Ally"),
-                    "G7d Entrust is not spent on an alliance-only recipient");
+                    "G7g Entrust is not spent on an alliance-only recipient");
 
                 GameSnapshot distant = EntrustSnap(new short[0]);
-                state.NextEntityDistance = 30f;
-                cands = GeoTick(new GeoModule(state), distant, settings);
+                state.Entities["Ally"].X = 30f;
+                cands = GeoTick(module, distant, settings);
                 Check(!cands.Any(c => c.ActionName == "Entrust" || c.TargetName == "Ally"),
-                    "G7e Entrust is not spent while the recipient is out of range");
-                state.NextEntityDistance = 5f;
+                    "G7h Entrust is not spent while the recipient is out of range");
+                state.Entities["Ally"].X = 0f;
             }
 
-            // --- G8: Entrust is independent of luopan state ---
+            // --- G8: Entrust is independent of luopan state, but never falls back to an implicit self target ---
             {
                 var module = new GeoModule(new FakeState());
                 var settings = GeoSettingsOf(g =>
                 {
                     g.LuopanEnabled = true; g.GeoSpell = "Geo-Refresh";
-                    g.UseEntrust = true; g.EntrustSpell = "Indi-Fury";
+                    g.UseEntrust = true; g.EntrustSpell = "Indi-Fury"; g.EntrustTarget = "Altgeo";
                 });
 
                 var cands = GeoTick(module, GeoSnapshot(new short[0], petIndex: 100, petHp: 100), settings);
@@ -2209,10 +3574,14 @@ namespace BardTest
                 cands = GeoTick(new GeoModule(new FakeState()), GeoSnapshot(new short[0]), settings);
                 Check(cands.Any(c => c.ActionName == "Entrust"), "G8b Entrust also offered before the luopan exists");
 
-                var indiOnly = GeoSettingsOf(g => { g.UseEntrust = true; g.EntrustSpell = "Indi-Fury"; });
+                var indiOnly = GeoSettingsOf(g => { g.UseEntrust = true; g.EntrustSpell = "Indi-Fury"; g.EntrustTarget = "Altgeo"; });
                 cands = GeoTick(new GeoModule(new FakeState()), GeoSnapshot(new short[0]), indiOnly);
                 Check(cands.Count == 1 && cands[0].ActionName == "Entrust",
                     "G8c Indi-only setup uses Entrust without luopan support enabled");
+
+                var noRecipient = GeoSettingsOf(g => { g.UseEntrust = true; g.EntrustSpell = "Indi-Fury"; });
+                cands = GeoTick(new GeoModule(new FakeState()), GeoSnapshot(new short[0]), noRecipient);
+                Check(cands.Count == 0, "G8d no monitored/party recipient means no implicit <me> Entrust");
             }
 
             // --- G9-G12: luopan management JAs ---
@@ -2230,16 +3599,21 @@ namespace BardTest
                 cands = GeoTick(new GeoModule(new FakeState()), GeoSnapshot(new short[] { 516 }, petIndex: 100, petHp: 100), ecliptic);
                 Check(cands.Count == 0, "G10b no Ecliptic while buff 516 is up");
 
-                // Full Circle: luopan >= 10 yalms from the named anchor.
+                // Full Circle requires a stationary anchor and observed 3D displacement.
                 var state = new FakeState();
                 state.Entities["Hrekken"] = new EntityInfo { Index = 200, Name = "Hrekken", Status = 1 };
-                state.NextDistanceBetween = 15f;
                 var fc = GeoSettingsOf(g => { g.LuopanEnabled = true; g.GeoSpell = "Geo-Frailty"; g.EngagedTargetName = "Hrekken"; g.UseLifeCycle = false; });
-                cands = GeoTick(new GeoModule(state), GeoSnapshot(new short[0], petIndex: 100, petHp: 100), fc);
-                Check(cands.Count == 1 && cands[0].ActionName == "Full Circle", "G11a Full Circle on off-position luopan");
-                state.NextDistanceBetween = 5f;
-                cands = GeoTick(new GeoModule(state), GeoSnapshot(new short[0], petIndex: 100, petHp: 100), fc);
-                Check(cands.Count == 0, "G11b no Full Circle when the luopan is in position");
+                var fcModule = new GeoModule(state);
+                DateTime fcNow = DateTime.UtcNow;
+                SetGeoNow(fcModule, fcNow);
+                cands = GeoTick(fcModule, GeoSnapshot(new short[0], petIndex: 100, petHp: 100, petDistance: 15f), fc);
+                Check(cands.Count == 0, "G11a Full Circle waits for two stationary seconds");
+                SetGeoNow(fcModule, fcNow.AddSeconds(2));
+                cands = GeoTick(fcModule, GeoSnapshot(new short[0], petIndex: 100, petHp: 100, petDistance: 15f), fc);
+                Check(cands.Count == 1 && cands[0].ActionName == "Full Circle", "G11b Full Circle on a stationary off-position luopan");
+                SetGeoNow(fcModule, fcNow.AddSeconds(3));
+                cands = GeoTick(fcModule, GeoSnapshot(new short[0], petIndex: 100, petHp: 100, petDistance: 5f), fc);
+                Check(cands.Count == 0, "G11c no Full Circle when the luopan is in position");
 
                 // Radial Arcana: MP valve with the luopan near the player.
                 var radial = GeoSettingsOf(g =>
@@ -2291,42 +3665,37 @@ namespace BardTest
             }
 
             // --- G15: failure backoff and session disable ---
+            // --- G15: bounded retry behavior ---
             {
                 var module = new GeoModule(new FakeState());
-                var logs = new List<string>();
-                module.Log += logs.Add;
                 var settings = GeoSettingsOf(g => g.IndiSpell = "Indi-Fury");
+                DateTime now = DateTime.UtcNow;
+                SetGeoNow(module, now);
 
                 var cands = GeoTick(module, GeoSnapshot(new short[0]), settings);
-                module.OnActionExecuted(cands[0], Failed(cands[0], CastOutcome.NotStarted)); // transient
+                GeoComplete(module, cands[0], Failed(cands[0], CastOutcome.NotStarted));
                 cands = GeoTick(module, GeoSnapshot(new short[0]), settings);
                 Check(cands.Count == 0, "G15a transient failure -> short retry window");
+                SetGeoNow(module, now.AddSeconds(1.5));
+                Check(GeoTick(module, GeoSnapshot(new short[0]), settings).Count == 1,
+                    "G15b transient retry is bounded at 1.5 seconds");
 
-                // Three genuine failures disable the spell for the session.
                 var module2 = new GeoModule(new FakeState());
-                var logs2 = new List<string>();
-                module2.Log += logs2.Add;
                 for (int i = 0; i < 3; i++)
                 {
                     cands = GeoTick(module2, GeoSnapshot(new short[0]), settings);
-                    if (cands.Count == 0)
-                    {
-                        break;
-                    }
-
-                    module2.OnActionExecuted(cands[0], Failed(cands[0], CastOutcome.Timeout));
-                    ClearGeoBackoff(module2); // a genuine failure backs off 15 s; skip the wait
+                    Check(cands.Count == 1, "G15c timeout " + (i + 1) + " remains retryable");
+                    GeoComplete(module2, cands[0], Failed(cands[0], CastOutcome.Timeout));
+                    Check(GeoTick(module2, GeoSnapshot(new short[0]), settings).Count == 0,
+                        "G15d timeout " + (i + 1) + " applies its retry window");
+                    ClearGeoBackoff(module2);
                 }
-
-                Check(GeoTick(module2, GeoSnapshot(new short[0]), settings).Count == 0
-                      && logs2.Any(l => l.Contains("disabled for this session")),
-                    "G15b three strikes -> session disabled: " + string.Join("|", logs2));
 
                 var successful = new GeoModule(new FakeState());
                 cands = GeoTick(successful, GeoSnapshot(new short[0]), settings);
-                successful.OnActionExecuted(cands[0], Success(cands[0]));
+                GeoComplete(successful, cands[0], Success(cands[0]));
                 Check(GeoTick(successful, GeoSnapshot(new short[0]), settings).Count == 1,
-                    "G15c successful GEO cast has no 15-second failure backoff");
+                    "G15e successful GEO cast has no failure backoff");
 
                 var lowMpState = new FakeState();
                 lowMpState.SpellMpCosts["Indi-Fury"] = 100;
@@ -2337,7 +3706,7 @@ namespace BardTest
                 lowMp.Player.MP = 50;
                 Check(GeoTick(lowMpModule, lowMp, settings).Count == 0
                       && lowMpLogs.Any(l => l.Contains("not enough MP")),
-                    "G15d GEO spell is held when MP is below its resource cost");
+                    "G15f GEO spell is held when MP is below its resource cost");
             }
 
             // ================= PROFILES =================
@@ -3384,8 +4753,9 @@ namespace BardTest
                     && DebuffModule.KnownRemovals.Any(r => r.Name == "Evasion_Down" && r.Spell == "Erase")
                     && DebuffModule.KnownRemovals.Any(r => r.Name == "Magic_Def_Down" && r.Spell == "Erase")
                     && DebuffModule.KnownRemovals.Any(r => r.Name == "Sleep")
-                    && DebuffModule.KnownRemovals.Any(r => r.Name == "Curse2" && r.Spell == "Cursna"),
-                    "DB1a removal table covers legacy, no Mute");
+                    && DebuffModule.KnownRemovals.Any(r => r.Name == "Zombie" && r.Spell == "Sacrifice")
+                    && !DebuffModule.KnownRemovals.Any(r => r.Name == "Curse2"),
+                    "DB1a removal table covers legacy, no Mute, Zombie uses Sacrifice");
 
                 var module = new DebuffModule(new FakeState());
                 var settings = new CurePleaseSettings();
@@ -3488,6 +4858,102 @@ namespace BardTest
                 Check(cands.Count == 2 && cands.TrueForAll(c => c.ActionName == "Silena"
                         && c.RemovalBuff == StatusEffect.Silence),
                     "DB1h5 actual Silence on monitored/party characters still uses Silena");
+            }
+
+            // --- DB1z: Zombie/ST20 requires Solace + Sacrifice, never Cursna ---
+            {
+                Check((short)StatusEffect.Curse2 == 20, "DB1z1 Zombie retains client status id 20");
+
+                var state = new FakeState();
+                var module = new DebuffModule(state);
+                var settings = new CurePleaseSettings();
+                settings.Debuffs.EnabledRemovals = new List<string> { "Zombie" };
+                settings.Debuffs.GroupRemovalMinCount = 0;
+
+                GameSnapshot ZombieSnap(short[] plBuffs)
+                {
+                    GameSnapshot snap = SchSnapshot(plBuffs, mainJob: 3);
+                    snap.PartyMembers = new List<PartyMemberState>
+                    {
+                        new PartyMemberState { Name = "Ally", Active = true, CurrentHP = 500, Zone = 0, TargetIndex = 100 },
+                    };
+                    snap.PartyBuffs = new Dictionary<string, short[]>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["Ally"] = new short[] { (short)StatusEffect.Curse2 },
+                    };
+                    return snap;
+                }
+
+                var cands = new List<ActionCandidate>();
+                module.AddCandidates(ZombieSnap(new short[] { (short)StatusEffect.Afflatus_Solace }), settings, cands);
+                Check(cands.Count == 1 && cands[0].ActionName == "Sacrifice" && cands[0].TargetName == "Ally"
+                    && cands[0].RemovalBuff == StatusEffect.Curse2 && cands[0].Description.Contains("Zombie"),
+                    "DB1z2 Zombie on an own-party member uses Sacrifice: "
+                    + string.Join(",", cands.Select(c => c.Description)));
+
+                cands = new List<ActionCandidate>();
+                module.AddCandidates(SchSnapshot(new short[]
+                {
+                    (short)StatusEffect.Curse2, (short)StatusEffect.Afflatus_Solace,
+                }, mainJob: 3), settings, cands);
+                Check(cands.Count == 0, "DB1z3 Sacrifice is never attempted on the zombied PL");
+
+                module = new DebuffModule(state);
+                GameSnapshot waiting = ZombieSnap(new short[0]);
+                module.AddCandidates(waiting, settings, cands = new List<ActionCandidate>());
+                Check(cands.Count == 1 && cands[0].ActionName == "Afflatus Solace" && cands[0].IsJobAbility
+                    && cands[0].PrepBuff == StatusEffect.Afflatus_Solace && cands[0].PrepForSpell == "Sacrifice",
+                    "DB1z4 missing Solace preps the stance instead of casting Sacrifice");
+
+                ActionCandidate solace = cands[0];
+                module.OnActionExecuted(solace, Success(solace));
+                module.AddCandidates(waiting, settings, cands = new List<ActionCandidate>());
+                Check(cands.Count == 0, "DB1z5 Solace is not repeated during its verification window");
+
+                waiting.Player.Buffs = new short[] { (short)StatusEffect.Afflatus_Solace };
+                module.AddCandidates(waiting, settings, cands = new List<ActionCandidate>());
+                Check(cands.Count == 1 && cands[0].ActionName == "Sacrifice",
+                    "DB1z6 Sacrifice follows as soon as Solace is observed");
+
+                GameSnapshot crossParty = ZombieSnap(new short[] { (short)StatusEffect.Afflatus_Solace });
+                crossParty.PartyFromMonitored = true;
+                module.AddCandidates(crossParty, settings, cands = new List<ActionCandidate>());
+                Check(cands.Count == 0, "DB1z7 Sacrifice is not offered to another party through the monitor");
+
+                var blockedState = new FakeState();
+                blockedState.UnavailableAbilities.Add("Afflatus Solace");
+                module = new DebuffModule(blockedState);
+                module.AddCandidates(ZombieSnap(new short[0]), settings, cands = new List<ActionCandidate>());
+                Check(cands.Count == 0, "DB1z8 unavailable Solace fails closed without a Sacrifice command");
+
+                var whm = new WhmModule(state);
+                var whmSettings = new CurePleaseSettings();
+                whmSettings.Whm.Enabled = true;
+                whmSettings.Whm.UseAfflatusMisery = true;
+                whm.OnActionExecuted(solace, Success(solace));
+                whm.AddCandidates(ZombieSnap(new short[0]), whmSettings, cands = new List<ActionCandidate>());
+                Check(cands.Count == 0, "DB1z9 pending Solace cannot be overwritten by automatic Misery upkeep");
+
+                var migrated = new CurePleaseSettings();
+                migrated.Debuffs.EnabledRemovals = new List<string> { "Curse2" };
+                new SettingsService().Adopt(migrated);
+                Check(migrated.Debuffs.EnabledRemovals.Count == 1
+                    && migrated.Debuffs.EnabledRemovals[0] == "Zombie",
+                    "DB1z10 saved Curse2 options migrate to Zombie");
+
+                var auditState = new FakeState();
+                auditState.Unlearned.Add("any");
+                auditState.UnavailableAbilities.Add("Afflatus Solace");
+                var auditSettings = new CurePleaseSettings();
+                auditSettings.Cures.Enabled = false;
+                auditSettings.Curaga.Enabled = false;
+                auditSettings.Debuffs.EnabledRemovals = new List<string> { "Zombie" };
+                IReadOnlyList<string> issues = CapabilityAudit.FindIssues(
+                    auditState, auditSettings, ZombieSnap(new short[0]).Player);
+                Check(issues.Count == 2 && issues.Any(i => i.Contains("Sacrifice") && i.Contains("not learned"))
+                    && issues.Any(i => i.Contains("Afflatus Solace") && i.Contains("not available")),
+                    "DB1z11 capability audit covers both Sacrifice and its required Solace: "
+                    + string.Join("|", issues));
             }
 
             // --- DB2: wake-sleep ---
@@ -3680,6 +5146,7 @@ namespace BardTest
                     + "<plStrDown>true</plStrDown><monitoredHelix>true</monitoredHelix><naErase>true</naErase>"
                     + "<na_MndDown>true</na_MndDown><na_EvasionDown>true</na_EvasionDown>"
                     + "<na_MagicDefenseDown>true</na_MagicDefenseDown><na_MagicAttackDown>true</na_MagicAttackDown>"
+                    + "<plCurse2>true</plCurse2>"
                     + "<wakeSleepEnabled>true</wakeSleepEnabled><wakeSleepSpell>2</wakeSleepSpell>"
                     + "<plSilenceItemEnabled>true</plSilenceItemEnabled><plSilenceItem>1</plSilenceItem>"
                     + "<plDoomEnabled>true</plDoomEnabled><plDoomitem>1</plDoomitem>"
@@ -3695,8 +5162,10 @@ namespace BardTest
                     && result.Settings.Debuffs.EnabledRemovals.Contains("Magic_Def_Down")
                     && result.Settings.Debuffs.EnabledRemovals.Contains("Magic_Atk_Down")
                     && result.Settings.Debuffs.EnabledRemovals.Contains("Sleep")
+                    && result.Settings.Debuffs.EnabledRemovals.Contains("Zombie")
+                    && !result.Settings.Debuffs.EnabledRemovals.Contains("Curse2")
                     && !result.Settings.Debuffs.EnabledRemovals.Contains("Bind"),
-                    "DB5a removals honor individual na_* selections under the naErase master");
+                    "DB5a removals honor na_* selections and migrate legacy Curse2 to Zombie");
                 Check(result.Settings.Debuffs.WakeSleepEnabled
                     && result.Settings.Debuffs.WakeSleepSpell == "Curaga",
                     "DB5b wake-sleep mapped");
@@ -3825,7 +5294,7 @@ namespace BardTest
                     "GE0e JobNames index == Windower job id");
             }
 
-            // --- GE1: party-mode assist sequence (assist before bubble, once per enemy, re-arm on placement) ---
+            // --- GE1: correlated party-mode hate, placement, and spawn observation ---
             {
                 var state = new FakeState();
                 state.SpellValidTargets["Geo-Frailty"] = 32; // offensive luopon
@@ -3842,29 +5311,31 @@ namespace BardTest
                 });
                 var snap = GeoSnapshot(new short[0]);
 
-                // Tick 1: the assist is offered, the bubble is held.
                 var cands = GeoTick(module, snap, settings);
                 Check(cands.Count == 1 && cands[0].ActionName == "Cure" && cands[0].TargetName == "Ally",
                     "GE1a assist precedes the bubble: " + string.Join(",", cands.Select(c => c.ActionName + "->" + c.TargetName)));
-                module.OnActionExecuted(cands[0], Success(cands[0]));
+                GeoComplete(module, cands[0], Success(cands[0]));
 
-                // Tick 2: same enemy already assisted -> the bubble is placed.
                 cands = GeoTick(module, snap, settings);
                 Check(cands.Count == 1 && cands[0].ActionName == "Geo-Frailty",
-                    "GE1b bubble placed after the assist: " + string.Join(",", cands.Select(c => c.ActionName)));
-                module.OnActionExecuted(cands[0], Success(cands[0]));
+                    "GE1b bubble placed after the correlated assist: " + string.Join(",", cands.Select(c => c.ActionName)));
+                GeoComplete(module, cands[0], Success(cands[0]));
 
-                // Tick 3: a fresh offensive bubble re-arms one assist for the enemy.
                 cands = GeoTick(module, snap, settings);
-                Check(cands.Exists(c => c.ActionName == "Cure"),
-                    "GE1c fresh bubble re-arms the assist: " + string.Join(",", cands.Select(c => c.ActionName)));
+                Check(cands.Count == 0 && GeoPrivate<object>(module, "_pendingGeoSpawn") != null,
+                    "GE1c spawn window suppresses a duplicate bubble and blind hate re-arm");
+                snap.Pet = PetSnapshot.FromEntity(new EntityInfo
+                {
+                    Index = 100, ServerId = 4242, Name = "Luopan", HealthPercent = 100, Type = 2,
+                });
+                cands = GeoTick(module, snap, settings);
+                Check(cands.Count == 0 && GeoPrivate<object>(module, "_pendingGeoSpawn") == null,
+                    "GE1d observed new luopan reconciles the pending spawn");
 
-                // New enemy (different server id) -> assist runs again.
                 state.EntitiesByIndex[500] = new EntityInfo { Index = 500, Name = "Lust Lydia", ServerId = 1000, Status = 1 };
-                var module2 = new GeoModule(state);
-                cands = GeoTick(module2, snap, settings);
+                cands = GeoTick(module, snap, settings);
                 Check(cands.Count == 1 && cands[0].ActionName == "Cure",
-                    "GE1d new enemy triggers the assist: " + string.Join(",", cands.Select(c => c.ActionName)));
+                    "GE1e new exact enemy ID triggers another assist: " + string.Join(",", cands.Select(c => c.ActionName)));
             }
 
             // --- GE2: enemy-mode assist casts on the enemy by name ---
@@ -3906,8 +5377,8 @@ namespace BardTest
                 });
 
                 var cands = GeoTick(module, GeoSnapshot(new short[0]), settings);
-                Check(cands.Count == 1 && cands[0].ActionName == "Geo-Frailty",
-                    "GE3 idle watcher: no assist, bubble proceeds: " + string.Join(",", cands.Select(c => c.ActionName)));
+                Check(cands.Count == 0,
+                    "GE3 idle watcher fails closed instead of placing without hate: " + string.Join(",", cands.Select(c => c.ActionName)));
             }
 
             // --- GE4: beneficial bubble never triggers the assist ---
@@ -5546,6 +7017,35 @@ namespace BardTest
                 };
                 Check(PlActionPriority.SelectBest(settings, assignmentCasts).ActionName == "Composure",
                     "BU12m per-player assignments do not inherit PL-only priority order");
+
+                var emergencies = new List<ActionCandidate>
+                {
+                    new ActionCandidate
+                    {
+                        Category = ActionCategory.DebuffRemoval, ActionName = "Blindna", TargetName = "Alternate", Score = 144,
+                    },
+                    new ActionCandidate
+                    {
+                        Category = ActionCategory.JobAbility, ActionName = "Rapture", IsJobAbility = true, Score = 101,
+                    },
+                    new ActionCandidate
+                    {
+                        Category = ActionCategory.Cure, ActionName = "Cure VI", TargetName = "Tihien", Score = 96,
+                        IsEmergency = true,
+                    },
+                };
+                Check(PlActionPriority.SelectBest(settings, emergencies).TargetName == "Tihien",
+                    "BU12n emergency cure outranks higher-scored removals and optional prep");
+                emergencies.Add(new ActionCandidate
+                {
+                    Category = ActionCategory.Cure, ActionName = "Cure V", TargetName = "Bazek", Score = 98,
+                    IsEmergency = true,
+                });
+                Check(PlActionPriority.SelectBest(settings, emergencies).TargetName == "Bazek",
+                    "BU12o highest-scored valid emergency wins when several members are critical");
+                emergencies.RemoveAll(c => c.IsEmergency);
+                Check(PlActionPriority.SelectBest(settings, emergencies).ActionName == "Blindna",
+                    "BU12p ordinary score arbitration resumes without an emergency");
             }
 
             // --- BU10: -ra party AoE rows ---
@@ -5799,6 +7299,73 @@ namespace BardTest
                         new List<PartyMemberState> { dead, ally, zoned }), settings, cands);
                     Check(cands.Count == 0, "BU11j dead/alliance/other-zone members skipped");
                 }
+
+                // BU11k: repeated unsuccessful coverage is suppressed per member, not globally.
+                {
+                    var state = new FakeState { NextEntityDistance = 5f };
+                    var module = new BuffUpkeepModule(state);
+                    var logs = new List<string>();
+                    module.Log += logs.Add;
+                    var settings = new CurePleaseSettings();
+                    BuffEntryOf(settings, "Barfira", e => e.Enabled = true);
+                    var partyBuffs = new Dictionary<string, short[]>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["Ally"] = new short[0],
+                    };
+                    var members = new List<PartyMemberState> { Member("Ally", 11) };
+                    const System.Reflection.BindingFlags PrivateInstance = System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance;
+                    var attempts = (System.Collections.IDictionary)typeof(BuffUpkeepModule)
+                        .GetField("_lastAttempt", PrivateInstance).GetValue(module);
+                    var landings = (System.Collections.IDictionary)typeof(BuffUpkeepModule)
+                        .GetField("_lastLanded", PrivateInstance).GetValue(module);
+                    void AgeCastTracking()
+                    {
+                        attempts["Barfira"] = DateTime.UtcNow.AddSeconds(-16);
+                        object landing = landings["Barfira"];
+                        landing.GetType().GetField("When").SetValue(landing, DateTime.UtcNow.AddSeconds(-7));
+                    }
+
+                    var cands = new List<ActionCandidate>();
+                    module.AddCandidates(Snapshot(new short[] { 100 }, partyBuffs, members), settings, cands);
+                    Check(cands.Count == 1 && cands[0].CoverageRepairTarget == "Ally"
+                        && cands[0].Description.Contains("5.0 yalms"),
+                        "BU11k1 repair carries member identity and range diagnostics");
+                    module.OnActionExecuted(cands[0], Success(cands[0]));
+                    AgeCastTracking();
+                    module.AddCandidates(Snapshot(new short[] { 100 }, partyBuffs, members), settings,
+                        cands = new List<ActionCandidate>());
+                    Check(cands.Count == 1, "BU11k2 first unconfirmed repair may retry");
+                    module.OnActionExecuted(cands[0], Success(cands[0]));
+                    AgeCastTracking();
+                    module.AddCandidates(Snapshot(new short[] { 100 }, partyBuffs, members), settings,
+                        cands = new List<ActionCandidate>());
+                    Check(cands.Count == 0 && logs.Any(log => log.Contains("paused for 60s")
+                        && log.Contains("Barfira") && log.Contains("Ally")),
+                        "BU11k3 third unconfirmed repair is suppressed with a diagnostic");
+
+                    partyBuffs["Other"] = new short[0];
+                    members.Add(Member("Other", 12));
+                    module.AddCandidates(Snapshot(new short[] { 100 }, partyBuffs, members), settings,
+                        cands = new List<ActionCandidate>());
+                    Check(cands.Count == 1 && cands[0].CoverageRepairTarget == "Other",
+                        "BU11k4 another member remains eligible during Ally backoff");
+
+                    module.OnLifecycleReset("SettingsChanged");
+                    module.AddCandidates(Snapshot(new short[] { 100 }, partyBuffs, members), settings,
+                        cands = new List<ActionCandidate>());
+                    Check(cands.Any(candidate => candidate.CoverageRepairTarget == "Ally"),
+                        "BU11k5 explicit settings recheck clears member repair backoff");
+
+                    partyBuffs["Ally"] = new short[] { 100 };
+                    module.AddCandidates(Snapshot(new short[] { 100 }, partyBuffs, members), settings,
+                        cands = new List<ActionCandidate>());
+                    partyBuffs["Ally"] = new short[0];
+                    module.AddCandidates(Snapshot(new short[] { 100 }, partyBuffs, members), settings,
+                        cands = new List<ActionCandidate>());
+                    Check(cands.Any(candidate => candidate.CoverageRepairTarget == "Ally"),
+                        "BU11k6 observing the buff clears earlier repair history");
+                }
             }
 
             // AD1: addon protocol v2 name-keyed parsers.
@@ -5837,6 +7404,13 @@ namespace BardTest
                 Check(!AddonListener.TryParseHandshake("CUREPLEASE_confirmed_", out _)
                     && !AddonListener.TryParseHandshake("CUREPLEASE_confirm", out _),
                     "AD1h malformed handshake rejected");
+
+                Check(AddonListener.TryParseVersion("CUREPLEASE_version_Alternate_2.4", out string versionName,
+                        out string addonVersion)
+                    && versionName == "Alternate" && addonVersion == "2.4"
+                    && !AddonListener.TryParseVersion("CUREPLEASE_version__2.4", out _, out _)
+                    && !AddonListener.TryParseVersion("CUREPLEASE_version_Alternate_", out _, out _),
+                    "AD1i addon version handshake parses and rejects malformed packets");
             }
 
             // --- AD2: PL-only addon control command parsing ---
@@ -6387,8 +7961,10 @@ namespace BardTest
                 var engine = new Engine(state, casting, service);
                 var buffs = new StubModule { ModuleName = "Buffs" };
                 var cures = new StubModule { ModuleName = "Cures" };
+                var removals = new StubModule { ModuleName = "Debuffs" };
                 engine.RegisterModule(buffs);
                 engine.RegisterModule(cures);
+                engine.RegisterModule(removals);
                 var executed = new List<string>();
                 engine.ActionExecuted += r => executed.Add(r.SpellName);
                 var logs = new List<string>();
@@ -6443,7 +8019,7 @@ namespace BardTest
                 Check(SpinUntil(() => executed.Contains("Protect V"), 8000), "SIE3 owner's intended cast fires");
                 Check(!executed.Contains("Cure IV"), "SIE4 non-emergency cure suppressed by claim");
 
-                // Emergency cure bypasses the claim.
+                // Emergency cure bypasses the claim and a higher-scored routine removal.
                 cures.ToOffer = new List<ActionCandidate>
                 {
                     new ActionCandidate
@@ -6452,7 +8028,18 @@ namespace BardTest
                         TargetName = "<me>", IsEmergency = true, Description = "Cure IV -> Self (emergency)",
                     },
                 };
+                removals.ToOffer = new List<ActionCandidate>
+                {
+                    new ActionCandidate
+                    {
+                        Category = ActionCategory.DebuffRemoval, Score = 144, ActionName = "Blindna",
+                        TargetName = "<me>", Description = "Blindna -> Self",
+                    },
+                };
                 Check(SpinUntil(() => executed.Contains("Cure IV"), 8000), "SIE5 emergency cure breaks through");
+                int emergencyIndex = executed.IndexOf("Cure IV");
+                Check(emergencyIndex >= 0 && !executed.Take(emergencyIndex).Contains("Blindna"),
+                    "SIE6 emergency cure executes before a higher-scored routine removal");
 
                 engine.StopAsync().GetAwaiter().GetResult();
                 eventCts.Cancel();
@@ -7355,6 +8942,18 @@ namespace BardTest
                       && result.Elapsed >= TimeSpan.FromSeconds(2) && result.Elapsed < TimeSpan.FromSeconds(4),
                     "CE9b interruption holds the next action for the 2.2-second recovery window");
 
+                var textState = new FakeState { SendOk = true };
+                var textCasting = new CastingService(textState);
+                Task<CastResult> textCast = textCasting.CastAsync("Cure", "<me>", System.Threading.CancellationToken.None);
+                SpinUntil(() => textState.SentCommands.Count == 1, 1000);
+                textCasting.NotifyCastEvent(CastEventKind.Started, 100);
+                System.Threading.Thread.Sleep(50);
+                textCasting.NotifyCommandRejected("interrupted");
+                CastResult textResult = textCast.GetAwaiter().GetResult();
+                Check(textResult.Outcome == CastOutcome.Interrupted && textResult.Elapsed < TimeSpan.FromSeconds(4)
+                    && textResult.Detail.Contains("reason=interrupted") && textResult.Detail.Contains("+0."),
+                    "CE9b2 local interruption text resolves a started cast with timestamped evidence");
+
                 state.SpellCastTimes["Cure"] = 4; // Four quarter-second units = one second.
                 cast = casting.CastAsync("Cure", "<me>", System.Threading.CancellationToken.None);
                 SpinUntil(() => state.SentCommands.Count == 5, 1000);
@@ -7491,6 +9090,27 @@ namespace BardTest
                         Check(jobsClosed && popupClosed && popups.Count == 0
                             && typeof(InstanceView).GetField("_jobsWindow", Flags).GetValue(view) == null,
                             "UI2 tab cleanup closes Character Info and every Buffs popup");
+
+                        object ackView = System.Runtime.CompilerServices.RuntimeHelpers
+                            .GetUninitializedObject(typeof(InstanceView));
+                        var ackLogBox = new System.Windows.Controls.TextBox();
+                        typeof(InstanceView).GetField("LogBox", Flags).SetValue(ackView, ackLogBox);
+                        typeof(InstanceView).GetField("_log", Flags).SetValue(ackView, Serilog.Log.Logger);
+                        typeof(InstanceView).GetField("_addonVersion", Flags).SetValue(ackView, "2.4");
+                        var trackAck = typeof(InstanceView).GetMethod("TrackCommandAcknowledgment", Flags);
+                        for (int i = 0; i < 10; i++)
+                        {
+                            trackAck.Invoke(ackView, new object[] { new CastResult() });
+                        }
+                        Check(ackLogBox.Text.Contains("acknowledgments are not arriving")
+                            && ackLogBox.Text.Contains("addon 2.4"),
+                            "UI7 missing acknowledgment health warning includes addon version");
+                        trackAck.Invoke(ackView, new object[]
+                        {
+                            new CastResult { CommandAcknowledged = true },
+                        });
+                        Check(ackLogBox.Text.Contains("acknowledgments recovered"),
+                            "UI8 acknowledgment recovery clears the health warning state");
 
                         var monitoredParty = new GameSnapshot
                         {
@@ -7893,6 +9513,72 @@ namespace BardTest
                         textBox.Text = "200";
                         Check(!SettingsWindow.HasValidationErrors(panel) && settings.General.TickIntervalMs == 200,
                             "REVIEW2-16 correcting a field clears the error and updates the value");
+
+                        var geoSettings = new GeoSettings();
+                        var radialTextBox = new System.Windows.Controls.TextBox();
+                        radialTextBox.SetBinding(System.Windows.Controls.TextBox.TextProperty,
+                            new System.Windows.Data.Binding("RadialArcanaMpBelow")
+                            {
+                                Source = geoSettings,
+                                Mode = System.Windows.Data.BindingMode.TwoWay,
+                                UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged,
+                            });
+                        panel.Children.Add(radialTextBox);
+                        NumericInput.Apply(panel);
+                        radialTextBox.Text = "1750";
+                        Check(geoSettings.RadialArcanaMpBelow == 1750
+                            && !SettingsWindow.HasValidationErrors(panel),
+                            "REVIEW2-18 Geomancy MP threshold binding updates its uint setting");
+
+                        string uiTemp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cp_geo_ui_" + Guid.NewGuid().ToString("N"));
+                        System.IO.Directory.CreateDirectory(uiTemp);
+                        var uiSettings = new SettingsService();
+                        var uiProfiles = new ProfileService(uiSettings, uiTemp);
+                        var uiGlobals = new GlobalSettingsService(System.IO.Path.Combine(uiTemp, "global.json"));
+                        var settingsWindow = new SettingsWindow(uiSettings, uiProfiles, uiGlobals);
+                        settingsWindow.Show();
+                        typeof(SettingsWindow).GetMethod("SelectPage", System.Reflection.BindingFlags.NonPublic
+                            | System.Reflection.BindingFlags.Instance).Invoke(settingsWindow, new object[] { "Geomancy" });
+                        settingsWindow.Dispatcher.Invoke(new Action(() => { }),
+                            System.Windows.Threading.DispatcherPriority.Loaded);
+                        System.Windows.Controls.TextBox FindRadialTextBox(System.Windows.DependencyObject root)
+                        {
+                            if (root is System.Windows.Controls.TextBox candidate
+                                && System.Windows.Data.BindingOperations.GetBinding(candidate,
+                                    System.Windows.Controls.TextBox.TextProperty)?.Path?.Path == "RadialArcanaMpBelow")
+                            {
+                                return candidate;
+                            }
+
+                            for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+                            {
+                                System.Windows.Controls.TextBox found = FindRadialTextBox(
+                                    System.Windows.Media.VisualTreeHelper.GetChild(root, i));
+                                if (found != null)
+                                {
+                                    return found;
+                                }
+                            }
+
+                            return null;
+                        }
+                        var pageHost = typeof(SettingsWindow).GetField("PageHost", System.Reflection.BindingFlags.NonPublic
+                            | System.Reflection.BindingFlags.Instance).GetValue(settingsWindow) as System.Windows.DependencyObject;
+                        var loadedRadialTextBox = FindRadialTextBox(pageHost);
+                        Check(loadedRadialTextBox != null, "REVIEW2-19 loaded Geomancy page exposes its MP threshold");
+                        if (loadedRadialTextBox != null)
+                        {
+                            loadedRadialTextBox.Text = "1750";
+                            var editedClone = (CurePleaseSettings)typeof(SettingsWindow).GetField("_clone",
+                                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                                .GetValue(settingsWindow);
+                            Check(editedClone.Geo.RadialArcanaMpBelow == 1750,
+                                "REVIEW2-20 loaded Geomancy page commits the MP threshold to the editor clone");
+                        }
+                        typeof(SettingsWindow).GetField("_closeConfirmed", System.Reflection.BindingFlags.NonPublic
+                            | System.Reflection.BindingFlags.Instance).SetValue(settingsWindow, true);
+                        settingsWindow.Close();
+                        System.IO.Directory.Delete(uiTemp, true);
                     }
                     catch (Exception ex)
                     {

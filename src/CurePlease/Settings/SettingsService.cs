@@ -172,6 +172,13 @@ namespace CurePlease.Settings
 
             BardSettingsMigration.Migrate(settings.Bard);
 
+            if (settings.Debuffs.EnabledRemovals.RemoveAll(
+                    name => string.Equals(name, "Curse2", StringComparison.OrdinalIgnoreCase)) > 0
+                && !settings.Debuffs.EnabledRemovals.Contains("Zombie"))
+            {
+                settings.Debuffs.EnabledRemovals.Add("Zombie");
+            }
+
             // JSON load replaces Entries wholesale; re-add catalog spells introduced
             // after the profile was written.
             settings.Buffs.EnsureSeeded();

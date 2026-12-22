@@ -220,7 +220,7 @@ namespace CurePlease.Settings
             Dictionary<string, string> debuffMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 { "Poison", "Poison" }, { "Paralysis", "Paralysis" }, { "Blindness", "Blindness" },
-                { "Silence", "Silence" }, { "Curse", "Curse" }, { "Curse2", "Curse2" },
+                { "Silence", "Silence" }, { "Curse", "Curse" }, { "Curse2", "Zombie" },
                 { "Disease", "Disease" }, { "Plague", "Plague" }, { "Bane", "Bane" },
                 { "Petrification", "Petrification" }, { "Doom", "Doom" },
                 { "Slow", "Slow" }, { "Addle", "Addle" }, { "Bind", "Bind" }, { "Weight", "Weight" },

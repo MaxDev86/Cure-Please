@@ -90,12 +90,14 @@ namespace CurePlease.Core.Modules
             // Stances. The other stance being up suppresses the offer, so enabling
             // both keeps the current stance instead of alternating every recast.
             if (whm.UseAfflatusSolace && !solace && !misery
+                && !RecentlyAttempted("Afflatus Misery")
                 && AbilityStateOf(pl, "Afflatus Solace", 0) == AbilityState.Ready)
             {
                 candidates.Add(Ja("Afflatus Solace", score));
             }
 
             if (whm.UseAfflatusMisery && !misery && !solace
+                && !RecentlyAttempted("Afflatus Solace")
                 && AbilityStateOf(pl, "Afflatus Misery", 0) == AbilityState.Ready)
             {
                 candidates.Add(Ja("Afflatus Misery", score));
@@ -181,6 +183,12 @@ namespace CurePlease.Core.Modules
             {
                 _jaAttempted[candidate.ActionName] = DateTime.UtcNow;
             }
+        }
+
+        private bool RecentlyAttempted(string abilityName)
+        {
+            return _jaAttempted.TryGetValue(abilityName, out DateTime attempted)
+                && DateTime.UtcNow - attempted < JaVerifyWindow;
         }
 
         /// <summary>

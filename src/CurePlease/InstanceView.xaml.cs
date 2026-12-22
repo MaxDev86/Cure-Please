@@ -50,6 +50,9 @@ namespace CurePlease
         private byte _lastSubJob;
         private byte _lastMainJobLevel;
         private byte _lastSubJobLevel;
+        private int _actionsWithoutCommandAck;
+        private bool _commandAckWarningLogged;
+        private string _addonVersion;
 
         /// <summary>File logger tagged with this instance's character (once known).</summary>
         private Serilog.ILogger _log = Serilog.Log.ForContext("Instance", "(new)");
@@ -108,7 +111,9 @@ namespace CurePlease
             DebuffModule debuffs = new DebuffModule(_state);
             debuffs.Log += message => Dispatcher.BeginInvoke(new Action(() => AppendLog(message)));
             _engine.RegisterModule(debuffs);
-            _engine.RegisterModule(new BuffUpkeepModule(_state));
+            BuffUpkeepModule buffUpkeep = new BuffUpkeepModule(_state);
+            buffUpkeep.Log += message => Dispatcher.BeginInvoke(new Action(() => AppendLog(message)));
+            _engine.RegisterModule(buffUpkeep);
             _engine.RegisterModule(new PlayerBuffModule(_state, _playerBuffs));
             _bard = new BardModule(_state);
             _bard.Log += message => Dispatcher.BeginInvoke(new Action(() => AppendLog(message)));
@@ -172,7 +177,7 @@ namespace CurePlease
             UpdateActionButton();
 
             _engine.Log += message => Dispatcher.BeginInvoke(new Action(() => AppendLog(message)));
-            _state.PlayerDataDiagnostic += message => Dispatcher.BeginInvoke(new Action(() => AppendLog(message)));
+            _state.PlayerDataDiagnostic += message => Dispatcher.BeginInvoke(new Action(() => AppendUiLog(message)));
             _engine.ZonePauseChanged += paused => Dispatcher.BeginInvoke(new Action(UpdateActionButton));
             _engine.DeathPauseChanged += paused => Dispatcher.BeginInvoke(new Action(UpdateActionButton));
             _engine.SnapshotReady += snapshot => Dispatcher.BeginInvoke(new Action(() =>
@@ -186,10 +191,14 @@ namespace CurePlease
             }));
 
             // File log gets the outcome detail the UI line omits (elapsed time).
-            _engine.ActionExecuted += result => _log.Information(
-                "Cast {Spell} -> {Target}: {Outcome} in {ElapsedMs:0} ms{Detail}",
-                result.SpellName, result.TargetName, result.Outcome, result.Elapsed.TotalMilliseconds,
-                result.Detail.Length > 0 ? " [" + result.Detail + "]" : string.Empty);
+            _engine.ActionExecuted += result =>
+            {
+                _log.Information(
+                    "Cast {Spell} -> {Target}: {Outcome} in {ElapsedMs:0} ms{Detail}",
+                    result.SpellName, result.TargetName, result.Outcome, result.Elapsed.TotalMilliseconds,
+                    result.Detail.Length > 0 ? " [" + result.Detail + "]" : string.Empty);
+                Dispatcher.BeginInvoke(new Action(() => TrackCommandAcknowledgment(result)));
+            };
 
             _state.StateChanged += state => Dispatcher.BeginInvoke(new Action(() =>
             {
@@ -203,6 +212,9 @@ namespace CurePlease
                 {
                     // Detach clears the tab identity; zoning/logout keep it.
                     _lastPlayerName = "";
+                    _actionsWithoutCommandAck = 0;
+                    _commandAckWarningLogged = false;
+                    _addonVersion = null;
                     _log = Serilog.Log.ForContext("Instance", "(new)");
                     CharacterChanged?.Invoke(null);
                     SetTitle("CurePlease3");
@@ -294,6 +306,38 @@ namespace CurePlease
         public void HandleActionObserved(ActionLanding action)
         {
             _bard.OnActionObserved(action);
+        }
+
+        public void NotifyAddonVersion(string version)
+        {
+            _addonVersion = version;
+            PostLog("Addon version " + version + " confirmed");
+        }
+
+        private void TrackCommandAcknowledgment(CastResult result)
+        {
+            if (result.CommandAcknowledged)
+            {
+                _actionsWithoutCommandAck = 0;
+                if (_commandAckWarningLogged)
+                {
+                    _commandAckWarningLogged = false;
+                    AppendLog("Addon command acknowledgments recovered");
+                }
+
+                return;
+            }
+
+            _actionsWithoutCommandAck++;
+            if (_actionsWithoutCommandAck < 10 || _commandAckWarningLogged)
+            {
+                return;
+            }
+
+            _commandAckWarningLogged = true;
+            AppendLog("Addon command acknowledgments are not arriving (10 actions); delivery diagnostics are degraded. "
+                + "Check CurePlease3 outgoing-text handling and GearSwap interaction"
+                + (_addonVersion != null ? " (addon " + _addonVersion + ")" : string.Empty) + ".");
         }
 
         /// <summary>Thread-safe log line from the shell (addon events arrive on the UDP thread).</summary>
@@ -1000,6 +1044,15 @@ namespace CurePlease
 
         private void AppendLog(string message)
         {
+            AppendUiLog(message);
+
+            // Mirror every new entry to the rolling file (quoted — log lines are
+            // plain text, not message templates). Trimming the UI never trims the file.
+            _log.Information("{LogLine}", message);
+        }
+
+        private void AppendUiLog(string message)
+        {
             if (_logLineCount >= UiLogLineLimit)
             {
                 LogBox.Text = TrimLogText(LogBox.Text, UiLogLineLimit / 2);
@@ -1009,10 +1062,6 @@ namespace CurePlease
             LogBox.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + message + Environment.NewLine);
             _logLineCount += 1 + (message?.Count(c => c == '\n') ?? 0);
             LogBox.ScrollToEnd();
-
-            // Mirror every new entry to the rolling file (quoted — log lines are
-            // plain text, not message templates). Trimming the UI never trims the file.
-            _log.Information("{LogLine}", message);
         }
 
         internal static string TrimLogText(string text, int maximumLines)

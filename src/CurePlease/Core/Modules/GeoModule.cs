@@ -1,115 +1,164 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using CurePlease.Settings;
 using FFXI.Memory;
 
 namespace CurePlease.Core.Modules
 {
     /// <summary>
-    /// Geomancer engine (docs/modules/geo-design-notes.md).
-    ///
-    /// Key mechanics implemented:
-    ///  - Indicolure upkeep is presence-based: while an Indi-* aura is up the GEO
-    ///    carries buff 612 (Colure Active), readable in the player's own buff list
-    ///    every tick. The configured Indi spell is (re)cast on &lt;me&gt; whenever the
-    ///    buff is missing — no duration estimates (Indi lasts until replaced or lost).
-    ///  - Luopan placement is pet-based: a luopan is up when PetIndex != 0 and the pet
-    ///    entity's HealthPercent >= 1 (a luopan IS the geomancer's pet). Geo-* spells
-    ///    are re-cast when the luopan dies or is reclaimed, never on a timer.
-    ///  - Blaze of Glory sequencing is verified like the bard prep JAs: the JA is
-    ///    offered, then the Geo-* cast is held until buff 569 is actually visible
-    ///    (10 s window, then it proceeds without). Legacy fired blind.
-    ///  - Entrust (buff 584) makes the next Indicolure single-target; the entrusted
-    ///    cast is offered while the buff is up and the buff is consumed by the cast,
-    ///    so it fires exactly once per Entrust.
-    ///  - Luopan management JAs: Life Cycle (pet 5-30%, self HP >= 90%), Ecliptic
-    ///    Attrition (pet >= 90%, buff 516 absent), Dematerialize (pet >= 90%), Full
-    ///    Circle (pet >= 10 yalms from the fight anchor — off-position), Radial Arcana
-    ///    (MP valve, pet within 9 yalms).
-    ///  - Optional engagement gate (LuopanOnlyWhenEngaged / legacy GeoWhenEngaged):
-    ///    a named entity (EngagedTargetName) when set, else the monitored character's
-    ///    status, else the local player's.
-    ///  - Enmity assist (offensive luopons only): the luopon's debuff only lands on
-    ///    enemies the GEO has hate with. The named player's target identifies the
-    ///    enemy; the assist (beneficial spell on that player, or a spell on the
-    ///    enemy itself) runs once per enemy and once per fresh bubble, before the
-    ///    placement cast.
-    ///
-    /// Failure handling matches the bard module: transient outcomes (not started /
-    /// interrupted) retry in 3 s, genuine failures back off 15 s, and three
-    /// consecutive failures session-disable the spell with a log line.
+    /// Geomancer decisions from observed buff, entity, and pet state. Candidate offering
+    /// is read-only; action intent changes only after exact dispatch/result correlation.
+    /// Spell completion is determined from CastingService outcomes, never the cast bar.
     /// </summary>
     public sealed class GeoModule : IDecisionModule
     {
         private const byte JobGeomancer = 21;
-
-        /// <summary>After a failed cast, wait this long before offering it again.</summary>
-        private static readonly TimeSpan RetryBackoff = TimeSpan.FromSeconds(15);
-
-        /// <summary>Transient outcomes (rejected cast, interrupted) retry this soon — no failure strike.</summary>
-        private static readonly TimeSpan TransientRetry = TimeSpan.FromSeconds(3);
-
-        /// <summary>How long to wait for a JA buff to appear before proceeding without it.</summary>
-        private static readonly TimeSpan JaVerifyWindow = TimeSpan.FromSeconds(10);
-
-        /// <summary>Consecutive cast failures after which a spell is given up on (session).</summary>
-        private const int MaxConsecutiveFailures = 3;
-
-        /// <summary>Luopan further than this from the fight anchor is reclaimed with Full Circle.</summary>
-        private const float FullCircleDistance = 10f;
-
-        /// <summary>Radial Arcana needs the luopan this close to the player.</summary>
+        private const float MaxGeoCastRangeYalms = 20.5f;
         private const float RadialArcanaDistance = 9f;
+        private const float FullCircleTriggerDistance = 10f;
+        private const float FullCircleResetDistance = 8.5f;
+        private const float FullCircleAnchorMovementDelta = 0.5f;
 
-        private enum AbilityState
+        private static readonly TimeSpan TransientRetry = TimeSpan.FromSeconds(1.5);
+        private static readonly TimeSpan UncertainRetry = TimeSpan.FromSeconds(3);
+        private static readonly TimeSpan PrepRetry = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan PrepVerifyWindow = TimeSpan.FromSeconds(4);
+        private static readonly TimeSpan GeoSpawnWindow = TimeSpan.FromSeconds(6);
+        private static readonly TimeSpan GeoSpawnGrace = TimeSpan.FromSeconds(2.5);
+        private static readonly TimeSpan PetRemovalWindow = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan FullCircleStationaryWindow = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan FullCircleCooldown = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan SkipLogInterval = TimeSpan.FromSeconds(30);
+
+        private enum EntrustState
         {
-            /// <summary>Buff is on the PL right now.</summary>
-            Active,
-
-            /// <summary>Off recast and known — can be offered.</summary>
             Ready,
-
-            /// <summary>Recently executed; waiting for the buff to appear.</summary>
-            PendingVerify,
-
-            /// <summary>On recast or not learned.</summary>
+            PendingVerification,
+            ActiveBound,
+            AwaitingBuffClear,
+            UnknownEntrustIntent,
             Unavailable,
         }
 
+        private enum BlazeState
+        {
+            Ready,
+            PendingVerification,
+            Active,
+            Unavailable,
+        }
+
+        private sealed class EntrustIntent
+        {
+            public string SpellName { get; set; }
+            public uint TargetServerId { get; set; }
+            public string TargetName { get; set; }
+            public bool IsProvisional { get; set; }
+            public DateTime CreatedAt { get; set; }
+            public DateTime ExpiresAt { get; set; }
+        }
+
+        private sealed class PendingGeoSpawn
+        {
+            public Guid AttemptId { get; set; }
+            public bool UsedBlazeOfGlory { get; set; }
+            public DateTime DispatchedAt { get; set; }
+            public DateTime ResultAt { get; set; }
+            public DateTime ExpiresAt { get; set; }
+        }
+
+        private sealed class DispatchedGeoAttempt
+        {
+            public Guid AttemptId { get; set; }
+            public DateTime DispatchedAt { get; set; }
+            public string ActionName { get; set; }
+            public bool IsJobAbility { get; set; }
+            public uint TargetServerId { get; set; }
+            public string TargetName { get; set; }
+            public uint OffensiveEnemyServerId { get; set; }
+            public uint LuopanServerId { get; set; }
+            public uint PreviousLuopanServerId { get; set; }
+            public bool UsedBlazeOfGlory { get; set; }
+            public string BoundEntrustSpell { get; set; }
+            public uint BoundEntrustTargetServerId { get; set; }
+            public string BoundEntrustTargetName { get; set; }
+        }
+
+        private sealed class EngagementContext
+        {
+            public EntityInfo BaseOffensiveTarget { get; set; }
+            public EntityInfo EffectiveOffensiveTarget { get; set; }
+            public EntityInfo HatePlayer { get; set; }
+            public EntityInfo HatePlayerTarget { get; set; }
+            public bool IsIndiEngaged { get; set; }
+            public bool IsOffensiveEngaged { get; set; }
+            public bool HateReconciliationFailed { get; set; }
+        }
+
+        private sealed class GeoTickContext
+        {
+            public GameSnapshot Snapshot { get; set; }
+            public GeoSettings Settings { get; set; }
+            public PlayerState Player { get; set; }
+            public DateTime Now { get; set; }
+            public double Score { get; set; }
+            public EliteAPI.ISpell GeoSpell { get; set; }
+            public bool IsOffensive { get; set; }
+            public EngagementContext Engagement { get; set; }
+            public EntityInfo GeoTarget { get; set; }
+            public EntityInfo EntrustTarget { get; set; }
+            public EntityInfo FullCircleAnchor { get; set; }
+            public Vector3 FullCircleAnchorPosition { get; set; }
+            public bool FullCircleAnchorValid { get; set; }
+            public bool SpellsLocked { get; set; }
+            public bool AbilitiesLocked { get; set; }
+            public EntrustState EntrustState { get; set; }
+            public EntrustIntent EntrustIntent { get; set; }
+            public BlazeState BlazeState { get; set; }
+            public bool PetPendingRemoval { get; set; }
+            public bool PendingGeoSpawn { get; set; }
+            public bool BlockOffensivePlacement { get; set; }
+        }
+
         private readonly GameStateService _state;
-
-        /// <summary>"spell|target" -> last genuine failure, for backoff.</summary>
-        private readonly Dictionary<string, DateTime> _lastAttempt = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>"spell|target" -> last transient failure (NotStarted/Interrupted): short retry, never strikes.</summary>
-        private readonly Dictionary<string, DateTime> _shortRetry = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>"spell|target" -> consecutive failure count.</summary>
-        private readonly Dictionary<string, int> _failures = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>JA name -> last execution time.</summary>
-        private readonly Dictionary<string, DateTime> _jaAttempted = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>Skip-reason dedup: reason key -> last time it was logged.</summary>
+        private readonly Dictionary<string, DateTime> _retryUntil = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, DateTime> _skipLogged = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        private Func<DateTime> _now = () => DateTime.UtcNow;
 
-        /// <summary>Server id of the enemy the enmity assist last completed for (0 = none).</summary>
-        private uint _enmityAssistedEnemy;
+        private DispatchedGeoAttempt _activeAttempt;
+        private EntrustIntent _entrustIntent;
+        private bool _entrustPendingVerification;
+        private bool _unknownEntrustIntent;
+        private bool _entrustBuffObserved;
+        private DateTime _entrustVerifyUntil;
+        private DateTime _entrustRetryUntil;
+        private DateTime _entrustBuffClearGraceUntil;
 
-        /// <summary>Enemy server id + "spell|target" key of the assist offered most recently.</summary>
-        private uint _enmityPendingEnemy;
-        private string _enmityPendingKey;
+        private bool _blazeBuffObserved;
+        private bool _blazePendingVerification;
+        private DateTime _blazeVerifyUntil;
+        private DateTime _blazeRetryUntil;
 
-        /// <summary>Set when a fresh offensive luopon lands — run the assist once more for this enemy.</summary>
-        private bool _enmityRearm;
+        private PendingGeoSpawn _pendingGeoSpawn;
+        private DateTime _postGeoSpawnGraceUntil;
+        private DateTime _postGeoSpawnBackoffUntil;
+        private DateTime _petPendingRemovalUntil;
 
-        /// <summary>Last completed assist time (drives the optional refresh interval).</summary>
-        private DateTime _enmityLastRun = DateTime.MinValue;
+        private uint _lastLuopanServerId;
+        private bool _currentLuopanSpawnedWithBoG;
+        private uint _eclipticConfirmedOnLuopanServerId;
+        private uint _lastHateEnemyServerId;
+        private bool _hateEstablishedForBubble;
+        private DateTime _lastHateConfirmedAt = DateTime.MinValue;
 
-        private static readonly TimeSpan SkipLogInterval = TimeSpan.FromSeconds(30);
+        private string _fullCircleAnchorKey;
+        private Vector3 _fullCircleLastAnchorPosition;
+        private DateTime _fullCircleAnchorStationarySince;
+        private bool _fullCircleOffPosition;
+        private DateTime _postFullCircleCooldownUntil;
 
-        /// <summary>Optional diagnostic output (why a configured spell is NOT being cast). Wired by the UI.</summary>
         public event Action<string> Log;
 
         public GeoModule(GameStateService state)
@@ -117,43 +166,8 @@ namespace CurePlease.Core.Modules
             _state = state;
         }
 
-        private void LogSkip(string key, string message)
-        {
-            if (Log == null)
-            {
-                return;
-            }
-
-            if (_skipLogged.TryGetValue(key, out DateTime logged) && DateTime.UtcNow - logged < SkipLogInterval)
-            {
-                return;
-            }
-
-            _skipLogged[key] = DateTime.UtcNow;
-            Log.Invoke(message);
-        }
-
         public string Name => "Geomancer";
 
-        /// <summary>Zoning despawns the luopon and strips Indi- — drop all tracking.</summary>
-        public void OnZoneChanged()
-        {
-            _lastAttempt.Clear();
-            _shortRetry.Clear();
-            _failures.Clear();
-            _jaAttempted.Clear();
-            _enmityAssistedEnemy = 0;
-            _enmityPendingEnemy = 0;
-            _enmityPendingKey = null;
-            _enmityRearm = false;
-            _enmityLastRun = DateTime.MinValue;
-        }
-
-        /// <summary>
-        /// Colure suffixes in the legacy GeomancerInfo (geo_position) order — every
-        /// colure exists as both an Indi- and a Geo- spell. Shared by the settings
-        /// UI dropdowns and the legacy importer's index table.
-        /// </summary>
         public static readonly IReadOnlyList<string> KnownColureSuffixes = new[]
         {
             "Voidance", "Precision", "Regen", "Haste", "Attunement", "Focus", "Barrier", "Refresh",
@@ -176,264 +190,549 @@ namespace CurePlease.Core.Modules
             return list;
         }
 
+        private DateTime Now => _now();
+
+        private void LogSkip(string key, string message)
+        {
+            if (Log == null)
+            {
+                return;
+            }
+
+            DateTime now = Now;
+            if (_skipLogged.TryGetValue(key, out DateTime logged) && now - logged < SkipLogInterval)
+            {
+                return;
+            }
+
+            _skipLogged[key] = now;
+            Log.Invoke(message);
+        }
+
         public void AddCandidates(GameSnapshot snapshot, CurePleaseSettings settings, List<ActionCandidate> candidates)
         {
-            GeoSettings geo = settings.Geo;
-            PlayerState pl = snapshot.Player;
-
-            if (!geo.Enabled || (pl.MainJob != JobGeomancer && pl.SubJob != JobGeomancer))
+            if (snapshot?.Player == null)
             {
                 return;
             }
 
-            // Healing characters stand up on any cast — legacy gated GEO on this too.
-            if (pl.EntityStatus == EntityStatus.Healing)
+            ReconcileObservedState(snapshot, settings.Geo);
+            GeoTickContext context = BuildGeoTickContext(snapshot, settings);
+            PlayerState pl = context.Player;
+            GeoSettings geo = context.Settings;
+
+            if (!geo.Enabled || (pl.MainJob != JobGeomancer && pl.SubJob != JobGeomancer)
+                || pl.HP == 0 || pl.EntityStatus == EntityStatus.Healing
+                || HasAnyBuff(pl, StatusEffect.Sleep, StatusEffect.Sleep2, StatusEffect.Petrification,
+                    StatusEffect.Stun, StatusEffect.Charm1, StatusEffect.Charm2, StatusEffect.Terror))
             {
                 return;
             }
 
-            double score = settings.Priorities.GeoWeight;
-            bool luopanUp = snapshot.PetIndex != 0 && snapshot.PetHealthPercent >= 1;
-            bool engaged = IsEngaged(snapshot, geo);
-
-            bool TryGetEntrustTarget(out string target)
+            // 1. Radial Arcana remains available independently of placement enablement.
+            if (pl.MainJob == JobGeomancer && geo.UseRadialArcana && snapshot.Pet.Classification == LuopanState.VerifiedLuopan
+                && !context.PetPendingRemoval && pl.MP <= geo.RadialArcanaMpBelow
+                && Distance3D(PlayerPosition(pl), snapshot.Pet.Position) <= RadialArcanaDistance)
             {
-                target = !string.IsNullOrWhiteSpace(geo.EntrustTarget)
-                    ? geo.EntrustTarget.Trim()
-                    : !string.IsNullOrEmpty(snapshot.MonitoredName) ? snapshot.MonitoredName : "<me>";
-                if (target == "<me>" || target.Equals(pl.Name, StringComparison.OrdinalIgnoreCase))
+                EntityInfo self = ResolveSelf(snapshot);
+                if (TryOfferJa(context, "Radial Arcana", context.Score + 5, candidates,
+                    validationTarget: self, validationRange: RadialArcanaDistance, validTargets: 1))
                 {
-                    target = "<me>";
-                    return true;
+                    return;
                 }
-
-                if (snapshot.PartyFromMonitored)
-                {
-                    return false;
-                }
-
-                string targetName = target;
-                PartyMemberState member = snapshot.PartyMembers.FirstOrDefault(m => m.Active
-                    && m.CurrentHP > 0 && m.Zone == pl.ZoneId && m.PartyIndex == 0
-                    && m.Name.Equals(targetName, StringComparison.OrdinalIgnoreCase));
-                return member != null && snapshot.PartyMemberSelections.IsEnabled(member.Name)
-                    && _state.GetEntityDistance(member.TargetIndex) <= 21f;
             }
 
-            // 1. Entrust pending: the next Indicolure lands single-target on the entrust
-            //    target. Highest GEO priority — the buff is short-lived and consumed by the cast.
-            if (pl.HasBuff(StatusEffect.Entrust) && !string.IsNullOrWhiteSpace(geo.EntrustSpell))
+            bool suppressSelfIndi = context.EntrustState == EntrustState.ActiveBound
+                || context.EntrustState == EntrustState.PendingVerification
+                || context.EntrustState == EntrustState.AwaitingBuffClear
+                || context.EntrustState == EntrustState.UnknownEntrustIntent;
+
+            // 2A. An observed Entrust buff can only complete a previously bound intent.
+            if (context.EntrustState == EntrustState.ActiveBound)
             {
-                if (!TryGetEntrustTarget(out string target))
+                EntrustIntent intent = context.EntrustIntent;
+                EntityInfo recipient = ResolveBoundEntrustTarget(context, intent);
+                if (recipient != null && TryOfferSpell(context, intent.SpellName, recipient, intent.TargetName,
+                    context.Score + 15, "entrusted indi", candidates))
                 {
-                    LogSkip("entrust-target", "Geo: entrusted Indi held; the recipient is not an alive, enabled own-party member in range");
                     return;
                 }
 
-                OfferSpell(geo.EntrustSpell.Trim(), target, score + 5, pl.MP, "entrusted indi", candidates);
+                LogSkip("entrust-bound-target", "Geo: entrusted Indi held; its bound recipient or spell is unavailable");
+            }
+            else if (context.EntrustState == EntrustState.PendingVerification)
+            {
+                LogSkip("entrust-pending", "Geo: waiting up to 4 seconds for Entrust to appear");
+            }
+            else if (context.EntrustState == EntrustState.UnknownEntrustIntent)
+            {
+                LogSkip("entrust-unknown", "Geo: Entrust is active without a known recipient/spell; self-Indi is held");
+            }
+            else if (pl.MainJob == JobGeomancer && context.EntrustState == EntrustState.Ready && geo.UseEntrust
+                && !string.IsNullOrWhiteSpace(geo.EntrustSpell) && context.EntrustTarget != null
+                && !OnBackoff(geo.EntrustSpell.Trim() + "|" + context.EntrustTarget.Name, context.Now)
+                && CanOfferSpell(context, geo.EntrustSpell.Trim(), context.EntrustTarget,
+                    "entrust recipient", out _))
+            {
+                // 2B. Bind the recipient and spell at dispatch, not after the result arrives.
+                if (TryOfferJa(context, "Entrust", context.Score, candidates,
+                    StatusEffect.Entrust, geo.EntrustSpell.Trim(), context.EntrustTarget))
+                {
+                    return;
+                }
+            }
+
+            // Active Entrust deliberately falls through to non-Indi work when its bound cast is unavailable.
+            if (context.EntrustState == EntrustState.ActiveBound)
+            {
+                suppressSelfIndi = true;
+            }
+
+            // 3. Self Indicolure upkeep.
+            if (!suppressSelfIndi && !string.IsNullOrWhiteSpace(geo.IndiSpell)
+                && !pl.HasBuff(StatusEffect.Colure_Active)
+                && (!geo.IndiOnlyWhenEngaged || context.Engagement.IsIndiEngaged)
+                && TryOfferSpell(context, geo.IndiSpell.Trim(), ResolveSelf(snapshot), "<me>",
+                    context.Score, "indi upkeep", candidates))
+            {
                 return;
             }
 
-            // 2. Indi upkeep (presence-based, buff 612).
-            if (!string.IsNullOrWhiteSpace(geo.IndiSpell) && !pl.HasBuff(StatusEffect.Colure_Active)
-                && (!geo.IndiOnlyWhenEngaged || engaged))
+            if (pl.MainJob != JobGeomancer)
             {
-                OfferSpell(geo.IndiSpell.Trim(), "<me>", score, pl.MP, "indi upkeep", candidates);
+                if (geo.LuopanEnabled || geo.EnmityAssist)
+                {
+                    LogSkip("sub-geo-main-only", "Geo: Geocolure, luopan actions, and enmity assist require GEO main; sub-GEO is limited to Indicolure");
+                }
+
+                return;
             }
 
-            if (geo.UseEntrust && !string.IsNullOrWhiteSpace(geo.EntrustSpell)
-                && !pl.HasBuff(StatusEffect.Entrust) && (engaged || !geo.LuopanOnlyWhenEngaged)
-                && TryGetEntrustTarget(out _))
+            // 4. Hate probes fail closed for placement and destructive repositioning only.
+            if (geo.LuopanEnabled && context.IsOffensive && geo.EnmityAssist
+                && !string.IsNullOrWhiteSpace(geo.EnmitySpell))
             {
-                OfferJa(pl, "Entrust", score + 10, candidates);
+                EntityInfo enemy = context.Engagement.EffectiveOffensiveTarget;
+                if (enemy == null)
+                {
+                    context.BlockOffensivePlacement = true;
+                    LogSkip("hate-target", "Geo: offensive placement held; hate player/target is unresolved or does not match the engaged target");
+                }
+                else
+                {
+                    bool blockingProbe = enemy.ServerId != _lastHateEnemyServerId
+                        || (snapshot.Pet.Classification == LuopanState.NoPet && !_hateEstablishedForBubble);
+                    bool periodicProbe = snapshot.Pet.Classification == LuopanState.VerifiedLuopan
+                        && geo.EnmityRefreshSeconds > 0
+                        && context.Now - _lastHateConfirmedAt >= TimeSpan.FromSeconds(geo.EnmityRefreshSeconds);
+                    if (blockingProbe || periodicProbe)
+                    {
+                        EntityInfo hateTarget = geo.EnmityCastOnEnemy ? enemy : context.Engagement.HatePlayer;
+                        bool offered = hateTarget != null && TryOfferSpell(context, geo.EnmitySpell.Trim(), hateTarget,
+                            hateTarget.Name, context.Score, "enmity assist", candidates,
+                            enemy.ServerId, enemy.Name);
+                        if (offered)
+                        {
+                            return;
+                        }
+
+                        if (blockingProbe)
+                        {
+                            context.BlockOffensivePlacement = true;
+                            LogSkip("hate-failed|" + enemy.ServerId, "Geo: offensive placement and Full Circle held until a hate probe can be offered");
+                        }
+                    }
+                }
             }
 
+            // 5. Placement and active luopan management.
             if (!geo.LuopanEnabled || string.IsNullOrWhiteSpace(geo.GeoSpell))
             {
                 return;
             }
 
-            // 3. Enmity assist: an offensive luopon's debuff only lands on enemies the
-            //    GEO has hate with. Offered BEFORE placement so the first pulse works.
-            if (TryOfferEnmityAssist(snapshot, geo, score, candidates))
+            if (snapshot.Pet.Classification == LuopanState.OtherPet
+                || snapshot.Pet.Classification == LuopanState.Unknown || context.PetPendingRemoval)
             {
-                return; // the bubble cast follows next tick
+                LogSkip("pet-state|" + snapshot.Pet.Classification + "|" + context.PetPendingRemoval,
+                    "Geo: luopan placement/management held for pet state " + snapshot.Pet.Classification
+                    + (context.PetPendingRemoval ? " with removal pending" : string.Empty));
+                return;
             }
 
-            // 4. Luopan placement.
-            if (!luopanUp && (engaged || !geo.LuopanOnlyWhenEngaged))
+            if (snapshot.Pet.Classification == LuopanState.VerifiedLuopan)
             {
-                if (geo.UseBlazeOfGlory)
+                AddVerifiedLuopanCandidates(context, candidates);
+                return;
+            }
+
+            if (snapshot.Pet.Classification != LuopanState.NoPet
+                || (context.IsOffensive && context.BlockOffensivePlacement))
+            {
+                return;
+            }
+
+            if (context.PendingGeoSpawn || context.Now < _postGeoSpawnBackoffUntil)
+            {
+                string message = !context.PendingGeoSpawn
+                    ? "Geo: luopan placement is in spawn-timeout retry backoff"
+                    : context.Now < _postGeoSpawnGraceUntil
+                        ? "Geo: duplicate placement suppressed during the post-result spawn grace"
+                        : "Geo: waiting for the result-relative luopan spawn window to reconcile or expire";
+                LogSkip("spawn-pending", message);
+                return;
+            }
+
+            if (geo.LuopanOnlyWhenEngaged && !(context.IsOffensive
+                ? context.Engagement.IsOffensiveEngaged : context.Engagement.IsIndiEngaged))
+            {
+                return;
+            }
+
+            if (context.GeoTarget == null)
+            {
+                LogSkip("geo-target", "Geo: skipping \"" + geo.GeoSpell + "\" — no valid, alive, in-range cast target");
+                return;
+            }
+
+            if (geo.UseBlazeOfGlory)
+            {
+                if (context.BlazeState == BlazeState.PendingVerification)
                 {
-                    AbilityState bog = AbilityStateOf(pl, "Blaze of Glory", StatusEffect.Blaze_of_Glory);
-                    if (bog == AbilityState.Ready)
+                    LogSkip("bog-pending", "Geo: waiting up to 4 seconds for Blaze of Glory to appear");
+                    return;
+                }
+
+                if (context.BlazeState == BlazeState.Ready
+                    && TryOfferJa(context, "Blaze of Glory", context.Score, candidates, StatusEffect.Blaze_of_Glory))
+                {
+                    return;
+                }
+            }
+
+            double geoScore = context.BlazeState == BlazeState.Active ? context.Score + 10 : context.Score;
+            string geoTargetName = context.GeoTarget.ServerId == pl.ServerId ? "<me>" : context.GeoTarget.Name;
+            TryOfferSpell(context, geo.GeoSpell.Trim(), context.GeoTarget, geoTargetName,
+                geoScore, "luopan", candidates,
+                context.IsOffensive ? context.Engagement.EffectiveOffensiveTarget?.ServerId ?? 0 : 0,
+                context.IsOffensive ? context.Engagement.EffectiveOffensiveTarget?.Name : null);
+        }
+
+        private void AddVerifiedLuopanCandidates(GeoTickContext context, List<ActionCandidate> candidates)
+        {
+            GeoSettings geo = context.Settings;
+            PetSnapshot pet = context.Snapshot.Pet;
+            PlayerState pl = context.Player;
+
+            if (geo.UseFullCircle && !context.BlockOffensivePlacement
+                && context.Now >= _postFullCircleCooldownUntil && _fullCircleOffPosition
+                && TryOfferJa(context, "Full Circle", context.Score, candidates,
+                    relatedServerId: pet.ServerId, relatedName: pet.Name))
+            {
+                return;
+            }
+
+            if (geo.UseLifeCycle && pet.HealthPercent >= 5 && pet.HealthPercent <= 30 && pl.HPP >= 90
+                && TryOfferJa(context, "Life Cycle", context.Score + 5, candidates,
+                    relatedServerId: pet.ServerId, relatedName: pet.Name))
+            {
+                return;
+            }
+
+            byte healthyHp = _currentLuopanSpawnedWithBoG ? (byte)45 : (byte)90;
+            bool engaged = context.Engagement.IsOffensiveEngaged || context.Engagement.IsIndiEngaged;
+            if (engaged && geo.UseDematerialize && pet.HealthPercent >= healthyHp
+                && !pl.HasBuff(StatusEffect.Dematerialize)
+                && TryOfferJa(context, "Dematerialize", context.Score, candidates,
+                    relatedServerId: pet.ServerId, relatedName: pet.Name))
+            {
+                return;
+            }
+
+            if (engaged && geo.UseEclipticAttrition && pet.HealthPercent >= healthyHp
+                && !pl.HasBuff(StatusEffect.Ecliptic_Attrition)
+                && _eclipticConfirmedOnLuopanServerId != pet.ServerId)
+            {
+                TryOfferJa(context, "Ecliptic Attrition", context.Score, candidates,
+                    relatedServerId: pet.ServerId, relatedName: pet.Name);
+            }
+        }
+
+        private void ReconcileObservedState(GameSnapshot snapshot, GeoSettings geo)
+        {
+            DateTime now = Now;
+            PlayerState pl = snapshot.Player;
+            PetSnapshot pet = snapshot.Pet ?? PetSnapshot.Unreadable();
+            _entrustBuffObserved = pl.HasBuff(StatusEffect.Entrust);
+            _blazeBuffObserved = pl.HasBuff(StatusEffect.Blaze_of_Glory);
+
+            if (_entrustBuffObserved)
+            {
+                if (_entrustIntent != null)
+                {
+                    _entrustIntent.IsProvisional = false;
+                    _entrustPendingVerification = false;
+                    _unknownEntrustIntent = false;
+                }
+                else if (now >= _entrustBuffClearGraceUntil)
+                {
+                    if (!_unknownEntrustIntent)
                     {
-                        candidates.Add(Ja("Blaze of Glory", score + 10));
-                        return;
+                        LogSkip("entrust-observed-unknown", "Geo: Entrust appeared without a tracked spell/recipient; its intent will not be guessed");
                     }
 
-                    if (bog == AbilityState.PendingVerify)
+                    _unknownEntrustIntent = true;
+                }
+            }
+            else
+            {
+                _unknownEntrustIntent = false;
+                _entrustBuffClearGraceUntil = DateTime.MinValue;
+                if (_entrustIntent != null && !_entrustPendingVerification)
+                {
+                    _entrustIntent = null;
+                }
+
+                if (_entrustPendingVerification && now >= _entrustVerifyUntil)
+                {
+                    _entrustPendingVerification = false;
+                    _entrustIntent = null;
+                    _entrustRetryUntil = _entrustVerifyUntil + PrepRetry;
+                    LogSkip("entrust-timeout", "Geo: Entrust was not observed within 4 seconds of its result; intent cleared and retry backed off");
+                }
+            }
+
+            if (_blazeBuffObserved)
+            {
+                _blazePendingVerification = false;
+            }
+            else if (_blazePendingVerification && now >= _blazeVerifyUntil)
+            {
+                _blazePendingVerification = false;
+                _blazeRetryUntil = _blazeVerifyUntil + PrepRetry;
+                LogSkip("bog-timeout", "Geo: Blaze of Glory was not observed within 4 seconds of its result; normal placement may proceed");
+            }
+
+            if (_pendingGeoSpawn != null && now >= _pendingGeoSpawn.ExpiresAt)
+            {
+                DateTime expiresAt = _pendingGeoSpawn.ExpiresAt;
+                _pendingGeoSpawn = null;
+                if (pet.Classification == LuopanState.NoPet)
+                {
+                    _postGeoSpawnBackoffUntil = expiresAt + UncertainRetry;
+                    LogSkip("spawn-timeout", "Geo: no new luopan appeared within 6 seconds of the cast result; BoG metadata expired");
+                }
+            }
+
+            if (pet.Classification == LuopanState.NoPet)
+            {
+                if (_lastLuopanServerId != 0)
+                {
+                    ResetPerLuopanState();
+                }
+
+                _lastLuopanServerId = 0;
+                if (_petPendingRemovalUntil != DateTime.MinValue)
+                {
+                    _petPendingRemovalUntil = DateTime.MinValue;
+                }
+            }
+            else if (pet.Classification == LuopanState.VerifiedLuopan)
+            {
+                bool newLuopan = pet.ServerId != _lastLuopanServerId;
+                if (newLuopan)
+                {
+                    ResetPerLuopanState();
+                    _lastLuopanServerId = pet.ServerId;
+                    if (_pendingGeoSpawn != null)
                     {
-                        return; // hold the Geo-* cast until buff 569 is visible
+                        _currentLuopanSpawnedWithBoG = _pendingGeoSpawn.UsedBlazeOfGlory;
+                        _pendingGeoSpawn = null;
                     }
                 }
-
-                if (TryResolveLuopanTarget(snapshot, geo, out string targetName, out string reason))
-                {
-                    OfferSpell(geo.GeoSpell.Trim(), targetName, score, snapshot.Player.MP, "luopan", candidates);
-                }
-                else
-                {
-                    LogSkip("target", "Geo: skipping \"" + geo.GeoSpell + "\" — " + reason);
-                }
-
-                return;
             }
 
-            // 5. Luopan management while one is up.
-            if (luopanUp)
+            if (_petPendingRemovalUntil != DateTime.MinValue && now >= _petPendingRemovalUntil)
             {
-                AddLuopanManagement(snapshot, geo, pl, engaged, score, candidates);
+                _petPendingRemovalUntil = DateTime.MinValue;
+                LogSkip("pet-removal-timeout", "Geo: luopan removal was not observed within 5 seconds; management and placement may resume");
             }
+
+            ObserveFullCircleAnchor(snapshot, geo, now);
         }
 
-        private void AddLuopanManagement(
-            GameSnapshot snapshot,
-            GeoSettings geo,
-            PlayerState pl,
-            bool engaged,
-            double score,
-            List<ActionCandidate> candidates)
+        private GeoTickContext BuildGeoTickContext(GameSnapshot snapshot, CurePleaseSettings settings)
         {
-            byte petHp = snapshot.PetHealthPercent;
+            GeoSettings geo = settings.Geo;
+            PlayerState pl = snapshot.Player;
+            EliteAPI.ISpell geoSpell = string.IsNullOrWhiteSpace(geo.GeoSpell) ? null : _state.FindSpell(geo.GeoSpell.Trim());
+            bool offensive = geoSpell != null && (geoSpell.ValidTargets & 32) != 0;
+            EngagementContext engagement = ResolveEngagement(snapshot, geo, offensive);
+            EntityInfo anchor = ResolveFullCircleAnchor(snapshot, engagement, out Vector3 anchorPosition);
 
-            if (geo.UseLifeCycle && petHp <= 30 && petHp >= 5 && pl.HPP >= 90
-                && OfferJa(pl, "Life Cycle", score + 10, candidates))
+            var context = new GeoTickContext
             {
-                return;
-            }
-
-            if (geo.UseRadialArcana && pl.MP <= geo.RadialArcanaMpBelow && snapshot.PetDistance <= RadialArcanaDistance
-                && OfferJa(pl, "Radial Arcana", score + 10, candidates))
-            {
-                return;
-            }
-
-            if (engaged && geo.UseEclipticAttrition && petHp >= 90 && !pl.HasBuff(StatusEffect.Ecliptic_Attrition))
-            {
-                OfferJa(pl, "Ecliptic Attrition", score + 10, candidates);
-            }
-
-            if (engaged && geo.UseDematerialize && petHp >= 90)
-            {
-                OfferJa(pl, "Dematerialize", score + 10, candidates);
-            }
-
-            // Off-position luopan: reclaim with Full Circle so the placement logic
-            // re-drops it where the fight is. Anchor is the engaged-target entity when
-            // named, else the monitored character, else the local player.
-            if (geo.UseFullCircle && _state.GetAbilityRecast("Full Circle") == 0 && _state.HasAbility("Full Circle"))
-            {
-                float distance = DistanceToAnchor(snapshot, geo);
-                if (distance >= FullCircleDistance && distance != float.MaxValue)
-                {
-                    candidates.Add(Ja("Full Circle", score + 10));
-                }
-            }
+                Snapshot = snapshot,
+                Settings = geo,
+                Player = pl,
+                Now = Now,
+                Score = settings.Priorities.GeoWeight,
+                GeoSpell = geoSpell,
+                IsOffensive = offensive,
+                Engagement = engagement,
+                FullCircleAnchor = anchor,
+                FullCircleAnchorPosition = anchorPosition,
+                FullCircleAnchorValid = anchor != null,
+                SpellsLocked = HasAnyBuff(pl, StatusEffect.Silence, StatusEffect.Mute, StatusEffect.Omerta),
+                AbilitiesLocked = HasAnyBuff(pl, StatusEffect.Amnesia, StatusEffect.Impairment),
+                EntrustIntent = _entrustIntent,
+                PetPendingRemoval = _petPendingRemovalUntil != DateTime.MinValue,
+                PendingGeoSpawn = _pendingGeoSpawn != null,
+            };
+            context.EntrustState = GetEntrustState(context.Now);
+            context.BlazeState = GetBlazeState(context.Now);
+            context.EntrustTarget = ResolveConfiguredEntrustTarget(context);
+            context.GeoTarget = ResolveGeoTarget(context);
+            return context;
         }
 
-        /// <summary>Distance from the luopan to the fight anchor; float.MaxValue when unmeasurable.</summary>
-        private float DistanceToAnchor(GameSnapshot snapshot, GeoSettings geo)
+        private EntrustState GetEntrustState(DateTime now)
         {
-            int anchorIndex = -1;
-
-            if (!string.IsNullOrWhiteSpace(geo.EngagedTargetName))
+            if (_unknownEntrustIntent)
             {
-                EntityInfo entity = FindEngagedEnemy(geo) ?? FindAnyEnemy(geo);
-                if (entity != null)
-                {
-                    anchorIndex = entity.Index;
-                }
+                return EntrustState.UnknownEntrustIntent;
             }
 
-            if (anchorIndex < 0 && !string.IsNullOrEmpty(snapshot.MonitoredName))
+            if (_entrustIntent != null)
             {
-                EntityInfo monitored = _state.FindEntityByName(snapshot.MonitoredName);
-                if (monitored != null)
-                {
-                    anchorIndex = monitored.Index;
-                }
+                return _entrustBuffObserved ? EntrustState.ActiveBound : EntrustState.PendingVerification;
             }
 
-            if (anchorIndex < 0)
+            if (_entrustPendingVerification)
             {
-                // No anchor: pet-to-player distance is the only available measure.
-                return snapshot.PetDistance;
+                return EntrustState.PendingVerification;
             }
 
-            return _state.GetDistanceBetweenEntities(snapshot.PetIndex, anchorIndex);
+            if (_entrustBuffObserved && now < _entrustBuffClearGraceUntil)
+            {
+                return EntrustState.AwaitingBuffClear;
+            }
+
+            return now < _entrustRetryUntil || _state.GetAbilityRecast("Entrust") != 0 || !_state.HasAbility("Entrust")
+                ? EntrustState.Unavailable : EntrustState.Ready;
         }
 
-        private bool IsEngaged(GameSnapshot snapshot, GeoSettings geo)
+        private BlazeState GetBlazeState(DateTime now)
         {
-            if (!string.IsNullOrWhiteSpace(geo.EngagedTargetName))
+            if (_blazeBuffObserved)
             {
-                return FindEngagedEnemy(geo) != null;
+                return BlazeState.Active;
             }
 
-            if (!string.IsNullOrEmpty(snapshot.MonitoredName))
+            if (_blazePendingVerification)
             {
-                return snapshot.MonitoredStatus == EntityStatus.Engaged;
+                return BlazeState.PendingVerification;
             }
 
-            return snapshot.Player.EntityStatus == EntityStatus.Engaged;
+            return now < _blazeRetryUntil || _state.GetAbilityRecast("Blaze of Glory") != 0
+                || !_state.HasAbility("Blaze of Glory") ? BlazeState.Unavailable : BlazeState.Ready;
         }
 
-        /// <summary>
-        /// EngagedTargetName is a ";"- or ","-delimited list. Returns the first
-        /// ENGAGED entity among them (null when none) — used for the engagement
-        /// check, the offensive luopan target and the Full Circle anchor.
-        /// </summary>
-        private EntityInfo FindEngagedEnemy(GeoSettings geo)
+        private EngagementContext ResolveEngagement(GameSnapshot snapshot, GeoSettings geo, bool offensive)
         {
-            EntityInfo first = null;
-            foreach (string name in EnemyNames(geo))
+            PlayerState pl = snapshot.Player;
+            var result = new EngagementContext();
+            List<string> names = EnemyNames(geo).ToList();
+            if (names.Count > 0)
             {
-                EntityInfo entity = _state.FindEntityByName(name);
-                if (entity == null)
+                foreach (string name in names)
                 {
-                    continue;
+                    EntityInfo enemy = FindEngagedHostile(name, pl);
+                    if (enemy != null)
+                    {
+                        result.BaseOffensiveTarget = enemy;
+                        break;
+                    }
+                }
+            }
+            else if (snapshot.MonitoredStatus == EntityStatus.Engaged
+                && IsValidHostile(snapshot.MonitoredTarget, pl, true))
+            {
+                result.BaseOffensiveTarget = snapshot.MonitoredTarget;
+            }
+            else if (pl.EntityStatus == EntityStatus.Engaged)
+            {
+                EntityInfo local = snapshot.TargetId != 0 ? _state.FindEntityByServerId(snapshot.TargetId) : null;
+                if (local == null && snapshot.TargetIndex != 0)
+                {
+                    local = _state.FindEntityByIndex((int)snapshot.TargetIndex);
                 }
 
-                if (entity.Status == (uint)EntityStatus.Engaged)
+                if (IsValidHostile(local, pl, true))
                 {
-                    return entity;
+                    result.BaseOffensiveTarget = local;
                 }
-
-                first = first ?? entity;
             }
 
-            return null;
+            result.IsIndiEngaged = result.BaseOffensiveTarget != null;
+            if (!offensive || !geo.EnmityAssist)
+            {
+                result.EffectiveOffensiveTarget = result.BaseOffensiveTarget;
+                result.IsOffensiveEngaged = result.IsIndiEngaged;
+                return result;
+            }
+
+            result.HatePlayer = string.IsNullOrWhiteSpace(geo.EnmityPlayerName)
+                ? null : _state.FindEntityByName(geo.EnmityPlayerName.Trim());
+            if (result.HatePlayer != null && result.HatePlayer.Status == (uint)EntityStatus.Engaged
+                && result.HatePlayer.TargetIndex != 0)
+            {
+                EntityInfo hateTarget = _state.FindEntityByIndex(result.HatePlayer.TargetIndex);
+                if (IsValidHostile(hateTarget, pl, true))
+                {
+                    result.HatePlayerTarget = hateTarget;
+                }
+            }
+
+            if (names.Count == 0)
+            {
+                result.EffectiveOffensiveTarget = result.HatePlayerTarget;
+                result.IsOffensiveEngaged = result.HatePlayerTarget != null;
+            }
+            else if (result.BaseOffensiveTarget != null && result.HatePlayerTarget != null
+                && result.BaseOffensiveTarget.ServerId == result.HatePlayerTarget.ServerId)
+            {
+                result.EffectiveOffensiveTarget = result.BaseOffensiveTarget;
+                result.IsOffensiveEngaged = true;
+            }
+            else
+            {
+                result.HateReconciliationFailed = true;
+            }
+
+            return result;
         }
 
-        /// <summary>First listed enemy that exists at all (fallback anchor; null when none found).</summary>
-        private EntityInfo FindAnyEnemy(GeoSettings geo)
+        private EntityInfo FindEngagedHostile(string name, PlayerState pl)
         {
-            foreach (string name in EnemyNames(geo))
+            IReadOnlyList<EntityInfo> entities = _state.FindEntitiesByName(name);
+            if (entities != null)
             {
-                EntityInfo entity = _state.FindEntityByName(name);
-                if (entity != null)
+                EntityInfo match = entities.FirstOrDefault(e => IsValidHostile(e, pl, true));
+                if (match != null)
                 {
-                    return entity;
+                    return match;
                 }
             }
 
-            return null;
+            EntityInfo fallback = _state.FindEntityByName(name);
+            return IsValidHostile(fallback, pl, true) ? fallback : null;
         }
 
         private static IEnumerable<string> EnemyNames(GeoSettings geo)
         {
-            foreach (string part in geo.EngagedTargetName.Split(new[] { ';', ',', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            foreach (string part in (geo.EngagedTargetName ?? string.Empty).Split(
+                new[] { ';', ',', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 string name = part.Trim();
                 if (name.Length > 0)
@@ -443,158 +742,214 @@ namespace CurePlease.Core.Modules
             }
         }
 
-        /// <summary>
-        /// Resolves the cast target for the configured Geo-* spell. Beneficial colures
-        /// (not enemy-targetable) center on LuopanTarget / the monitored character /
-        /// self; offensive ones use EngagedTargetName or the PL's current target.
-        /// </summary>
-        private bool TryResolveLuopanTarget(GameSnapshot snapshot, GeoSettings geo, out string targetName, out string reason)
+        private static bool IsValidHostile(EntityInfo entity, PlayerState pl, bool requireEngaged)
         {
-            targetName = null;
+            return IsAlive(entity) && (entity.SpawnFlags & (int)EntitySpawnFlags.Monster) != 0
+                && (!requireEngaged || entity.Status == (uint)EntityStatus.Engaged)
+                && Distance3D(PlayerPosition(pl), EntityPosition(entity)) <= MaxGeoCastRangeYalms;
+        }
+
+        private EntityInfo ResolveConfiguredEntrustTarget(GeoTickContext context)
+        {
+            GeoSettings geo = context.Settings;
+            if (!geo.UseEntrust || string.IsNullOrWhiteSpace(geo.EntrustSpell))
+            {
+                return null;
+            }
+
+            string name = !string.IsNullOrWhiteSpace(geo.EntrustTarget)
+                ? geo.EntrustTarget.Trim() : context.Snapshot.MonitoredName;
+            return ResolveOwnPartyTarget(context.Snapshot, name);
+        }
+
+        private EntityInfo ResolveOwnPartyTarget(GameSnapshot snapshot, string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                return null;
+            }
+
+            PlayerState pl = snapshot.Player;
+            if (name == "<me>" || name.Equals(pl.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                return ResolveSelf(snapshot);
+            }
+
+            if (snapshot.PartyFromMonitored)
+            {
+                return null;
+            }
+
+            PartyMemberState member = snapshot.PartyMembers.FirstOrDefault(m => m.Active
+                && m.CurrentHP > 0 && m.Zone == pl.ZoneId && m.PartyIndex == 0
+                && m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (member == null || !snapshot.PartyMemberSelections.IsEnabled(member.Name))
+            {
+                return null;
+            }
+
+            EntityInfo entity = member.ServerId != 0 ? _state.FindEntityByServerId(member.ServerId) : null;
+            if (entity == null && member.TargetIndex != 0)
+            {
+                entity = _state.FindEntityByIndex((int)member.TargetIndex);
+            }
+
+            return entity ?? _state.FindEntityByName(member.Name);
+        }
+
+        private EntityInfo ResolveBoundEntrustTarget(GeoTickContext context, EntrustIntent intent)
+        {
+            if (intent == null || intent.TargetServerId == 0)
+            {
+                return null;
+            }
+
+            EntityInfo exact = _state.FindEntityByServerId(intent.TargetServerId);
+            if (exact == null)
+            {
+                return null;
+            }
+
+            return ResolveOwnPartyTarget(context.Snapshot, intent.TargetName)?.ServerId == intent.TargetServerId
+                ? exact : null;
+        }
+
+        private EntityInfo ResolveGeoTarget(GeoTickContext context)
+        {
+            if (context.GeoSpell == null)
+            {
+                return null;
+            }
+
+            if (context.IsOffensive)
+            {
+                return context.Engagement.EffectiveOffensiveTarget;
+            }
+
+            string name = !string.IsNullOrWhiteSpace(context.Settings.LuopanTarget)
+                ? context.Settings.LuopanTarget.Trim() : context.Snapshot.MonitoredName;
+            if (string.IsNullOrWhiteSpace(name) || name == "<me>"
+                || name.Equals(context.Player.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                return ResolveSelf(context.Snapshot);
+            }
+
+            return _state.FindEntityByName(name);
+        }
+
+        private EntityInfo ResolveSelf(GameSnapshot snapshot)
+        {
+            PlayerState pl = snapshot.Player;
+            EntityInfo self = pl.ServerId != 0 ? _state.FindEntityByServerId(pl.ServerId) : null;
+            if (self == null && !string.IsNullOrEmpty(pl.Name))
+            {
+                self = _state.FindEntityByName(pl.Name);
+            }
+
+            if (self != null)
+            {
+                return self;
+            }
+
+            return new EntityInfo
+            {
+                Name = pl.Name,
+                ServerId = pl.ServerId,
+                HealthPercent = (byte)Math.Min(100, pl.HPP),
+                Type = (byte)EntityTypes.Player,
+                SpawnFlags = (int)EntitySpawnFlags.Player,
+                Status = (uint)pl.EntityStatus,
+                X = pl.X,
+                Y = pl.Y,
+                Z = pl.Z,
+            };
+        }
+
+        private EntityInfo ResolveFullCircleAnchor(GameSnapshot snapshot, EngagementContext engagement,
+            out Vector3 position)
+        {
+            EntityInfo anchor = engagement.EffectiveOffensiveTarget ?? engagement.BaseOffensiveTarget;
+            if (anchor == null && !string.IsNullOrEmpty(snapshot.MonitoredName))
+            {
+                EntityInfo monitored = _state.FindEntityByName(snapshot.MonitoredName);
+                if (IsAlive(monitored))
+                {
+                    anchor = monitored;
+                }
+            }
+
+            if (anchor == null)
+            {
+                anchor = ResolveSelf(snapshot);
+            }
+
+            position = anchor != null ? EntityPosition(anchor) : default;
+            return anchor;
+        }
+
+        private void ObserveFullCircleAnchor(GameSnapshot snapshot, GeoSettings geo, DateTime now)
+        {
+            PetSnapshot pet = snapshot.Pet ?? PetSnapshot.Unreadable();
+            if (!geo.UseFullCircle || pet.Classification == LuopanState.NoPet)
+            {
+                _fullCircleOffPosition = false;
+                _fullCircleAnchorKey = null;
+                return;
+            }
+
+            if (pet.Classification != LuopanState.VerifiedLuopan)
+            {
+                return;
+            }
+
+            EliteAPI.ISpell spell = string.IsNullOrWhiteSpace(geo.GeoSpell) ? null : _state.FindSpell(geo.GeoSpell.Trim());
+            bool offensive = spell != null && (spell.ValidTargets & 32) != 0;
+            EngagementContext engagement = ResolveEngagement(snapshot, geo, offensive);
+            EntityInfo anchor = ResolveFullCircleAnchor(snapshot, engagement, out Vector3 position);
+            if (anchor == null || !ValidPosition(position) || !ValidPosition(pet.Position))
+            {
+                _fullCircleOffPosition = false;
+                return;
+            }
+
+            string key = anchor.ServerId != 0 ? "id:" + anchor.ServerId : "index:" + anchor.Index;
+            if (key != _fullCircleAnchorKey)
+            {
+                _fullCircleAnchorKey = key;
+                _fullCircleLastAnchorPosition = position;
+                _fullCircleAnchorStationarySince = now;
+                _fullCircleOffPosition = false;
+                return;
+            }
+
+            if (Distance3D(position, _fullCircleLastAnchorPosition) > FullCircleAnchorMovementDelta)
+            {
+                _fullCircleAnchorStationarySince = now;
+                _fullCircleOffPosition = false;
+            }
+
+            _fullCircleLastAnchorPosition = position;
+            float distance = Distance3D(pet.Position, position);
+            if (distance <= FullCircleResetDistance)
+            {
+                _fullCircleOffPosition = false;
+            }
+            else if (distance >= FullCircleTriggerDistance
+                && now - _fullCircleAnchorStationarySince >= FullCircleStationaryWindow)
+            {
+                _fullCircleOffPosition = true;
+            }
+        }
+
+        private bool CanOfferSpell(GeoTickContext context, string spellName, EntityInfo target, string what, out string reason)
+        {
             reason = null;
-
-            EliteAPI.ISpell spell = _state.FindSpell(geo.GeoSpell);
-            bool enemyTargeted = spell != null && (spell.ValidTargets & 32) != 0;
-
-            if (!enemyTargeted)
+            if (context.SpellsLocked)
             {
-                if (!string.IsNullOrWhiteSpace(geo.LuopanTarget))
-                {
-                    targetName = geo.LuopanTarget.Trim();
-                }
-                else if (!string.IsNullOrEmpty(snapshot.MonitoredName))
-                {
-                    targetName = snapshot.MonitoredName;
-                }
-                else
-                {
-                    targetName = "<me>";
-                }
-
-                return true;
-            }
-
-            if (!string.IsNullOrWhiteSpace(geo.EngagedTargetName))
-            {
-                // Cast at the engaged enemy from the list (first listed when none
-                // show engaged — placement is gated on engagement anyway).
-                EntityInfo enemy = FindEngagedEnemy(geo) ?? FindAnyEnemy(geo);
-                if (enemy != null)
-                {
-                    targetName = enemy.Name;
-                    return true;
-                }
-
-                reason = "none of the engaged enemy names are spawned";
+                reason = "spell use is incapacitated";
                 return false;
             }
 
-            if (snapshot.Player.EntityStatus == EntityStatus.Engaged && snapshot.TargetId != 0)
-            {
-                targetName = "<t>";
-                return true;
-            }
-
-            reason = "offensive luopan needs EngagedTargetName or an engaged local player with a target";
-            return false;
-        }
-
-        /// <summary>
-        /// Enmity assist (docs: the luopon's debuff only lands on enemies the GEO has
-        /// hate with). The NAMED player's target identifies the current enemy — never
-        /// the monitored character, which is often the PL itself. Party mode casts a
-        /// beneficial spell on that player; enemy mode casts on the enemy by name.
-        /// Runs once per enemy, once per fresh bubble placement, and optionally on a
-        /// refresh interval — hate cannot be read back, so probes are cheap and bounded.
-        /// True when an assist candidate was offered (caller holds the bubble cast).
-        /// </summary>
-        private bool TryOfferEnmityAssist(GameSnapshot snapshot, GeoSettings geo, double score, List<ActionCandidate> candidates)
-        {
-            if (!geo.EnmityAssist || string.IsNullOrWhiteSpace(geo.EnmityPlayerName)
-                || string.IsNullOrWhiteSpace(geo.EnmitySpell))
-            {
-                return false;
-            }
-
-            // Only meaningful alongside an offensive bubble.
-            if (!geo.LuopanEnabled || string.IsNullOrWhiteSpace(geo.GeoSpell))
-            {
-                return false;
-            }
-
-            EliteAPI.ISpell geoSpell = _state.FindSpell(geo.GeoSpell);
-            if (geoSpell == null || (geoSpell.ValidTargets & 32) == 0)
-            {
-                return false;
-            }
-
-            EntityInfo watcher = _state.FindEntityByName(geo.EnmityPlayerName.Trim());
-            if (watcher == null || watcher.Status != (uint)EntityStatus.Engaged || watcher.TargetIndex == 0)
-            {
-                return false;
-            }
-
-            EntityInfo enemy = _state.FindEntityByIndex(watcher.TargetIndex);
-            if (enemy == null || enemy.ServerId == 0)
-            {
-                return false;
-            }
-
-            bool refreshDue = geo.EnmityRefreshSeconds > 0
-                && DateTime.UtcNow - _enmityLastRun > TimeSpan.FromSeconds(geo.EnmityRefreshSeconds);
-
-            if (!_enmityRearm && !refreshDue && enemy.ServerId == _enmityAssistedEnemy)
-            {
-                return false; // already assisted for this enemy
-            }
-
-            string target = geo.EnmityCastOnEnemy ? enemy.Name : watcher.Name;
-            string spellName = geo.EnmitySpell.Trim();
-            if (_enmityRearm)
-            {
-                // A deliberate re-probe after a fresh bubble bypasses the failure
-                // backoff (which would otherwise swallow it for 15 s).
-                _lastAttempt.Remove(spellName + "|" + target);
-            }
-
-            if (!OfferSpell(spellName, target, score + 6, snapshot.Player.MP, "enmity assist", candidates))
-            {
-                return false; // backoff/disabled — let the bubble proceed without it
-            }
-
-            _enmityPendingEnemy = enemy.ServerId;
-            _enmityPendingKey = spellName + "|" + target;
-            return true;
-        }
-
-        /// <summary>Offers a spell candidate when it is castable, offered at most per backoff rules.</summary>
-        private bool OfferSpell(string spellName, string targetName, double score, uint availableMp, string what, List<ActionCandidate> candidates)
-        {
-            string key = spellName + "|" + targetName;
-            if (OnBackoff(key) || IsDisabled(key))
-            {
-                return false;
-            }
-
-            if (!IsCastable(spellName, availableMp, out string reason))
-            {
-                LogSkip("cast|" + key, "Geo: skipping \"" + spellName + "\" (" + what + ") — " + reason);
-                return false;
-            }
-
-            candidates.Add(new ActionCandidate
-            {
-                Category = ActionCategory.Geo,
-                Score = score,
-                ActionName = spellName,
-                TargetName = targetName,
-                Description = spellName + " -> " + targetName + " (" + what + ")",
-            });
-            return true;
-        }
-
-        private bool IsCastable(string spellName, uint availableMp, out string reason)
-        {
             EliteAPI.ISpell spell = _state.FindSpell(spellName);
             if (spell == null)
             {
@@ -602,13 +957,13 @@ namespace CurePlease.Core.Modules
                 return false;
             }
 
-            if (!_state.KnowsSpell(spell.Index) || !_state.MeetsSpellLevelRequirement(spell))
+            if (!_state.KnowsSpell(spell.Index) || !_state.MeetsSpellLevelRequirement(spell, context.Player))
             {
                 reason = "not learned at this job level";
                 return false;
             }
 
-            if (availableMp < spell.MPCost)
+            if (context.Player.MP < spell.MPCost)
             {
                 reason = "not enough MP";
                 return false;
@@ -621,140 +976,378 @@ namespace CurePlease.Core.Modules
                 return false;
             }
 
-            reason = null;
+            if (!IsAlive(target))
+            {
+                reason = "target is not alive and active";
+                return false;
+            }
+
+            float range = SpellRange(spell);
+            float distance = Distance3D(PlayerPosition(context.Player), EntityPosition(target));
+            if (float.IsNaN(distance) || float.IsInfinity(distance) || distance > range)
+            {
+                reason = "target is out of range";
+                return false;
+            }
+
             return true;
         }
 
-        /// <summary>Offers a JA candidate when it is ready. True when offered.</summary>
-        private bool OfferJa(PlayerState pl, string abilityName, double score, List<ActionCandidate> candidates)
+        private bool TryOfferSpell(GeoTickContext context, string spellName, EntityInfo target, string targetName,
+            double score, string what, List<ActionCandidate> candidates, uint relatedServerId = 0, string relatedName = null)
         {
-            if (AbilityStateOf(pl, abilityName, 0) != AbilityState.Ready)
+            string key = spellName + "|" + targetName;
+            if (OnBackoff(key, context.Now))
             {
                 return false;
             }
 
-            candidates.Add(Ja(abilityName, score));
+            if (!CanOfferSpell(context, spellName, target, what, out string reason))
+            {
+                LogSkip("cast|" + key, "Geo: skipping \"" + spellName + "\" (" + what + ") — " + reason);
+                return false;
+            }
+
+            EliteAPI.ISpell spell = _state.FindSpell(spellName);
+            candidates.Add(new ActionCandidate
+            {
+                Category = ActionCategory.Geo,
+                Score = score,
+                ActionName = spellName,
+                TargetName = string.IsNullOrEmpty(targetName) ? target.Name : targetName,
+                Description = spellName + " -> " + (string.IsNullOrEmpty(targetName) ? target.Name : targetName) + " (" + what + ")",
+                TargetServerId = target.ServerId,
+                ExpectedZoneId = context.Player.ZoneId,
+                MaxRangeYalms = SpellRange(spell),
+                ValidTargetsMask = spell.ValidTargets,
+                RelatedTargetServerId = relatedServerId,
+                RelatedTargetName = relatedName,
+            });
             return true;
         }
 
-        /// <summary>
-        /// JA availability. Buff 0 means "no status buff to track" (Life Cycle, Full
-        /// Circle, Radial Arcana leave no marker) — those are Ready purely on
-        /// known + recast, with a post-execution cooldown via <see cref="_jaAttempted"/>
-        /// so they are not re-offered every tick while their effect is invisible.
-        /// </summary>
-        private AbilityState AbilityStateOf(PlayerState pl, string abilityName, StatusEffect buff)
+        private bool TryOfferJa(GeoTickContext context, string abilityName, double score,
+            List<ActionCandidate> candidates, StatusEffect prepBuff = 0, string prepSpell = null,
+            EntityInfo prepTarget = null, uint relatedServerId = 0, string relatedName = null,
+            EntityInfo validationTarget = null, float validationRange = 0, int validTargets = 0)
         {
-            if (buff != 0 && pl.HasBuff(buff))
+            string key = abilityName + "|<me>";
+            if (context.AbilitiesLocked || OnBackoff(key, context.Now)
+                || _state.GetAbilityRecast(abilityName) != 0 || !_state.HasAbility(abilityName))
             {
-                return AbilityState.Active;
+                return false;
             }
 
-            if (_state.GetAbilityRecast(abilityName) != 0 || !_state.HasAbility(abilityName))
-            {
-                return AbilityState.Unavailable;
-            }
-
-            if (_jaAttempted.TryGetValue(abilityName, out DateTime attempted)
-                && DateTime.UtcNow - attempted < JaVerifyWindow)
-            {
-                return AbilityState.PendingVerify;
-            }
-
-            return AbilityState.Ready;
-        }
-
-        private static ActionCandidate Ja(string name, double score)
-        {
-            return new ActionCandidate
+            var candidate = new ActionCandidate
             {
                 Category = ActionCategory.JobAbility,
                 Score = score,
-                ActionName = name,
+                ActionName = abilityName,
                 TargetName = "<me>",
                 IsJobAbility = true,
-                Description = name + " (geo JA)",
+                Description = abilityName + " (geo JA)",
+                PrepBuff = prepBuff,
+                PrepForSpell = prepSpell ?? string.Empty,
+                RelatedTargetServerId = relatedServerId != 0 ? relatedServerId : prepTarget?.ServerId ?? 0,
+                RelatedTargetName = relatedName ?? prepTarget?.Name,
+            };
+            if (validationTarget != null)
+            {
+                candidate.TargetServerId = validationTarget.ServerId;
+                candidate.ExpectedZoneId = context.Player.ZoneId;
+                candidate.MaxRangeYalms = validationRange;
+                candidate.ValidTargetsMask = validTargets;
+            }
+
+            candidates.Add(candidate);
+            return true;
+        }
+
+        private static float SpellRange(EliteAPI.ISpell spell)
+        {
+            return spell.Range > 0 ? spell.Range : MaxGeoCastRangeYalms;
+        }
+
+        private bool OnBackoff(string key, DateTime now)
+        {
+            return _retryUntil.TryGetValue(key, out DateTime retry) && now < retry;
+        }
+
+        public void OnActionDispatched(ActionCandidate candidate)
+        {
+            if (candidate == null || candidate.OwnerModule != Name || candidate.AttemptId == Guid.Empty)
+            {
+                return;
+            }
+
+            bool entrustedCast = _entrustIntent != null && _entrustBuffObserved
+                && candidate.ActionName.Equals(_entrustIntent.SpellName, StringComparison.OrdinalIgnoreCase)
+                && candidate.TargetServerId == _entrustIntent.TargetServerId;
+            _activeAttempt = new DispatchedGeoAttempt
+            {
+                AttemptId = candidate.AttemptId,
+                DispatchedAt = Now,
+                ActionName = candidate.ActionName,
+                IsJobAbility = candidate.IsJobAbility,
+                TargetServerId = candidate.TargetServerId,
+                TargetName = candidate.TargetName,
+                OffensiveEnemyServerId = candidate.RelatedTargetServerId,
+                LuopanServerId = candidate.RelatedTargetServerId,
+                PreviousLuopanServerId = _lastLuopanServerId,
+                UsedBlazeOfGlory = _blazeBuffObserved,
+                BoundEntrustSpell = candidate.ActionName.Equals("Entrust", StringComparison.OrdinalIgnoreCase)
+                    ? candidate.PrepForSpell : entrustedCast ? _entrustIntent.SpellName : null,
+                BoundEntrustTargetServerId = candidate.ActionName.Equals("Entrust", StringComparison.OrdinalIgnoreCase)
+                    ? candidate.RelatedTargetServerId : entrustedCast ? _entrustIntent.TargetServerId : 0,
+                BoundEntrustTargetName = candidate.ActionName.Equals("Entrust", StringComparison.OrdinalIgnoreCase)
+                    ? candidate.RelatedTargetName : entrustedCast ? _entrustIntent.TargetName : null,
             };
         }
 
         public void OnActionExecuted(ActionCandidate candidate, CastResult result)
         {
-            if (candidate.IsJobAbility)
-            {
-                _jaAttempted[candidate.ActionName] = DateTime.UtcNow;
-                return;
-            }
-
-            if (candidate.Category != ActionCategory.Geo)
+            if (candidate == null || result == null || candidate.OwnerModule != Name || _activeAttempt == null
+                || candidate.AttemptId != _activeAttempt.AttemptId || result.AttemptId != _activeAttempt.AttemptId)
             {
                 return;
             }
 
-            string key = candidate.ActionName + "|" + candidate.TargetName;
+            DispatchedGeoAttempt attempt = _activeAttempt;
+            _activeAttempt = null;
+            DateTime resultAt = Now;
+            string key = attempt.ActionName + "|" + attempt.TargetName;
+
+            if (result.Outcome == CastOutcome.Interrupted || result.Outcome == CastOutcome.NotStarted
+                || result.Outcome == CastOutcome.SendFailed || result.Outcome == CastOutcome.Cancelled)
+            {
+                _retryUntil[key] = resultAt + TransientRetry;
+                return;
+            }
+
+            if (result.Outcome == CastOutcome.Timeout || result.Outcome == CastOutcome.Unknown)
+            {
+                _retryUntil[key] = resultAt + UncertainRetry;
+                if (!attempt.IsJobAbility && attempt.ActionName.StartsWith("Geo-", StringComparison.OrdinalIgnoreCase))
+                {
+                    ReconcileGeoSpawnResult(attempt, resultAt);
+                }
+                else if (attempt.ActionName.Equals("Entrust", StringComparison.OrdinalIgnoreCase))
+                {
+                    CreateEntrustIntent(attempt, resultAt, true);
+                }
+                else if (attempt.ActionName.Equals("Blaze of Glory", StringComparison.OrdinalIgnoreCase))
+                {
+                    _blazePendingVerification = true;
+                    _blazeVerifyUntil = resultAt + PrepVerifyWindow;
+                }
+
+                return;
+            }
 
             if (!result.Succeeded)
             {
-                if (result.Outcome == CastOutcome.NotStarted || result.Outcome == CastOutcome.Interrupted
-                    || result.Outcome == CastOutcome.Unknown)
-                {
-                    // Transient: a cast was rejected, interrupted, or unresolved —
-                    // retry soon instead of striking toward session-disable.
-                    _lastAttempt.Remove(key);
-                    _shortRetry[key] = DateTime.UtcNow;
-                    return;
-                }
+                _retryUntil[key] = resultAt + UncertainRetry;
+                return;
+            }
 
-                _lastAttempt[key] = DateTime.UtcNow;
-                _failures[key] = (_failures.TryGetValue(key, out int f) ? f : 0) + 1;
+            _retryUntil.Remove(key);
+            if (attempt.ActionName.Equals("Entrust", StringComparison.OrdinalIgnoreCase))
+            {
+                CreateEntrustIntent(attempt, resultAt, false);
+                return;
+            }
 
-                if (_failures[key] >= MaxConsecutiveFailures)
+            if (attempt.ActionName.Equals("Blaze of Glory", StringComparison.OrdinalIgnoreCase))
+            {
+                _blazePendingVerification = true;
+                _blazeVerifyUntil = resultAt + PrepVerifyWindow;
+                return;
+            }
+
+            if (attempt.ActionName.Equals("Full Circle", StringComparison.OrdinalIgnoreCase)
+                || attempt.ActionName.Equals("Radial Arcana", StringComparison.OrdinalIgnoreCase))
+            {
+                _petPendingRemovalUntil = resultAt + PetRemovalWindow;
+                if (attempt.ActionName.Equals("Full Circle", StringComparison.OrdinalIgnoreCase))
                 {
-                    LogSkip("disabled|" + key, "Geo: \"" + candidate.ActionName + "\" failed "
-                        + MaxConsecutiveFailures + " times in a row — disabled for this session");
+                    _postFullCircleCooldownUntil = resultAt + FullCircleCooldown;
+                    _fullCircleOffPosition = false;
                 }
 
                 return;
             }
 
-            _lastAttempt.Remove(key);
-            _shortRetry.Remove(key);
-            _failures.Remove(key);
-
-            // Enmity assist bookkeeping: a completed assist marks this enemy as
-            // handled; a fresh offensive luopon re-arms one assist for the enemy.
-            if (_enmityPendingKey != null && key.Equals(_enmityPendingKey, StringComparison.OrdinalIgnoreCase))
+            if (attempt.ActionName.Equals("Ecliptic Attrition", StringComparison.OrdinalIgnoreCase))
             {
-                _enmityAssistedEnemy = _enmityPendingEnemy;
-                _enmityLastRun = DateTime.UtcNow;
-                _enmityRearm = false;
-                _enmityPendingKey = null;
+                _eclipticConfirmedOnLuopanServerId = attempt.LuopanServerId;
+                return;
             }
 
-            if (candidate.ActionName.StartsWith("Geo-", StringComparison.OrdinalIgnoreCase))
+            if (!attempt.IsJobAbility && attempt.ActionName.StartsWith("Geo-", StringComparison.OrdinalIgnoreCase))
             {
-                EliteAPI.ISpell placed = _state.FindSpell(candidate.ActionName);
-                if (placed != null && (placed.ValidTargets & 32) != 0)
+                ReconcileGeoSpawnResult(attempt, resultAt);
+                return;
+            }
+
+            if (!attempt.IsJobAbility && attempt.ActionName.StartsWith("Indi-", StringComparison.OrdinalIgnoreCase)
+                && attempt.BoundEntrustSpell != null
+                && attempt.ActionName.Equals(attempt.BoundEntrustSpell, StringComparison.OrdinalIgnoreCase)
+                && attempt.TargetServerId == attempt.BoundEntrustTargetServerId)
+            {
+                _entrustIntent = null;
+                _entrustPendingVerification = false;
+                _unknownEntrustIntent = false;
+                _entrustBuffClearGraceUntil = resultAt + PrepVerifyWindow;
+                return;
+            }
+
+            if (!attempt.IsJobAbility && attempt.OffensiveEnemyServerId != 0
+                && (attempt.ActionName.Equals(candidate.ActionName, StringComparison.OrdinalIgnoreCase)))
+            {
+                // RelatedTargetServerId is populated on hate probes and offensive Geo casts.
+                // Only a non-Geo spell confirms hate; Geo uses it solely for placement correlation.
+                if (!attempt.ActionName.StartsWith("Geo-", StringComparison.OrdinalIgnoreCase)
+                    && !attempt.ActionName.StartsWith("Indi-", StringComparison.OrdinalIgnoreCase))
                 {
-                    _enmityRearm = true;
+                    _lastHateEnemyServerId = attempt.OffensiveEnemyServerId;
+                    _lastHateConfirmedAt = resultAt;
+                    _hateEstablishedForBubble = true;
                 }
             }
         }
 
-        private bool OnBackoff(string key)
+        private void ReconcileGeoSpawnResult(DispatchedGeoAttempt attempt, DateTime resultAt)
         {
-            if (_lastAttempt.TryGetValue(key, out DateTime attempted)
-                && DateTime.UtcNow - attempted < RetryBackoff)
+            if (_lastLuopanServerId != 0 && _lastLuopanServerId != attempt.PreviousLuopanServerId)
             {
-                return true;
+                _currentLuopanSpawnedWithBoG = attempt.UsedBlazeOfGlory;
+                _pendingGeoSpawn = null;
+                return;
             }
 
-            return _shortRetry.TryGetValue(key, out DateTime retry)
-                && DateTime.UtcNow - retry < TransientRetry;
+            _pendingGeoSpawn = new PendingGeoSpawn
+            {
+                AttemptId = attempt.AttemptId,
+                UsedBlazeOfGlory = attempt.UsedBlazeOfGlory,
+                DispatchedAt = attempt.DispatchedAt,
+                ResultAt = resultAt,
+                ExpiresAt = resultAt + GeoSpawnWindow,
+            };
+            _postGeoSpawnGraceUntil = resultAt + GeoSpawnGrace;
         }
 
-        private bool IsDisabled(string key)
+        private void CreateEntrustIntent(DispatchedGeoAttempt attempt, DateTime resultAt, bool provisional)
         {
-            return _failures.TryGetValue(key, out int f) && f >= MaxConsecutiveFailures;
+            if (string.IsNullOrWhiteSpace(attempt.BoundEntrustSpell) || attempt.BoundEntrustTargetServerId == 0)
+            {
+                _entrustIntent = null;
+                _entrustPendingVerification = false;
+                _entrustRetryUntil = resultAt + PrepRetry;
+                LogSkip("entrust-missing-intent", "Geo: Entrust result lacked its bound spell/recipient; no intent was guessed");
+                return;
+            }
+
+            _entrustIntent = new EntrustIntent
+            {
+                SpellName = attempt.BoundEntrustSpell,
+                TargetServerId = attempt.BoundEntrustTargetServerId,
+                TargetName = attempt.BoundEntrustTargetName,
+                IsProvisional = provisional,
+                CreatedAt = resultAt,
+                ExpiresAt = resultAt + PrepVerifyWindow,
+            };
+            _entrustPendingVerification = !_entrustBuffObserved;
+            _entrustVerifyUntil = resultAt + PrepVerifyWindow;
+            _unknownEntrustIntent = false;
+            if (_entrustBuffObserved)
+            {
+                _entrustIntent.IsProvisional = false;
+            }
+        }
+
+        private void ResetPerLuopanState()
+        {
+            _hateEstablishedForBubble = false;
+            _eclipticConfirmedOnLuopanServerId = 0;
+            _currentLuopanSpawnedWithBoG = false;
+            _fullCircleOffPosition = false;
+        }
+
+        public void OnLifecycleReset(string reason)
+        {
+            _activeAttempt = null;
+            if (reason == "Stop" || reason == "Pause")
+            {
+                return;
+            }
+
+            FullReset();
+        }
+
+        public void OnZoneChanged()
+        {
+            FullReset();
+        }
+
+        private void FullReset()
+        {
+            _activeAttempt = null;
+            _retryUntil.Clear();
+            _entrustIntent = null;
+            _entrustPendingVerification = false;
+            _unknownEntrustIntent = false;
+            _entrustBuffObserved = false;
+            _entrustVerifyUntil = DateTime.MinValue;
+            _entrustRetryUntil = DateTime.MinValue;
+            _entrustBuffClearGraceUntil = DateTime.MinValue;
+            _blazeBuffObserved = false;
+            _blazePendingVerification = false;
+            _blazeVerifyUntil = DateTime.MinValue;
+            _blazeRetryUntil = DateTime.MinValue;
+            _pendingGeoSpawn = null;
+            _postGeoSpawnGraceUntil = DateTime.MinValue;
+            _postGeoSpawnBackoffUntil = DateTime.MinValue;
+            _petPendingRemovalUntil = DateTime.MinValue;
+            _lastLuopanServerId = 0;
+            _lastHateEnemyServerId = 0;
+            _hateEstablishedForBubble = false;
+            _lastHateConfirmedAt = DateTime.MinValue;
+            _postFullCircleCooldownUntil = DateTime.MinValue;
+            _fullCircleAnchorKey = null;
+            _fullCircleAnchorStationarySince = DateTime.MinValue;
+            ResetPerLuopanState();
+        }
+
+        private static bool HasAnyBuff(PlayerState pl, params StatusEffect[] effects)
+        {
+            return effects.Any(pl.HasBuff);
+        }
+
+        private static bool IsAlive(EntityInfo entity)
+        {
+            return entity != null && entity.ServerId != 0 && entity.HealthPercent > 0
+                && entity.Status != (uint)EntityStatus.Dead && entity.Status != (uint)EntityStatus.DeadEngaged;
+        }
+
+        private static Vector3 PlayerPosition(PlayerState pl)
+        {
+            return new Vector3(pl.X, pl.Y, pl.Z);
+        }
+
+        private static Vector3 EntityPosition(EntityInfo entity)
+        {
+            return entity == null ? default : new Vector3(entity.X, entity.Y, entity.Z);
+        }
+
+        private static bool ValidPosition(Vector3 position)
+        {
+            return !(float.IsNaN(position.X) || float.IsNaN(position.Y) || float.IsNaN(position.Z)
+                || float.IsInfinity(position.X) || float.IsInfinity(position.Y) || float.IsInfinity(position.Z));
+        }
+
+        private static float Distance3D(Vector3 a, Vector3 b)
+        {
+            return ValidPosition(a) && ValidPosition(b) ? Vector3.Distance(a, b) : float.NaN;
         }
     }
 }

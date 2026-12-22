@@ -165,7 +165,10 @@ namespace CurePlease.Core
 
         public void NotifyCommandRejected(string reason)
         {
-            NotifyCastEvent(CastEventKind.Rejected, reason: reason);
+            CastEventKind kind = string.Equals(reason, "interrupted", StringComparison.OrdinalIgnoreCase)
+                ? CastEventKind.Interrupted
+                : CastEventKind.Rejected;
+            NotifyCastEvent(kind, reason: reason);
         }
 
         /// <summary>Feeds Windower's outgoing-command acknowledgment into the active watcher.</summary>
@@ -615,7 +618,7 @@ namespace CurePlease.Core
                 CastEventKind? addonEvent = TakeAddonEvent(out AddonCastEvent castEvent);
                 if (addonEvent.HasValue)
                 {
-                    RecordCastEvent(observedEvents, castEvent);
+                    RecordCastEvent(observedEvents, castEvent, total.Elapsed);
                 }
 
                 bool matchingEvent = addonEvent.HasValue
@@ -698,9 +701,11 @@ namespace CurePlease.Core
             return CastOutcome.Unknown;
         }
 
-        private static void RecordCastEvent(System.Collections.Generic.List<string> events, AddonCastEvent castEvent)
+        private static void RecordCastEvent(System.Collections.Generic.List<string> events, AddonCastEvent castEvent,
+            TimeSpan castElapsed)
         {
-            string detail = castEvent.Kind + "[spell=" + castEvent.SpellId;
+            string detail = "+" + castElapsed.TotalSeconds.ToString("0.000") + "s "
+                + castEvent.Kind + "[spell=" + castEvent.SpellId;
             if (castEvent.Category != 0 || castEvent.ActionParam != 0)
             {
                 detail += ", category=" + castEvent.Category + ", param=" + castEvent.ActionParam;

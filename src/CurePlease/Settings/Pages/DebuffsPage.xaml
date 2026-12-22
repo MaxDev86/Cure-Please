@@ -70,6 +70,8 @@
                 <DataGridTextColumn Header="Removal" Binding="{Binding Spell}" IsReadOnly="True" Width="*"/>
             </DataGrid.Columns>
         </DataGrid>
+        <TextBlock Text="Zombie (ST20) requires WHM main: Afflatus Solace is applied automatically before Sacrifice. Sacrifice cannot target the PL or another party."
+                   TextWrapping="Wrap" Foreground="Gray" Margin="0,4,0,0"/>
 
     </StackPanel>
 </UserControl>

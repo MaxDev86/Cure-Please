@@ -86,13 +86,29 @@ namespace CurePlease.Core
         }
 
         /// <summary>
-        /// Applies the shared order to eligible PL upkeep candidates. A PL candidate
-        /// must still meet the best non-PL candidate's score, so this cannot make a
-        /// routine buff displace a more urgent cure, removal, song, or other action.
-        /// Prep-JA score boosts continue to protect their dependent action sequences.
+        /// Emergency cures outrank every non-emergency action, including optional
+        /// preparation JAs. Otherwise applies the shared order to eligible PL upkeep
+        /// candidates. A PL candidate must still meet the best non-PL candidate's score,
+        /// so this cannot make a routine buff displace a more urgent cure, removal,
+        /// song, or other action. Prep-JA score boosts protect non-emergency sequences.
         /// </summary>
         public static ActionCandidate SelectBest(CurePleaseSettings settings, List<ActionCandidate> candidates)
         {
+            ActionCandidate bestEmergency = null;
+            foreach (ActionCandidate candidate in candidates)
+            {
+                if (candidate.IsEmergency
+                    && (bestEmergency == null || candidate.Score > bestEmergency.Score))
+                {
+                    bestEmergency = candidate;
+                }
+            }
+
+            if (bestEmergency != null)
+            {
+                return bestEmergency;
+            }
+
             HashSet<string> abilities = SelectedAbilities(settings);
             var ranks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (string name in settings.Buffs.PriorityOrder ?? Enumerable.Empty<string>())

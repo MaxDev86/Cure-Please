@@ -142,6 +142,9 @@ namespace CurePlease.Core
         /// <summary>Fires when the client reports a command rejection, with its plain-text reason.</summary>
         public event Action<string, string> CommandRejected;
 
+        /// <summary>Fires when the addon reports its character and version.</summary>
+        public event Action<string, string> VersionReceived;
+
         /// <summary>Fires on a name-keyed PL control command. Anonymous command packets are never emitted.</summary>
         public event Action<string, AddonCommand> Command;
 
@@ -451,6 +454,13 @@ namespace CurePlease.Core
                 return;
             }
 
+            if (TryParseVersion(message, out string versionedBy, out string version))
+            {
+                MarkNamePacket(versionedBy);
+                VersionReceived?.Invoke(versionedBy, version);
+                return;
+            }
+
             if (TryParseCommandAcknowledgment(message, out string acknowledgedBy,
                     out string commandKind, out string actionName))
             {
@@ -538,6 +548,28 @@ namespace CurePlease.Core
 
             characterName = message.Substring(prefix.Length, separator - prefix.Length);
             return true;
+        }
+
+        /// <summary>Parses CUREPLEASE_version_&lt;Name&gt;_&lt;version&gt;.</summary>
+        public static bool TryParseVersion(string message, out string characterName, out string version)
+        {
+            characterName = null;
+            version = null;
+            const string prefix = "CUREPLEASE_version_";
+            if (message == null || !message.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            int nameEnd = message.IndexOf('_', prefix.Length);
+            if (nameEnd <= prefix.Length || nameEnd == message.Length - 1)
+            {
+                return false;
+            }
+
+            characterName = message.Substring(prefix.Length, nameEnd - prefix.Length);
+            version = message.Substring(nameEnd + 1);
+            return version.Length <= 32;
         }
 
         /// <summary>Parses CUREPLEASE_ack_&lt;Name&gt;_&lt;ma|ja|item&gt;_&lt;action&gt;.</summary>

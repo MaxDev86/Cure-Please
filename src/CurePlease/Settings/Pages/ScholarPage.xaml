@@ -35,7 +35,7 @@
 
         <!-- Rapture -->
         <TextBlock Text="Rapture (SCH 55; /SCH requires a master-leveled main job)" FontWeight="Bold" Margin="0,14,0,4"/>
-        <TextBlock Text="Requires Light Arts and spends one stratagem charge before a qualifying cure, boosting it substantially. Conservative by default: it only fires on big heals and keeps one charge in reserve."
+        <TextBlock Text="Requires Light Arts and spends one stratagem charge before a qualifying cure, boosting it substantially. Conservative by default: it only fires on big heals and keeps one charge in reserve. Skipped at or below the emergency-HP threshold so the cure is not delayed."
                    TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
         <CheckBox Content="Use Rapture before strong cures"
                   IsChecked="{Binding UseRapture, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0"/>

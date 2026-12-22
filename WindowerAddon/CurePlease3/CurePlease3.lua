@@ -1,6 +1,6 @@
 _addon.name = 'CurePlease3'
 _addon.author = 'Daniel_H, CurePlease v3 team'
-_addon.version = '2.3 Windower'
+_addon.version = '2.4 Windower'
 _addon_description = 'Authenticated party buff reports, command delivery, cast outcome events, and landing reports for CurePlease v3'
 _addon.commands = {'cp3'}
 
@@ -15,6 +15,7 @@ _addon.commands = {'cp3'}
 --   CUREPLEASE_casting4_<CharName>_<spellId>_<outcome>_<category>_<param>
 --   CUREPLEASE_ack_<Name>_<ma|ja|item>_<action>       outgoing command seen by Windower
 --   CUREPLEASE_rejected_<Name>_<reason>               incoming client command rejection
+--   CUREPLEASE_version_<Name>_2.4                       addon version handshake
 --   CUREPLEASE_confirmed_<CharName>                  handshake reply to //cp3 verify (name-keyed)
 --   CUREPLEASE_confirmed                             legacy handshake (kept for older apps)
 --   CUREPLEASE_command_<Name>_start|stop|pause       PL outgoing-chat control
@@ -117,6 +118,7 @@ windower.register_event('addon command', function(input, ...)
         windower.add_to_chat(1, '\31\200[\31\05CurePlease3\31\200]\31\207 IP ' .. ip .. " / Port " .. port)
     elseif cmd == "verify" then
         send("CUREPLEASE_confirmed_" .. player_name())
+        send("CUREPLEASE_version_" .. player_name() .. "_2.4")
         send("CUREPLEASE_confirmed") -- legacy format for older apps
     elseif cmd == "probe" then
         -- Ground-truth dump for memory RE: write the Windower player table
@@ -185,11 +187,17 @@ windower.register_event('incoming text', function(a, b, c, d, e)
     local color = nums[1] or 0
     text = text:gsub('[\r\n]', ' ')
     local lower = text:lower()
-    for _, failure in ipairs(rejection_patterns) do
-        if lower:find(failure[1], 1, true) then
-            -- Text can be the only evidence when a command never produces an action packet.
-            send('CUREPLEASE_rejected_' .. player_name() .. '_' .. failure[2])
-            break
+    if lower:match('^%s*interrupted!%s*$') then
+        -- The local client can report an interruption even when no completion
+        -- action packet arrives. This is own-cast evidence, not party chat.
+        send('CUREPLEASE_rejected_' .. player_name() .. '_interrupted')
+    else
+        for _, failure in ipairs(rejection_patterns) do
+            if lower:find(failure[1], 1, true) then
+                -- Text can be the only evidence when a command never produces an action packet.
+                send('CUREPLEASE_rejected_' .. player_name() .. '_' .. failure[2])
+                break
+            end
         end
     end
     if #text > 480 then text = text:sub(1, 480) end
@@ -200,7 +208,10 @@ end)
 -- command; action packets are still required to prove execution.
 windower.register_event('outgoing text', function(original, modified, blocked)
     if blocked then return end
-    local text = type(modified) == 'string' and modified or original
+    local text = type(original) == 'string' and original or nil
+    if type(modified) == 'string' and #modified > 0 then
+        text = modified
+    end
     if type(text) ~= 'string' then return end
     local verb, action_name = text:match('^%s*/(%a+)%s+"([^"]+)"%s+%S+')
     if verb then

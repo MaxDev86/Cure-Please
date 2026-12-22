@@ -91,6 +91,11 @@ namespace CurePlease.Core
                     AddSpell(requested, seen, "Debuff Removal", settings.Debuffs.WakeSleepSpell);
                 }
 
+                if (settings.Debuffs.EnabledRemovals.Contains("Zombie"))
+                {
+                    AddAbility(requested, seen, "Debuff Removal", "Afflatus Solace");
+                }
+
                 if (settings.Debuffs.UseDivineCaress)
                 {
                     AddAbility(requested, seen, "Debuff Removal", "Divine Caress");
@@ -356,6 +361,12 @@ namespace CurePlease.Core
             if (instrumentGranted)
             {
                 return null;
+            }
+
+            if (player != null && player.MainJob != JobGeomancer
+                && name.StartsWith("Geo-", StringComparison.OrdinalIgnoreCase))
+            {
+                return "requires GEO main";
             }
 
             EliteAPI.ISpell spell = state.FindSpell(name);

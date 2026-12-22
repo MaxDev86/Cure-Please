@@ -149,10 +149,9 @@ namespace CurePlease.Settings
         public byte DivineSealHpBelowPercent { get; set; } = 25;
 
         /// <summary>
-        /// Cures for targets at or below this HPP may consume a stratagem buff
-        /// (Accession, Perpetuance, ...) another module claimed for a buff or
-        /// removal cast — life beats buffs; the claiming module re-preps. Above
-        /// this HPP the claim holds and the cure waits a tick.
+        /// Cures at or below this HPP outrank routine removals, upkeep, and optional
+        /// prep JAs. They may also consume a stratagem buff another module claimed
+        /// for a buff or removal cast — life beats buffs; the claim owner re-preps.
         /// </summary>
         public byte IntentEmergencyHpPercent { get; set; } = 25;
     }
@@ -450,7 +449,7 @@ namespace CurePlease.Settings
 
     /// <summary>
     /// Geomancer support: one Indicolure aura (presence-based via buff 612 Colure
-    /// Active) plus one luopan (pet-based via Player.PetIndex). Spell names, not the
+    /// Active) plus one verified luopan from <c>GameSnapshot.Pet</c>. Spell names, not the
     /// legacy combo indices. See docs/modules/geo-design-notes.md.
     /// </summary>
     public sealed class GeoSettings

@@ -63,6 +63,14 @@ namespace CurePlease.Core.Modules
             public double Minutes;
         }
 
+        private sealed class MemberRepair
+        {
+            public DateTime When;
+            public int ConfirmedCasts;
+        }
+
+        private static readonly TimeSpan MemberRepairWindow = TimeSpan.FromSeconds(60);
+
         private readonly GameStateService _state;
 
         /// <summary>spell -> last confirmed landing (UTC) + the duration it was cast under.</summary>
@@ -79,6 +87,11 @@ namespace CurePlease.Core.Modules
 
         private bool _settingsRecheckPending;
         private readonly HashSet<string> _familyRechecks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, MemberRepair> _memberRepairs =
+            new Dictionary<string, MemberRepair>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _repairBackoffLogged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        public event Action<string> Log;
 
         public BuffUpkeepModule(GameStateService state)
         {
@@ -93,6 +106,8 @@ namespace CurePlease.Core.Modules
             {
                 _settingsRecheckPending = true;
                 _lastAttempt.Clear();
+                _memberRepairs.Clear();
+                _repairBackoffLogged.Clear();
             }
         }
 
@@ -105,6 +120,8 @@ namespace CurePlease.Core.Modules
             _jaAttempted.Clear();
             _settingsRecheckPending = false;
             _familyRechecks.Clear();
+            _memberRepairs.Clear();
+            _repairBackoffLogged.Clear();
         }
 
         public void AddCandidates(GameSnapshot snapshot, CurePleaseSettings settings, List<ActionCandidate> candidates)
@@ -342,9 +359,14 @@ namespace CurePlease.Core.Modules
                     continue;
                 }
 
-                if (!snapshot.PartyBuffs.TryGetValue(member.Name, out short[] buffs)
-                    || HasBuff(buffs, catalog.BuffId))
+                if (!snapshot.PartyBuffs.TryGetValue(member.Name, out short[] buffs))
                 {
+                    continue;
+                }
+
+                if (HasBuff(buffs, catalog.BuffId))
+                {
+                    ClearMemberRepair(catalog.Spell, member.Name);
                     continue;
                 }
 
@@ -354,12 +376,14 @@ namespace CurePlease.Core.Modules
                 missing.Add(new KeyValuePair<PartyMemberState, float>(member, distance));
             }
 
+            missing.RemoveAll(pair => RepairBackoffActive(catalog.Spell, pair.Key.Name));
             if (missing.Count == 0)
             {
                 return;
             }
 
             missing.Sort((a, b) => a.Value.CompareTo(b.Value));
+            string repairDetail = missing[0].Key.Name + ", " + missing[0].Value.ToString("0.0") + " yalms";
 
             // Accessioned Protect/Shell singles: patch the nearest missed member
             // with a plain single, spending no stratagem. Native -ra rows instead
@@ -382,7 +406,9 @@ namespace CurePlease.Core.Modules
                             Score = settings.Priorities.BuffWeight - 1,
                             ActionName = patch.Name[0],
                             TargetName = nearest.Key.Name,
-                            Description = patch.Name[0] + " → " + nearest.Key.Name + " (coverage repair)",
+                            CoverageRepairTarget = nearest.Key.Name,
+                            Description = patch.Name[0] + " → " + nearest.Key.Name
+                                + " (coverage repair, " + nearest.Value.ToString("0.0") + " yalms)",
                         });
                     }
 
@@ -404,7 +430,8 @@ namespace CurePlease.Core.Modules
                     Score = settings.Priorities.BuffWeight - 1,
                     ActionName = catalog.Spell,
                     TargetName = pl.Name,
-                    Description = catalog.Spell + " (coverage repair: " + missing[0].Key.Name
+                    CoverageRepairTarget = missing[0].Key.Name,
+                    Description = catalog.Spell + " (coverage repair: " + repairDetail
                         + (missing.Count > 1 ? " +" + (missing.Count - 1) : "") + ")",
                 });
                 return;
@@ -419,7 +446,7 @@ namespace CurePlease.Core.Modules
                 {
                     ActionCandidate ja = StratagemJa(settings, "Accession", catalog.Spell);
                     ja.Score = settings.Priorities.BuffWeight + 4;
-                    ja.Description = "Accession (coverage repair for " + catalog.Spell + ")";
+                    ja.Description = "Accession (coverage repair for " + catalog.Spell + ": " + repairDetail + ")";
                     candidates.Add(ja);
                 }
 
@@ -435,7 +462,8 @@ namespace CurePlease.Core.Modules
                     Score = settings.Priorities.BuffWeight - 1,
                     ActionName = selfCast.Name[0],
                     TargetName = pl.Name,
-                    Description = catalog.Spell + " (Accession coverage repair: " + missing[0].Key.Name + ")",
+                    CoverageRepairTarget = missing[0].Key.Name,
+                    Description = catalog.Spell + " (Accession coverage repair: " + repairDetail + ")",
                 });
             }
         }
@@ -466,6 +494,60 @@ namespace CurePlease.Core.Modules
                 && DateTime.UtcNow - attempted < JaVerifyWindow;
         }
 
+        private bool RepairBackoffActive(string spellName, string memberName)
+        {
+            string key = spellName + "|" + memberName;
+            if (!_memberRepairs.TryGetValue(key, out MemberRepair repair))
+            {
+                return false;
+            }
+
+            if (DateTime.UtcNow - repair.When >= MemberRepairWindow)
+            {
+                ClearMemberRepair(spellName, memberName);
+                return false;
+            }
+
+            if (repair.ConfirmedCasts < 2)
+            {
+                return false;
+            }
+
+            if (_repairBackoffLogged.Add(key))
+            {
+                Log?.Invoke("Coverage repair paused for 60s: " + spellName + " -> " + memberName
+                    + " remains missing after two confirmed casts");
+            }
+
+            return true;
+        }
+
+        private void ClearMemberRepair(string spellName, string memberName)
+        {
+            string key = spellName + "|" + memberName;
+            _memberRepairs.Remove(key);
+            _repairBackoffLogged.Remove(key);
+        }
+
+        private void RecordMemberRepair(BuffCatalogEntry catalog, ActionCandidate candidate, CastResult result)
+        {
+            if (!result.Succeeded || string.IsNullOrEmpty(candidate.CoverageRepairTarget))
+            {
+                return;
+            }
+
+            string key = catalog.Spell + "|" + candidate.CoverageRepairTarget;
+            if (_memberRepairs.TryGetValue(key, out MemberRepair existing)
+                && DateTime.UtcNow - existing.When < MemberRepairWindow)
+            {
+                existing.ConfirmedCasts++;
+                existing.When = DateTime.UtcNow;
+                return;
+            }
+
+            _memberRepairs[key] = new MemberRepair { When = DateTime.UtcNow, ConfirmedCasts = 1 };
+        }
+
         public void OnActionExecuted(ActionCandidate candidate, CastResult result)
         {
             if (candidate.IsJobAbility)
@@ -486,6 +568,7 @@ namespace CurePlease.Core.Modules
             }
 
             _lastAttempt[catalog.Spell] = DateTime.UtcNow;
+            RecordMemberRepair(catalog, candidate, result);
 
             if (result.Succeeded)
             {
