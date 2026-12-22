@@ -31,15 +31,18 @@ is out of scope (the player gears the character; the bot sings).
   Started is ignored. Unrelated spell ids are ignored, and legacy duplicate
   completion events are suppressed. The addon also maps local rejection text (cast
   lockout, range, target, silence, MP, ability/item rejection) to a caster-keyed rejection
-  with spell id 0 and a plain-text reason for commands that never start. Outgoing /ma,
-  /ja, and /item acknowledgments prove only that Windower saw the command; they never
-  replace action-packet evidence. Interruptions hold the next action for 2.2 s;
-  rejected casts get the same total recovery window including the 1.5 s disprove
-  period. No matching start within 4 s returns `Unknown` for a short retry instead
-  of stalling for 20 s. Once started, a missing completion keeps the 20 s ceiling
-  and returns `Unknown`, never a genuine-failure strike: BRD uses a short
-  reconciliation delay, then live buffs and recasts decide whether the spell landed
-  or should be retried. Failure logs include acknowledgment state and recent raw events.
+  with spell id 0 and a plain-text reason for commands that never start. An exact local
+  `Interrupted!` message resolves a started cast when its completion packet is missing.
+  Outgoing /ma, /ja, and /item acknowledgments prove only that Windower saw the command;
+  they never replace action-packet evidence. Ten actions without any acknowledgment log
+  a degraded-health warning, and a later acknowledgment logs recovery. Interruptions hold
+  the next action for 2.2 s; rejected casts get the same total recovery window including
+  the 1.5 s disprove period. No matching start within 4 s returns `Unknown` for a short
+  retry instead of stalling for 20 s. Once started, the wait is base cast time + grace +
+  a three-second packet allowance, bounded by 20 s, and returns `Unknown`, never a
+  genuine-failure strike: BRD uses a short reconciliation delay, then live buffs and
+  recasts decide whether the spell landed or should be retried. Failure logs include
+  acknowledgment state and timestamped recent raw events.
 - Singer (`D:\FFXI\Windower4\addons\Singer`, source files only, not the zip)
   follows the same packet-driven principle: 1.2 s after issuing a command and
   its configurable 4 s default after a completed song. It does not wait for a

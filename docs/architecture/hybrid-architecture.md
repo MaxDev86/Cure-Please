@@ -73,10 +73,13 @@ the resource's quarter-second cast-time value divided by four, plus configured g
 and a three-second packet allowance (20 seconds remains an absolute cap). Fast Cast
 and other reductions are deliberately not modeled; the base is only an upper bound.
 Started or Finished disproves an earlier stray rejection; a rejection after Started
-cannot fail the in-flight cast. Failure-only diagnostics include PL and target identity,
-status/range, MP/recast, freshly sampled movement, addon health, command acknowledgment,
-and recent raw cast events. Health uses recent sender-keyed packets for the specific PL,
-not a stale attach handshake, anonymous packets, or another tab's traffic. While the PL
+cannot fail the in-flight cast. The local client's exact `Interrupted!` message is a
+caster-keyed interruption fallback when no completion action packet arrives. Failure-only
+diagnostics use a fresh snapshot and include PL and target identity, status/range, MP/recast,
+freshly sampled movement, addon health, command acknowledgment, and timestamped recent raw
+cast events. Self-target coordinates come from the validated PL record rather than an entity
+placeholder. Health uses recent sender-keyed packets for the specific PL, not a stale attach
+handshake, anonymous packets, or another tab's traffic. While the PL
 keeps moving, spells defer across fresh engine snapshots with one rate-limited message
 rather than producing three-second NotStarted retry loops. The final settle check always
 refreshes position before evaluating its 500 ms timer. Completed removals verify the
@@ -89,6 +92,8 @@ category and param. Only one completion event is sent; the app also suppresses t
 legacy duplicate emitted by older addons and accepts casting3/casting2/casting input.
 Name-keyed `ack` reports prove Windower saw an outgoing command, and name-keyed `rejected`
 reports preserve the client's plain-text rejection reason. Neither is completion evidence.
+The `version` handshake reports the addon version. Ten actions without any acknowledgment
+log a degraded-health warning with that version, and a later acknowledgment logs recovery.
 Three Unknown spell results with no acknowledgment or action event quarantine that target
 for 30 seconds without blocking other targets. Three recent failures across at least two
 targets suspend spells for ten seconds; job abilities and items remain eligible, and fresh

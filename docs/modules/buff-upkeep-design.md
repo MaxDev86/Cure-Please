@@ -348,6 +348,13 @@ Native -ra repair uses 10', while a plain Accessioned Protect/Shell patch uses 2
   just below the PL's own missing-buff cast, so a PL recast (which re-covers
   everyone in range anyway) wins the tick.
 
+Repair logs include the intended member and their range. Two confirmed repair casts for
+the same spell/member within 60 seconds without observed coverage pause further attempts
+for that pair for 60 seconds; other members remain eligible. Observing the buff clears the
+history immediately, and settings/zone resets explicitly clear all repair guards. This
+prevents an out-of-range or stale-feed recipient from consuming unlimited MP and Accession
+charges while allowing a first retry and genuine later dispels.
+
 ## Perpetuance (SCH main only, shipped)
 
 Perpetuance (SCH 87, White Grimoire stratagem) extends the duration of the next
@@ -418,9 +425,12 @@ successfully and suppresses centrally each tick:
   claimed Accession for Protect V: its missing Regen entry waits).
 
 Emergency override: cures at/below `Cures.IntentEmergencyHpPercent` (Healing
-page, default 25) carry `ActionCandidate.IsEmergency` and bypass suppression —
-life beats buffs; the claim owner re-preps next cycle, costing a charge. Same
-tradeoff as legacy, but only in genuine emergencies.
+page, default 25) carry `ActionCandidate.IsEmergency`, bypass suppression, and win
+arbitration over every non-emergency action, including optional preparation JAs.
+The highest-scoring valid emergency cure goes directly; routine removals and upkeep
+resume afterward. Silence recovery items remain available because the engine removes
+spell candidates before arbitration while the PL is silenced. The claim owner re-preps
+next cycle if an emergency consumed its buff, costing a charge.
 
 Divine Seal is special: cures are never blocked by a DS claim (the life-saver
 use wins the shared 10-minute recast); the claim still suppresses competing DS

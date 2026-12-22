@@ -179,8 +179,9 @@ Open via "Character Info…" (visible only while attached).
   still win; preparation JAs still land before their dependent spell or song.
 
 ### 5f. Debuff Removal
-- [UI] Ailments (-na family), Erase-only status effects, and Sleep-via-cure
-  are all represented; Doom/Mute correctly excluded or item-gated.
+- [UI] Ailments (-na family), Erase-only status effects, Sleep-via-cure, and
+  Zombie (ST20)-via-Sacrifice are all represented; Doom/Mute correctly excluded or item-gated.
+- [UI] Zombie explains its WHM-main, Afflatus Solace, and own-party target requirements.
 - [UI] PL-silenced item fallback configurable (Echo Drops / Remedy).
 - [UI] Yagrush note: -na spells (incl. Erase) become AoE — Accession not needed.
 
@@ -255,6 +256,10 @@ Setup: party with at least one damaged member; PL attached and started.
     no repair is cast. Accessioned single-target Protect/Shell coverage uses a plain
     single only within 21'. Turning off PL Buff Upkeep → Buff Coverage Repair stops
     all of these repairs but not normal missing-buff recasts; songs are unaffected.
+    If two confirmed casts for the same spell/member still leave that member apparently
+    uncovered, a third attempt within 60 seconds must be suppressed and logged while
+    another member remains eligible. Observing the buff, saving settings, or zoning
+    clears the member repair history. Repair descriptions must include member range.
 14. [ENG] Debuff removal: poison → Poisona, etc.; Erase-only effects (e.g. stat-
     down, helix) removed by Erase; Sleep removed by a cure; silenced PL uses
     Echo Drops/Remedy; no attempt on Doom/Mute. A completed removal must not repeat
@@ -319,11 +324,15 @@ Setup: party with at least one damaged member; PL attached and started.
     after four seconds and retries. After Started without Finished, confirm the wait
     follows the resource's quarter-second cast time divided by four + grace + three
     seconds, not a fixed 20 seconds. For example, Cure III's raw value 10 means a
-    2.5-second base. Unknown/rejected outcomes should log target/range/MP/recast,
-    freshly sampled movement, addon health, and recent raw category/param events.
-    JA/item diagnostics must show the correct resource id and recast. Health must come
-    from the PL's sender-keyed traffic, not the old attach handshake or another tab.
-    An emergency cure that disappears should log its exact ineligibility reason.
+    2.5-second base. An exact local `Interrupted!` message must resolve a started cast
+    through the recovery window even when its completion action packet is absent.
+    Unknown/rejected outcomes should log target/range/MP/recast, freshly sampled movement,
+    addon health, and timestamped recent raw category/param events. Self-target failures
+    must show fresh PL XYZ coordinates, not `XYZ=unavailable`. Player-data failure and
+    recovery messages must appear only once in the file log. JA/item diagnostics must show
+    the correct resource id and recast. Health must come from the PL's sender-keyed traffic,
+    not the old attach handshake or another tab. An emergency cure that disappears should
+    log its exact ineligibility reason.
 22. [ENG] Open Buffs for a member of another alliance party: Regen, Refresh,
     Phalanx II, Adloquium, storms, and Animus are hidden; Protect/Shell/Haste/Flurry
     remain. Confirm no hidden pre-existing assignment is cast. Repeat for a monitored
@@ -345,8 +354,10 @@ Setup: party with at least one damaged member; PL attached and started.
     server id, job, or level must also be rejected and logged. A failed secondary action-gate
     read must log "Secondary job/level memory read failed; action check skipped" with the same
     raw party context and 30-second rate limit.
-25. [ENG] Use CurePlease3 v2.3 and confirm normal casts still complete through action
-    packets. If commands repeatedly produce Unknown with neither an outgoing-command
+25. [ENG] Use CurePlease3 v2.4 and confirm its version handshake is logged. Normal casts
+    must still complete through action packets. Ten actions without any acknowledgment must
+    log a degraded-health warning with the addon version; a later acknowledgment must log
+    recovery. If commands repeatedly produce Unknown with neither an outgoing-command
     acknowledgment nor an action event, the third failure must quarantine only that target
     for 30 seconds; other party members must remain eligible. Silent failures across two
     or more targets must suspend spells for ten seconds while leaving valid JAs/items
@@ -355,6 +366,13 @@ Setup: party with at least one damaged member; PL attached and started.
     transport error and suspend spells immediately without disabling JAs/items. Diagnostics
     must include acknowledgment/action evidence, PL entity status, and target server/entity
     identity. Player-data outages clear this state and resume with a fresh probe.
+26. [ENG] With the emergency-HP threshold at 25%, simultaneously inflict Blindness,
+    Poison, and Paralysis on the PL/party and drop two members below 25%. The most
+    urgent emergency cure must execute before higher-scored Blindna/Poisona/Paralyna,
+    routine buffs, and optional Rapture/Divine Seal prep. If several emergency cures
+    are valid, the highest-scored target wins. Once no emergency remains, ordinary
+    score arbitration resumes. Repeat with the PL silenced: no emergency spell command
+    may be sent, while the configured Silence recovery item remains eligible.
 
 ## Part 7 — Follow & Misc
 

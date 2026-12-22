@@ -10,6 +10,19 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 .NET 10, driven by FFXI.Memory.
 
 ### Priority fixes (uncommitted)
+- Emergency cures at or below the configured HP threshold now outrank routine debuff
+  removal, upkeep, and optional preparation JAs. This prevents high-severity ailments
+  from delaying a critical cure; Silence recovery items remain available when spells
+  are blocked.
+- Zombie/Curse (Recovery), status 20, now uses Sacrifice under automatically prepped
+  Afflatus Solace instead of Cursna. It is restricted to other own-party members,
+  excluded from AoE removal, and migrated from the former `Curse2` profile option.
+- CurePlease3 v2.4 reports its version and resolves exact local `Interrupted!` messages when
+  completion packets are absent. Outgoing-text acknowledgments handle empty modified text,
+  warn after ten unacknowledged actions, and log recovery. Cast diagnostics use fresh vitals,
+  timestamped events, and real self coordinates; player-data messages no longer duplicate.
+  Coverage repairs track confirmed casts per spell/member and pause a third unconfirmed repair
+  for 60 seconds while preserving other members. Publish output now includes the current addon.
 - FFXI.Memory now exposes a non-breaking `TrySendString` path that reports busy or
   unavailable Windower channels instead of silently dropping commands. CurePlease3 v2.3
   acknowledges outgoing /ma, /ja, and /item commands and forwards broader client rejection

@@ -107,13 +107,19 @@ injury, emergencies, and normal partial cures continue to heal; a missing tier n
 
 ## Test 6 — Divine Seal (stronger cure)
 
-1. On the **Healing** page, set "Divine Seal before critical cures" to 35% HP.
-2. Have a member drop below 35%. **You should see:** Divine Seal is used first,
+1. On the **Healing** page, set "Divine Seal before critical cures" to 35% HP and
+   leave the emergency-HP threshold at its default 25%.
+2. Have a member drop to 26–35%. **You should see:** Divine Seal is used first,
    then the cure — the cure lands roughly twice as big.
-3. Drop them below 35% again while Divine Seal is on cooldown.
+3. Drop them to 26–35% again while Divine Seal is on cooldown.
    **You should see:** a normal cure — no waiting, no error spam.
+4. With Divine Seal and Rapture ready, give a member a removable debuff and drop
+   them to 25% or below. **You should see:** the emergency cure goes immediately,
+   before either prep JA or routine debuff removal. If the PL is silenced, the
+   configured recovery item must instead remain eligible because no spell can cast.
 
-**Pass:** Divine Seal is spent only on critical cures and only when ready.
+**Pass:** Divine Seal is spent only on non-emergency critical cures and only when
+ready; emergency cures take precedence over prep and routine removals.
 
 ---
 
@@ -140,6 +146,21 @@ injury, emergencies, and normal partial cures continue to heal; a missing tier n
 
 **Pass:** ailments are removed with the right spell; a silenced WHM self-recovers
 with an item.
+
+### Zombie / Curse (Recovery), status 20
+
+1. On WHM main 65+, learn Sacrifice and enable **Zombie (ST20)** on the Debuff
+   Removal page. Leave WHM stance upkeep disabled to verify the removal's own prep.
+2. Apply Zombie to another member of the PL's own party, with no Afflatus stance up.
+   **You should see:** Afflatus Solace first, then one Sacrifice on that member; no
+   Cursna, Accession, or Divine Seal is used for this removal.
+3. Repeat with Afflatus Misery active. **You should see:** Solace replaces Misery
+   before Sacrifice; Misery upkeep must not overwrite the pending Solace prep.
+4. Apply Zombie to the PL. **You should see:** no Sacrifice self-cast. Also verify
+   that a monitored character in another party is not targeted.
+
+**Pass:** Zombie is removed only through Solace-backed Sacrifice on a valid own-party
+target, with no repeated stance or removal commands while results are pending.
 
 ---
 

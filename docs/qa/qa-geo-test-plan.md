@@ -143,6 +143,26 @@ right situations.
 
 ---
 
+## Test 9 — Sub-GEO capability gate
+
+1. Use an available non-GEO main job with a higher-level GEO sub job, such as WHM99/GEO59.
+2. Select an available Indi spell (for example, Indi-Regen). Deliberately leave a Geo spell,
+   luopan placement, management abilities, Entrust, Radial Arcana, and enmity assist enabled.
+3. **You should see:** only the self-Indi spell is used. Geocolure placement, luopan actions,
+   enmity probes, and unavailable abilities are not attempted. Capability-audit messages
+   explaining that these actions require GEO main are expected; in-game error spam is not.
+
+**Pass:** sub-GEO is limited to Indicolure upkeep, with no invalid-action commands.
+
+### Deferred — minimum-level sub-GEO
+
+The WHM99/GEO1 case is **deferred and unverified** because the tester does not have a
+level-1 GEO available. When it becomes available, repeat Test 9 with Indi-Regen and the same
+deliberately invalid luopan/ability configuration. Do not infer this result from higher-level
+sub-GEO tests or mark the sub-GEO matrix complete until this case is run or explicitly waived.
+
+---
+
 ## When you are done
 
 The geomancer passes overall if:
