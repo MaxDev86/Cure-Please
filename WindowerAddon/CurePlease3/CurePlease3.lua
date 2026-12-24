@@ -1,10 +1,10 @@
 _addon.name = 'CurePlease3'
 _addon.author = 'Daniel_H, CurePlease v3 team'
-_addon.version = '2.4 Windower'
+_addon.version = '2.5 Windower'
 _addon_description = 'Authenticated party buff reports, command delivery, cast outcome events, and landing reports for CurePlease v3'
 _addon.commands = {'cp3'}
 
--- Protocol v2-v4 (UDP, default 127.0.0.1:19771). The app supplies a per-run token
+-- Protocol v2-v5 (UDP, default 127.0.0.1:19771). The app supplies a per-run token
 -- through //cp3 settings; every wire message is CUREPLEASE_<token>_<payload>.
 -- Payload formats:
 --   CUREPLEASE_buffs_<Name>_<id1,id2,...>            own-party buff dump (from 0x076)
@@ -15,7 +15,7 @@ _addon.commands = {'cp3'}
 --   CUREPLEASE_casting4_<CharName>_<spellId>_<outcome>_<category>_<param>
 --   CUREPLEASE_ack_<Name>_<ma|ja|item>_<action>       outgoing command seen by Windower
 --   CUREPLEASE_rejected_<Name>_<reason>               incoming client command rejection
---   CUREPLEASE_version_<Name>_2.4                       addon version handshake
+--   CUREPLEASE_version_<Name>_2.5                       addon version handshake
 --   CUREPLEASE_confirmed_<CharName>                  handshake reply to //cp3 verify (name-keyed)
 --   CUREPLEASE_confirmed                             legacy handshake (kept for older apps)
 --   CUREPLEASE_command_<Name>_start|stop|pause       PL outgoing-chat control
@@ -118,7 +118,7 @@ windower.register_event('addon command', function(input, ...)
         windower.add_to_chat(1, '\31\200[\31\05CurePlease3\31\200]\31\207 IP ' .. ip .. " / Port " .. port)
     elseif cmd == "verify" then
         send("CUREPLEASE_confirmed_" .. player_name())
-        send("CUREPLEASE_version_" .. player_name() .. "_2.4")
+        send("CUREPLEASE_version_" .. player_name() .. "_2.5")
         send("CUREPLEASE_confirmed") -- legacy format for older apps
     elseif cmd == "probe" then
         -- Ground-truth dump for memory RE: write the Windower player table
@@ -205,9 +205,10 @@ windower.register_event('incoming text', function(a, b, c, d, e)
 end)
 
 -- Outgoing command acknowledgments prove Windower received the shared-memory
--- command; action packets are still required to prove execution.
+-- command; action packets are still required to prove execution. GearSwap returns
+-- true after consuming the text and injecting its own action, so downstream addons
+-- receive blocked=true even though the action proceeds. Acknowledge that receipt.
 windower.register_event('outgoing text', function(original, modified, blocked)
-    if blocked then return end
     local text = type(original) == 'string' and original or nil
     if type(modified) == 'string' and #modified > 0 then
         text = modified
