@@ -154,6 +154,13 @@ namespace CurePlease.Settings
         /// for a buff or removal cast — life beats buffs; the claim owner re-preps.
         /// </summary>
         public byte IntentEmergencyHpPercent { get; set; } = 25;
+
+        /// <summary>
+        /// At or below this PL HPP, an available direct PL cure suppresses routine
+        /// Erase actions for the whole party. Other removals and items are unaffected;
+        /// zero disables the safety gate.
+        /// </summary>
+        public byte PlSafetyHpPercent { get; set; } = 60;
     }
 
     public sealed class CuragaSettings

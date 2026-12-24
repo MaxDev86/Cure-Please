@@ -95,6 +95,7 @@ namespace CurePlease.Settings.Pages
                 ["Settings.Cures.MonitoredCurePercentage"] = new NumericRange(0, 100),
                 ["Settings.Cures.DivineSealHpBelowPercent"] = new NumericRange(0, 100),
                 ["Settings.Cures.IntentEmergencyHpPercent"] = new NumericRange(0, 100),
+                ["Settings.Cures.PlSafetyHpPercent"] = new NumericRange(0, 100),
                 ["Settings.Curaga.CurePercentage"] = new NumericRange(0, 100),
                 ["Settings.Curaga.RequiredMembers"] = new NumericRange(1, 6),
                 ["Settings.MonitoredWeight"] = new NumericRange(0, 10000, false),

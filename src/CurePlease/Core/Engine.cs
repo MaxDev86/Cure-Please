@@ -166,6 +166,8 @@ namespace CurePlease.Core
         private bool _wasDead;
         private bool _deferredForMovement;
         private DateTime _lastMovementDeferralLogUtc = DateTime.MinValue;
+        private DateTime _lastIncapacitationLogUtc = DateTime.MinValue;
+        private DateTime _lastMissingCureLogUtc = DateTime.MinValue;
         private readonly Dictionary<string, DateTime> _targetValidationLogs =
             new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private static readonly TimeSpan TargetValidationLogInterval = TimeSpan.FromSeconds(15);
@@ -588,6 +590,15 @@ namespace CurePlease.Core
 
             if (paused || dead || fullyLocked)
             {
+                if (fullyLocked && !paused && !dead
+                    && DateTime.UtcNow - _lastIncapacitationLogUtc >= TargetValidationLogInterval)
+                {
+                    _lastIncapacitationLogUtc = DateTime.UtcNow;
+                    RaiseLog("Actions held by PL incapacitation: " + ActiveLocks(snapshot.Player)
+                        + "; PL HP=" + snapshot.Player.HP + "/" + snapshot.Player.HPMax
+                        + " (" + snapshot.Player.HPP + "%)");
+                }
+
                 return;
             }
 
@@ -656,6 +667,7 @@ namespace CurePlease.Core
 
             _spellCircuitBreaker.FilterCandidates(snapshot, candidates);
             TrackUnresolvedEmergency(snapshot, settings, candidates);
+            LogMissingPlCure(snapshot, settings, candidates);
             if (candidates.Count == 0)
             {
                 _deferredForMovement = false;
@@ -690,6 +702,15 @@ namespace CurePlease.Core
             {
                 LogTargetValidationSkipped(best, validationReason);
                 return;
+            }
+
+            if (best.IsEmergency)
+            {
+                RaiseLog("Emergency dispatch: " + best.ActionName + " -> " + best.TargetName
+                    + "; PL HP=" + snapshot.Player.HP + "/" + snapshot.Player.HPMax
+                    + " (" + snapshot.Player.HPP + "%), MP=" + snapshot.Player.MP
+                    + "; locks=" + ActiveLocks(snapshot.Player)
+                    + "; cures=" + CureReadiness(snapshot.Player, settings));
             }
 
             foreach (IDecisionModule module in _modules)
@@ -1064,6 +1085,97 @@ namespace CurePlease.Core
                 + "; command acknowledged=" + result.CommandAcknowledged
                 + ", action event=" + result.ActionEventObserved
                 + "; addon=" + addonState + ", last packet=" + lastPacket);
+        }
+
+        private static string ActiveLocks(PlayerState pl)
+        {
+            StatusEffect[] locks =
+            {
+                StatusEffect.Sleep, StatusEffect.Sleep2, StatusEffect.Petrification,
+                StatusEffect.Stun, StatusEffect.Charm1, StatusEffect.Charm2, StatusEffect.Terror,
+                StatusEffect.Silence, StatusEffect.Mute, StatusEffect.Omerta,
+                StatusEffect.Amnesia, StatusEffect.Impairment, StatusEffect.Paralysis,
+            };
+            string active = string.Join(",", locks.Where(pl.HasBuff).Select(effect => effect.ToString()));
+            return active.Length == 0 ? "none" : active;
+        }
+
+        private string CureReadiness(PlayerState pl, CurePleaseSettings settings)
+        {
+            var readiness = new List<string>();
+            int count = Math.Min(SpellBook.CureTierNames.Length, settings.Cures.Tiers.Count);
+            for (int i = 0; i < count; i++)
+            {
+                string name = SpellBook.CureTierNames[i];
+                if (!settings.Cures.Tiers[i].Enabled)
+                {
+                    readiness.Add(name + "=disabled");
+                    continue;
+                }
+
+                EliteAPI.ISpell spell = _state.FindSpell(name);
+                if (spell == null)
+                {
+                    readiness.Add(name + "=resource missing");
+                    continue;
+                }
+
+                string state = !_state.KnowsSpell(spell.Index) || !_state.MeetsSpellLevelRequirement(spell)
+                    ? "unavailable"
+                    : pl.MP < spell.MPCost
+                        ? "MP " + pl.MP + "/" + spell.MPCost
+                        : _state.GetSpellRecast(spell.Index) > 0
+                            ? "recast " + _state.GetSpellRecast(spell.Index) + "s"
+                            : "ready";
+                readiness.Add(name + "=" + state);
+            }
+
+            return string.Join(", ", readiness);
+        }
+
+        private void LogMissingPlCure(
+            GameSnapshot snapshot, CurePleaseSettings settings, List<ActionCandidate> candidates)
+        {
+            PlayerState pl = snapshot.Player;
+            if (!settings.Cures.Enabled || pl.HP == 0
+                || DateTime.UtcNow - _lastMissingCureLogUtc < TargetValidationLogInterval)
+            {
+                return;
+            }
+
+            PartyMemberState self = snapshot.PartyMembers.FirstOrDefault(m => m.Active
+                && m.Name.Equals(pl.Name, StringComparison.OrdinalIgnoreCase));
+            if (self == null && !settings.General.EnableOutOfPartyHealing
+                || self != null && !snapshot.PartyMemberSelections.IsEnabled(self.Name))
+            {
+                return;
+            }
+
+            bool monitored = pl.Name.Equals(snapshot.MonitoredName, StringComparison.OrdinalIgnoreCase);
+            bool highPriority = settings.Priorities.HighPriorityMembers.Any(
+                name => name.Equals(pl.Name, StringComparison.OrdinalIgnoreCase));
+            byte threshold = self == null || monitored
+                ? settings.Cures.MonitoredCurePercentage
+                : highPriority ? settings.Cures.PriorityCurePercentage : settings.Cures.CurePercentage;
+            if (pl.HPP > threshold)
+            {
+                return;
+            }
+
+            bool cureAvailable = candidates.Any(c => !c.IsJobAbility
+                && (c.Category == ActionCategory.Curaga
+                    || c.Category == ActionCategory.Cure
+                        && (c.TargetName == "<me>"
+                            || c.TargetName.Equals(pl.Name, StringComparison.OrdinalIgnoreCase))));
+            if (cureAvailable)
+            {
+                return;
+            }
+
+            _lastMissingCureLogUtc = DateTime.UtcNow;
+            RaiseLog("PL needs a cure but none is eligible: HP=" + pl.HP + "/" + pl.HPMax
+                + " (" + pl.HPP + "%), threshold=" + threshold + "%, MP=" + pl.MP
+                + "; locks=" + ActiveLocks(pl) + "; cures=" + CureReadiness(pl, settings));
         }
 
         private void TrackUnresolvedEmergency(

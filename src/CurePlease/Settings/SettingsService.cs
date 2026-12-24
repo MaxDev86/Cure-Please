@@ -201,6 +201,7 @@ namespace CurePlease.Settings
             settings.Cures.MonitoredCurePercentage = Percent(settings.Cures.MonitoredCurePercentage);
             settings.Cures.DivineSealHpBelowPercent = Percent(settings.Cures.DivineSealHpBelowPercent);
             settings.Cures.IntentEmergencyHpPercent = Percent(settings.Cures.IntentEmergencyHpPercent);
+            settings.Cures.PlSafetyHpPercent = Percent(settings.Cures.PlSafetyHpPercent);
             settings.Curaga.CurePercentage = Percent(settings.Curaga.CurePercentage);
             settings.Curaga.RequiredMembers = Math.Clamp(settings.Curaga.RequiredMembers, 1, 6);
             settings.Rdm.ConvertMpBelowPercent = Percent(settings.Rdm.ConvertMpBelowPercent);

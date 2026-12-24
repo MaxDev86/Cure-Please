@@ -672,11 +672,14 @@ namespace BardTest
         {
             const System.Reflection.BindingFlags Flags = System.Reflection.BindingFlags.NonPublic
                 | System.Reflection.BindingFlags.Instance;
-            var states = (System.Collections.IDictionary)typeof(DebuffModule)
-                .GetField("_auraStates", Flags).GetValue(module);
-            foreach (System.Collections.DictionaryEntry entry in states)
+            foreach (string fieldName in new[] { "_auraStates", "_partyAuraStates" })
             {
-                entry.Value.GetType().GetField("SuppressUntil").SetValue(entry.Value, DateTime.UtcNow.AddSeconds(-1));
+                var states = (System.Collections.IDictionary)typeof(DebuffModule)
+                    .GetField(fieldName, Flags).GetValue(module);
+                foreach (System.Collections.DictionaryEntry entry in states)
+                {
+                    entry.Value.GetType().GetField("SuppressUntil").SetValue(entry.Value, DateTime.UtcNow.AddSeconds(-1));
+                }
             }
         }
 
@@ -2392,6 +2395,46 @@ namespace BardTest
                 engine.StopAsync().GetAwaiter().GetResult();
             }
 
+            // --- S24 diagnostics: silent incapacitation and missing-cure gates are visible ---
+            {
+                var state = new FakeState();
+                var casting = new CastingService(state);
+                var service = new SettingsService();
+                service.Current.General.TickIntervalMs = 50;
+                var engine = new Engine(state, casting, service);
+                engine.RegisterModule(new StubModule());
+                var logs = new List<string>();
+                engine.Log += logs.Add;
+                GameSnapshot sleeping = Snapshot(new short[] { (short)StatusEffect.Sleep });
+                sleeping.Player.HP = 400;
+                sleeping.Player.HPMax = 1000;
+                sleeping.Player.HPP = 40;
+                state.NextSnapshot = sleeping;
+                engine.Start();
+                Check(SpinUntil(() => logs.Any(l => l.Contains("Actions held by PL incapacitation: Sleep")
+                        && l.Contains("400/1000") && l.Contains("40%")), 1500),
+                    "S24e full incapacitation logs its cause and current PL HP");
+
+                var members = new List<PartyMemberState>
+                {
+                    new PartyMemberState
+                    {
+                        Name = "Self", Active = true, CurrentHP = 400, CurrentHPP = 40,
+                        TargetIndex = 42, Zone = 0,
+                    },
+                };
+                GameSnapshot injured = Snapshot(new short[0], members: members);
+                injured.Player.HP = 400;
+                injured.Player.HPMax = 1000;
+                injured.Player.HPP = 40;
+                state.NextSnapshot = injured;
+                state.SpellRecasts[100] = 12;
+                Check(SpinUntil(() => logs.Any(l => l.Contains("PL needs a cure but none is eligible")
+                        && l.Contains("threshold=") && l.Contains("Cure VI=recast 12s")), 1500),
+                    "S24f missing-cure diagnostics expose thresholds and per-tier recasts");
+                engine.StopAsync().GetAwaiter().GetResult();
+            }
+
             // --- S25: several pianissimo songs on the same target ---
             {
                 var module = new BardModule(new FakeState());
@@ -3838,6 +3881,7 @@ namespace BardTest
                 clamped.Cures.MonitoredCurePercentage = 202;
                 clamped.Cures.DivineSealHpBelowPercent = 203;
                 clamped.Cures.IntentEmergencyHpPercent = 204;
+                clamped.Cures.PlSafetyHpPercent = 208;
                 clamped.Curaga.CurePercentage = 205;
                 clamped.Curaga.RequiredMembers = 0;
                 clamped.Rdm.ConvertMpBelowPercent = 206;
@@ -3872,7 +3916,8 @@ namespace BardTest
                     "EH3d engine, grace, and addon limits normalize safely");
                 Check(numericSaved && normalized.Cures.CurePercentage == 100 && normalized.Cures.PriorityCurePercentage == 100
                       && normalized.Cures.MonitoredCurePercentage == 100 && normalized.Cures.DivineSealHpBelowPercent == 100
-                      && normalized.Cures.IntentEmergencyHpPercent == 100 && normalized.Curaga.CurePercentage == 100
+                      && normalized.Cures.IntentEmergencyHpPercent == 100 && normalized.Cures.PlSafetyHpPercent == 100
+                      && normalized.Curaga.CurePercentage == 100
                       && normalized.Rdm.ConvertMpBelowPercent == 100 && normalized.Sch.RaptureCureHpBelowPercent == 100
                       && normalized.Sch.RaptureReserveCharges == 5 && normalized.Debuffs.GroupRemovalMinCount == 6,
                     "EH3e percentages, charge reserves, and group sizes have hard bounds");
@@ -5115,6 +5160,49 @@ namespace BardTest
                 module.AddCandidates(plagued, settings, cands);
                 Check(cands.Count == 1 && cands[0].ActionName == "Viruna",
                     "DB3i2 one probe is allowed after aura suppression expires");
+            }
+
+            // --- DB3j: an available PL cure suppresses routine Erase at the safety threshold ---
+            {
+                var module = new DebuffModule(new FakeState());
+                var settings = new CurePleaseSettings();
+                settings.Debuffs.EnabledRemovals = new List<string> { "Bio", "Poison" };
+                settings.Cures.PlSafetyHpPercent = 60;
+                GameSnapshot injured = SchSnapshot(new short[]
+                {
+                    (short)StatusEffect.Bio, (short)StatusEffect.Poison,
+                }, mainJob: 3);
+                injured.Player.HP = 600;
+                injured.Player.HPMax = 1000;
+                injured.Player.HPP = 60;
+                var plCure = new ActionCandidate
+                {
+                    Category = ActionCategory.Cure, ActionName = "Cure IV", TargetName = injured.Player.Name,
+                };
+                var cands = new List<ActionCandidate> { plCure };
+                module.AddCandidates(injured, settings, cands);
+                Check(cands.Contains(plCure) && !cands.Any(c => c.ActionName == "Erase")
+                        && cands.Any(c => c.ActionName == "Poisona"),
+                    "DB3j1 PL safety defers Erase without blocking other removals");
+
+                cands = new List<ActionCandidate>();
+                module.AddCandidates(injured, settings, cands);
+                Check(cands.Any(c => c.ActionName == "Erase"),
+                    "DB3j2 safety gate does not fabricate or assume a PL cure");
+
+                cands = new List<ActionCandidate>
+                {
+                    new ActionCandidate { Category = ActionCategory.Cure, ActionName = "Cure IV", TargetName = "Ally" },
+                };
+                module.AddCandidates(injured, settings, cands);
+                Check(cands.Any(c => c.ActionName == "Erase"),
+                    "DB3j3 another member's cure does not activate PL safety");
+
+                settings.Cures.PlSafetyHpPercent = 59;
+                cands = new List<ActionCandidate> { plCure };
+                module.AddCandidates(injured, settings, cands);
+                Check(cands.Any(c => c.ActionName == "Erase"),
+                    "DB3j4 safety threshold is inclusive and configurable");
             }
 
             // --- DB4: PL doom item outranks Cursna ---
@@ -8040,6 +8128,9 @@ namespace BardTest
                 int emergencyIndex = executed.IndexOf("Cure IV");
                 Check(emergencyIndex >= 0 && !executed.Take(emergencyIndex).Contains("Blindna"),
                     "SIE6 emergency cure executes before a higher-scored routine removal");
+                Check(logs.Any(l => l.Contains("Emergency dispatch: Cure IV -> <me>")
+                        && l.Contains("PL HP=") && l.Contains("locks=") && l.Contains("Cure IV=")),
+                    "SIE7 emergency dispatch logs PL state and cure readiness before the outcome");
 
                 engine.StopAsync().GetAwaiter().GetResult();
                 eventCts.Cancel();
@@ -9722,13 +9813,48 @@ namespace BardTest
                     });
                 auraCandidates = new List<ActionCandidate>();
                 auraModule.AddCandidates(allyPoisoned, auraSettings, auraCandidates);
-                Check(auraCandidates.Any(c => c.ActionName == "Poisona" && c.TargetName == "Ally"),
-                    "LOGFIX14 one character's aura does not suppress another character's removal");
+                Check(!auraCandidates.Any(c => c.ActionName == "Poisona" && c.TargetName == "Ally"),
+                    "LOGFIX14 party-wide aura suppression covers another character with the same ailment");
                 ExpireAuraSuppression(auraModule);
                 auraCandidates = new List<ActionCandidate>();
                 auraModule.AddCandidates(poisoned, auraSettings, auraCandidates);
                 Check(auraCandidates.Any(c => c.ActionName == "Poisona"),
                     "LOGFIX15 scoped removal resumes after the aura cooldown");
+
+                var crossPartyModule = new DebuffModule(new FakeState());
+                var crossPartySettings = new CurePleaseSettings();
+                crossPartySettings.Debuffs.EnabledRemovals = new List<string> { "Poison" };
+                var crossPartyLogs = new List<string>();
+                crossPartyModule.Log += crossPartyLogs.Add;
+                var crossPartyCandidates = new List<ActionCandidate>();
+                foreach (string name in new[] { "Ally", "Other", "Third" })
+                {
+                    GameSnapshot target = Snapshot(new short[0],
+                        new Dictionary<string, short[]>(StringComparer.OrdinalIgnoreCase)
+                        {
+                            [name] = new short[] { (short)StatusEffect.Poison },
+                        },
+                        new List<PartyMemberState>
+                        {
+                            new PartyMemberState
+                            {
+                                Name = name, Active = true, CurrentHP = 1000, CurrentHPP = 100,
+                                TargetIndex = 42, Zone = 0,
+                            },
+                        });
+                    crossPartyCandidates = new List<ActionCandidate>();
+                    crossPartyModule.AddCandidates(target, crossPartySettings, crossPartyCandidates);
+                    Check(crossPartyCandidates.Count == 1 && crossPartyCandidates[0].ActionName == "Poisona",
+                        "LOGFIX16 removal probe before cross-party report for " + name);
+                    crossPartyModule.OnActionExecuted(crossPartyCandidates[0], Success(crossPartyCandidates[0]));
+                    ExpireRemovalVerification(crossPartyModule);
+                    crossPartyCandidates = new List<ActionCandidate>();
+                    crossPartyModule.AddCandidates(target, crossPartySettings, crossPartyCandidates);
+                }
+
+                Check(crossPartyCandidates.Count == 0 && crossPartyLogs.Any(l => l.Contains("party-wide")
+                        && l.Contains("Poisona") && l.Contains("Poison")),
+                    "LOGFIX17 persistent removals across three members trigger party-wide aura suppression");
             }
 
             // --- DELIVERY: command transport, addon acknowledgments, and circuit breakers ---

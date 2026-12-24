@@ -228,6 +228,7 @@ namespace CurePlease.Core.Modules
         private readonly Dictionary<string, DateTime> _shortRetry = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, PendingRemoval> _pendingRemovals = new Dictionary<string, PendingRemoval>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, AuraState> _auraStates = new Dictionary<string, AuraState>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, AuraState> _partyAuraStates = new Dictionary<string, AuraState>(StringComparer.OrdinalIgnoreCase);
         private int _nextRemovalAttemptId;
         private string _selfName = string.Empty;
 
@@ -248,6 +249,7 @@ namespace CurePlease.Core.Modules
             _shortRetry.Clear();
             _pendingRemovals.Clear();
             _auraStates.Clear();
+            _partyAuraStates.Clear();
             _nextRemovalAttemptId = 0;
         }
 
@@ -285,6 +287,15 @@ namespace CurePlease.Core.Modules
                 }
 
                 ScanTarget(snapshot, settings, staged, addendumBlocked, solaceBlocked, pair.Key, pair.Value, isMonitored: false);
+            }
+
+            bool plSafetyGate = pl.HP > 0 && pl.HPP <= settings.Cures.PlSafetyHpPercent
+                && candidates.Any(c => !c.IsJobAbility && c.Category == ActionCategory.Cure
+                    && (c.TargetName == "<me>" || c.TargetName.Equals(pl.Name, StringComparison.OrdinalIgnoreCase)));
+            if (plSafetyGate)
+            {
+                staged.RemoveAll(c => c.ActionName.Equals("Erase", StringComparison.OrdinalIgnoreCase));
+                addendumBlocked.RemoveAll(c => c.ActionName.Equals("Erase", StringComparison.OrdinalIgnoreCase));
             }
 
             // Addendum: White gate (SCH main only, and only when the sub job does not
@@ -529,9 +540,23 @@ namespace CurePlease.Core.Modules
 
         private bool RemovalSuppressed(string key, string spellName, DateTime now)
         {
-            return spellName != null && _auraStates.TryGetValue(key, out AuraState state)
-                && state.SpellName.Equals(spellName, StringComparison.OrdinalIgnoreCase)
-                && now < state.SuppressUntil;
+            if (spellName == null)
+            {
+                return false;
+            }
+
+            string partyKey = PartyAuraKey(key, spellName);
+            return _auraStates.TryGetValue(key, out AuraState state)
+                    && state.SpellName.Equals(spellName, StringComparison.OrdinalIgnoreCase)
+                    && now < state.SuppressUntil
+                || _partyAuraStates.TryGetValue(partyKey, out AuraState partyState)
+                    && now < partyState.SuppressUntil;
+        }
+
+        private static string PartyAuraKey(string removalKey, string spellName)
+        {
+            int separator = removalKey.LastIndexOf('|');
+            return spellName + "|" + removalKey.Substring(separator + 1);
         }
 
         private void TrackAuraReport(PendingRemoval pending, DateTime now, string targetName, StatusEffect effect)
@@ -541,10 +566,34 @@ namespace CurePlease.Core.Modules
                 return;
             }
 
-            if (!_auraStates.TryGetValue(pending.Key, out AuraState state))
+            bool localTriggered = TrackAuraAttempt(_auraStates, pending.Key, pending, now);
+            bool partyTriggered = TrackAuraAttempt(
+                _partyAuraStates, PartyAuraKey(pending.Key, pending.SpellName), pending, now);
+            if (localTriggered)
+            {
+                Log?.Invoke("Debuffs: " + pending.SpellName + " suppressed for "
+                    + AuraSuppressionWindow.TotalSeconds.ToString("0") + "s on "
+                    + (targetName == "<me>" ? _selfName : targetName) + " (" + effect + ") after "
+                    + AuraAttemptThreshold + " persistent or quickly reapplied removals; aura suspected. "
+                    + "Removal resumes after the cooldown.");
+            }
+
+            if (partyTriggered && !localTriggered)
+            {
+                Log?.Invoke("Debuffs: " + pending.SpellName + " suppressed party-wide for "
+                    + AuraSuppressionWindow.TotalSeconds.ToString("0") + "s (" + effect + ") after "
+                    + AuraAttemptThreshold + " persistent or quickly reapplied removals across the party; "
+                    + "aura suspected. Removal resumes after the cooldown.");
+            }
+        }
+
+        private static bool TrackAuraAttempt(
+            Dictionary<string, AuraState> states, string key, PendingRemoval pending, DateTime now)
+        {
+            if (!states.TryGetValue(key, out AuraState state))
             {
                 state = new AuraState { SpellName = pending.SpellName, FirstReportUtc = now };
-                _auraStates[pending.Key] = state;
+                states[key] = state;
             }
 
             if (now - state.FirstReportUtc > AuraObservationWindow)
@@ -556,23 +605,19 @@ namespace CurePlease.Core.Modules
 
             if (state.LastAttemptId == pending.AttemptId)
             {
-                return;
+                return false;
             }
 
             state.LastAttemptId = pending.AttemptId;
             state.ReportedAttempts++;
             if (state.ReportedAttempts < AuraAttemptThreshold || now < state.SuppressUntil)
             {
-                return;
+                return false;
             }
 
             state.SuppressUntil = now + AuraSuppressionWindow;
             state.ReportedAttempts = 0;
-            Log?.Invoke("Debuffs: " + pending.SpellName + " suppressed for "
-                + AuraSuppressionWindow.TotalSeconds.ToString("0") + "s on "
-                + (targetName == "<me>" ? _selfName : targetName) + " (" + effect + ") after "
-                + AuraAttemptThreshold + " persistent or quickly reapplied removals; aura suspected. "
-                + "Removal resumes after the cooldown.");
+            return true;
         }
 
         /// <summary>
