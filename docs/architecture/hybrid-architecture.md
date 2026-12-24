@@ -84,7 +84,14 @@ keeps moving, spells defer across fresh engine snapshots with one rate-limited m
 rather than producing three-second NotStarted retry loops. The final settle check always
 refreshes position before evaluating its 500 ms timer. Completed removals verify the
 intended debuff against fresh state before repeating; item removals use a five-second
-verification window so a stale Silence read cannot consume duplicates.
+verification window so a stale Silence read cannot consume duplicates. Three persistent
+or clear/reapplied removal reports within 15 seconds suppress that spell/debuff pair for
+30 seconds both per character and across the party, so a party-wide aura cannot sustain
+an Erase loop. At the configurable PL safety threshold (60% HP by default), an available
+direct PL cure suppresses routine Erase candidates while other removals remain eligible.
+Emergency commands log their dispatch-time PL HP, active locks, and every cure tier's
+readiness. Full incapacitation and an injured PL with no eligible cure also produce
+rate-limited diagnostics instead of silent gaps.
 
 CurePlease3.lua remains the only packet decoder. Its `casting4` feed correlates cast
 start/finish/interruption/rejection by caster and spell and includes the raw action
@@ -92,7 +99,9 @@ category and param. Only one completion event is sent; the app also suppresses t
 legacy duplicate emitted by older addons and accepts casting3/casting2/casting input.
 Name-keyed `ack` reports prove Windower saw an outgoing command, and name-keyed `rejected`
 reports preserve the client's plain-text rejection reason. Neither is completion evidence.
-The `version` handshake reports the addon version. Ten actions without any acknowledgment
+GearSwap consumes outgoing text and injects its own action, which downstream addons see as
+`blocked=true`; CurePlease3 v2.5 still acknowledges that command receipt and leaves execution
+proof to action packets. The `version` handshake reports the addon version. Ten actions without any acknowledgment
 log a degraded-health warning with that version, and a later acknowledgment logs recovery.
 Three Unknown spell results with no acknowledgment or action event quarantine that target
 for 30 seconds without blocking other targets. Three recent failures across at least two

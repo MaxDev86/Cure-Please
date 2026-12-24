@@ -10,6 +10,16 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 .NET 10, driven by FFXI.Memory.
 
 ### Priority fixes (uncommitted)
+- Persistent removals now feed both per-character and party-wide aura detection. Three
+  reports within 15 seconds suppress that spell/debuff pair across the party for 30
+  seconds, preventing encounters such as Zerde from causing an endless Erase cycle.
+- A configurable PL safety threshold (60% HP by default) defers routine Erase actions
+  whenever a direct PL cure is available; other removals and recovery items continue.
+  Emergency dispatch and missing-cure diagnostics now expose PL HP, active locks, and
+  per-tier cure readiness, while full incapacitation is logged without per-tick spam.
+- CurePlease3 v2.5 acknowledges commands consumed by GearSwap. GearSwap's `blocked=true`
+  means it injected its own action, not that Windower failed to receive the command;
+  action packets remain the execution authority.
 - Emergency cures at or below the configured HP threshold now outrank routine debuff
   removal, upkeep, and optional preparation JAs. This prevents high-severity ailments
   from delaying a critical cure; Silence recovery items remain available when spells

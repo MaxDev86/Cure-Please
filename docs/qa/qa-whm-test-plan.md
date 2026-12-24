@@ -193,6 +193,29 @@ ownership alone must not be treated as proof that GearSwap equipped it.
 
 ---
 
+## Test 11 — PL safety and reapplied debuffs
+
+1. Enable **Bio** and **Poison** removal. On the Healing page, set the PL safety
+   threshold to 60% and keep the normal cure threshold above 60%.
+2. Give the PL Bio and Poison, then let the PL fall to exactly 60% with a cure available.
+   **You should see:** the PL cure before routine Erase. Poisona and recovery items remain
+   eligible; the safety gate is not a global debuff-removal pause.
+3. Put every usable cure on recast or disable their tiers. **You should see:** Erase can
+   continue because no direct PL cure is available. The rate-limited log explains the PL's
+   HP, threshold, active locks, and each cure tier's disabled/recast/MP state.
+4. Against Zerde or another source that rapidly reapplies one debuff, allow three confirmed
+   persistent/clear-reapplied removals within 15 seconds across any party members.
+   **You should see:** a party-wide 30-second suppression message for that spell/debuff,
+   no further Erase loop for the reapplied effect, and continued healing. Unrelated
+   removals remain eligible, and a controlled removal probe resumes after the cooldown.
+5. During Sleep, Stun, Terror, or another full lock, **you should see:** a rate-limited
+   incapacitation log with its cause and current PL HP rather than an unexplained action gap.
+
+**Pass:** PL healing wins before the emergency threshold, party-wide auras cannot monopolize
+the healer, and periods with no cure have actionable diagnostics.
+
+---
+
 ## When you are done
 
 The white mage passes overall if:

@@ -37,6 +37,11 @@ client, **[ENG]** engine behavior while Started, **[CFG]** settings persistence.
    `/pause` and `/stop` each pause new actions while status updates continue. Repeat
    these commands on the monitored or another client: the PL tab must not change.
    Incoming chat from another player containing these strings must also do nothing.
+10. [ENG] Load GearSwap before attaching the PL, confirm addon **v2.5** in the CurePlease3
+    log, and execute at least ten spells/JAs. GearSwap's consumed commands must still
+    produce acknowledgments: the ten-action degraded-delivery warning must not appear.
+    A missing action packet must still remain unresolved rather than being treated as a
+    success merely because an acknowledgment arrived.
 
 ## Part 2 — Multi-Instance (tabs)
 
@@ -130,6 +135,9 @@ Open via "Character Info…" (visible only while attached).
   actions until Resume. Pause-when-dead is off by default and persists when enabled:
   death latches the pause, raising does not resume automatically, Resume/`/start`
   restores actions, and Stop/detach clears the latch.
+- [CFG] Healing exposes both the emergency-HP threshold and the PL safety threshold.
+  The latter defaults to 60%, persists after Save/Reload, accepts only 0–100, and explains
+  that zero disables it and that it defers Erase only when a direct PL cure is available.
 
 ### 5b. White Mage
 - [UI] Only one Afflatus (Solace XOR Misery) selectable — picking one clears
@@ -267,9 +275,13 @@ Setup: party with at least one damaged member; PL attached and started.
     landing recipients and the retry is delayed; a silenced PL must not consume two
     Remedies/items while the first use is awaiting verification. Against an aura,
     three persistent removals or observed clear/quick-reapply cycles within 15 seconds
-    must suppress only that character + debuff for 30 seconds. Another character with
-    the same debuff and an unrelated Erase effect on the affected character must remain
-    eligible; removal resumes after the cooldown.
+    must suppress that character + debuff and also that spell/debuff pair party-wide for
+    30 seconds, even when the three reports came from different members. An unrelated
+    Erase effect must remain eligible, and removal resumes after the cooldown. At or below
+    the PL safety threshold, an available direct PL cure must win over every routine Erase;
+    -na removals and recovery items remain eligible. With no direct PL cure available,
+    Erase continues. Full incapacitation and missing-cure intervals must produce the new
+    rate-limited HP/lock/cure-readiness diagnostics.
 15. [ENG] Bard: verify the complete V4 plan behavior in game:
     - Without Clarion, a four-song Middle rebuild uses real x2 → dummy x2 → real x2;
       First uses dummy x4 → NiTro → real x4. The final state contains only real songs.

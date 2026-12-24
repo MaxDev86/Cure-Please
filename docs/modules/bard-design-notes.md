@@ -34,7 +34,8 @@ is out of scope (the player gears the character; the bot sings).
   with spell id 0 and a plain-text reason for commands that never start. An exact local
   `Interrupted!` message resolves a started cast when its completion packet is missing.
   Outgoing /ma, /ja, and /item acknowledgments prove only that Windower saw the command;
-  they never replace action-packet evidence. Ten actions without any acknowledgment log
+  they never replace action-packet evidence. GearSwap's consumed-text `blocked=true` still
+  acknowledges receipt because GearSwap injects the action itself. Ten actions without any acknowledgment log
   a degraded-health warning, and a later acknowledgment logs recovery. Interruptions hold
   the next action for 2.2 s; rejected casts get the same total recovery window including
   the 1.5 s disprove period. No matching start within 4 s returns `Unknown` for a short
