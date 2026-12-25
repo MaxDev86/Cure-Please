@@ -14,13 +14,18 @@
                   IsChecked="{Binding UseComposure, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0"/>
 
         <TextBlock Text="Convert" FontWeight="Bold" Margin="0,14,0,4"/>
-        <TextBlock Text="Swap HP and MP when your MP drops to the threshold (works from a sub job). Never fires while weakened or when your current MP would become HP at or below the Cure emergency-HP threshold. Note: legacy used an absolute MP value (default 300); this is a percent so it scales with gear and level."
+        <TextBlock Text="Swap HP and MP when your MP drops to the threshold (works from a sub job). Never fires while weakened. Your current MP becomes your HP, so when that would leave you at emergency HP it fires only if you are healthy, standing still, and have a self-cure ready to follow. Goes before everything except emergency cures and Doom removal. Note: legacy used an absolute MP value (default 300); this is a percent so it scales with gear and level."
                    TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
         <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
             <CheckBox Content="Convert when MP at or below:"
                       IsChecked="{Binding UseConvert, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center"/>
             <TextBox Text="{Binding ConvertMpBelowPercent, UpdateSourceTrigger=PropertyChanged}" Width="50" Margin="8,0,0,0"/>
             <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+            <TextBlock Text="Never leave less HP than:" VerticalAlignment="Center"/>
+            <TextBox Text="{Binding ConvertMinimumHp, UpdateSourceTrigger=PropertyChanged}" Width="50" Margin="8,0,0,0"
+                     ToolTip="Absolute HP. Convert waits while your current MP is below this value."/>
         </StackPanel>
 
     </StackPanel>

@@ -2430,8 +2430,41 @@ namespace BardTest
                 state.NextSnapshot = injured;
                 state.SpellRecasts[100] = 12;
                 Check(SpinUntil(() => logs.Any(l => l.Contains("PL needs a cure but none is eligible")
-                        && l.Contains("threshold=") && l.Contains("Cure VI=recast 12s")), 1500),
+                        && l.Contains("threshold=") && l.Contains("Cure VI=recast 12 raw")), 1500),
                     "S24f missing-cure diagnostics expose thresholds and per-tier recasts");
+                engine.StopAsync().GetAwaiter().GetResult();
+            }
+
+            // --- S24g: emergency arbitration explains a deferred Curaga ---
+            {
+                var state = new FakeState();
+                var service = new SettingsService();
+                service.Current.General.TickIntervalMs = 50;
+                var engine = new Engine(state, new CastingService(state), service);
+                var module = new StubModule
+                {
+                    ToOffer = new List<ActionCandidate>
+                    {
+                        new ActionCandidate
+                        {
+                            Category = ActionCategory.Cure, ActionName = "Cure VI", TargetName = "Self",
+                            Score = 90, IsEmergency = true, Description = "Cure VI -> Self",
+                        },
+                        new ActionCandidate
+                        {
+                            Category = ActionCategory.Curaga, ActionName = "Curaga V", TargetName = "Ally",
+                            Score = 80, Description = "Curaga V -> Ally (+1 injured)",
+                        },
+                    },
+                };
+                engine.RegisterModule(module);
+                var logs = new List<string>();
+                engine.Log += logs.Add;
+                state.NextSnapshot = SchSnapshot(new short[0], mainJob: 3);
+                engine.Start();
+                Check(SpinUntil(() => logs.Any(l => l.Contains("Curaga candidate suppressed by an emergency action")
+                        && l.Contains("score=80.0") && l.Contains("Cure VI") && l.Contains("score=90.0")), 1500),
+                    "S24g emergency Curaga deferral logs both candidates and scores: " + string.Join("|", logs));
                 engine.StopAsync().GetAwaiter().GetResult();
             }
 
@@ -3882,6 +3915,9 @@ namespace BardTest
                 clamped.Cures.DivineSealHpBelowPercent = 203;
                 clamped.Cures.IntentEmergencyHpPercent = 204;
                 clamped.Cures.PlSafetyHpPercent = 208;
+                clamped.Cures.SeriousHpPercent = 209;
+                clamped.Buffs.MpReservePercent = 210;
+                clamped.Rdm.ConvertMinimumHp = uint.MaxValue;
                 clamped.Curaga.CurePercentage = 205;
                 clamped.Curaga.RequiredMembers = 0;
                 clamped.Rdm.ConvertMpBelowPercent = 206;
@@ -3908,6 +3944,9 @@ namespace BardTest
                 clamped.Debuffs.GroupRemovalMinCount = 99;
                 bool numericSaved = settings.Save(clamped, System.IO.Path.Combine(dir, "valid.json"));
                 CurePleaseSettings normalized = settings.Current;
+                Check(numericSaved && normalized.Cures.SeriousHpPercent == 100 && normalized.Buffs.MpReservePercent == 100
+                      && normalized.Rdm.ConvertMinimumHp == 9999,
+                    "EH3c2 serious-HP, MP reserve, and Convert limits are clamped on save");
                 Check(numericSaved && normalized.Curaga.RequiredMembers == 1,
                     "EH3c Curaga member count is clamped on save");
                 Check(numericSaved && normalized.General.TickIntervalMs == 50 && normalized.General.FollowDistance == 1
@@ -4640,12 +4679,13 @@ namespace BardTest
                 boundary.Player.HPMax = 1000;
                 cands = new List<ActionCandidate>();
                 module.AddCandidates(boundary, settings, cands);
-                Check(cands.Count == 0, "CVe Convert cannot land exactly at the emergency-HP threshold");
+                Check(cands.Count == 1 && cands[0].PrepForTarget == "Altsch",
+                    "CVe Convert into emergency HP is tied to the self-cure that must follow");
                 boundary.Player.MP = 251;
                 cands = new List<ActionCandidate>();
                 module.AddCandidates(boundary, settings, cands);
-                Check(cands.Count == 1 && cands[0].ActionName == "Convert",
-                    "CVf Convert is allowed above the emergency-HP threshold");
+                Check(cands.Count == 1 && cands[0].ActionName == "Convert" && cands[0].PrepForTarget == null,
+                    "CVf Convert above the emergency-HP threshold needs no self-cure");
 
                 boundary.Player.HP = 0;
                 cands = new List<ActionCandidate>();
@@ -4656,6 +4696,237 @@ namespace BardTest
                 cands = new List<ActionCandidate>();
                 module.AddCandidates(boundary, settings, cands);
                 Check(cands.Count == 0, "CVh Convert is blocked when max HP is unreadable");
+            }
+
+            // --- CV2: default Convert works on a realistic RDM, with a safe recovery ---
+            {
+                List<ActionCandidate> Offer(Action<GameSnapshot, CurePleaseSettings, FakeState> tune = null)
+                {
+                    var state = new FakeState();
+                    var settings = new CurePleaseSettings();
+                    settings.Rdm.Enabled = true;
+                    settings.Rdm.UseConvert = true;
+                    GameSnapshot snap = SchSnapshot(new short[0], mp: 150, mpMax: 1500, mainJob: 5);
+                    snap.Player.HP = 1800;
+                    snap.Player.HPMax = 1800;
+                    snap.Player.MPP = 10;
+                    tune?.Invoke(snap, settings, state);
+                    var cands = new List<ActionCandidate>();
+                    new RdmModule(state).AddCandidates(snap, settings, cands);
+                    return cands;
+                }
+
+                Check(Offer().Count == 1, "CV2a default Convert fires at 150/1500 MP and 1800 max HP");
+                Check(Offer((s, c, f) => s.Player.MP = 49).Count == 0, "CV2b Convert respects the minimum HP");
+                Check(Offer((s, c, f) => s.Player.MP = 50).Count == 1, "CV2c the minimum HP is inclusive");
+                Check(Offer((s, c, f) => s.Player.HPP = 25).Count == 0, "CV2d no risky Convert from emergency HP");
+                Check(Offer((s, c, f) => s.Player.IsMoving = true).Count == 0, "CV2e no risky Convert while moving");
+                Check(Offer((s, c, f) => c.Cures.Enabled = false).Count == 0, "CV2f no Convert with healing disabled");
+                Check(Offer((s, c, f) => f.SpellRecasts[100] = 30).Count == 0, "CV2g no risky Convert without a ready cure");
+                Check(Offer((s, c, f) => c.General.EnableOutOfPartyHealing = false).Count == 0,
+                    "CV2h no Convert when the PL would not be cured");
+
+                // 150 MP becomes 150/1800 HP = 8.33%.
+                Check(Offer((s, c, f) => c.Cures.MonitoredCurePercentage = 0).Count == 0
+                      && Offer((s, c, f) => c.Cures.MonitoredCurePercentage = 8).Count == 0
+                      && Offer((s, c, f) => c.Cures.MonitoredCurePercentage = 9).Count == 1,
+                    "CV2i no risky Convert when the swap lands above the self-cure threshold");
+                Check(Offer((s, c, f) => { c.Cures.MonitoredCurePercentage = 0; s.Player.MP = 460; }).Count == 1,
+                    "CV2j a swap above emergency HP does not need the self-cure threshold");
+                Check(Offer((s, c, f) => { c.Rdm.ConvertMinimumHp = 500; s.Player.MP = 499; }).Count == 0
+                      && Offer((s, c, f) => { c.Rdm.ConvertMinimumHp = 500; s.Player.MP = 500; }).Count == 1,
+                    "CV2n the minimum HP also applies to a swap above emergency HP");
+
+                void InParty(GameSnapshot s) => s.PartyMembers = new List<PartyMemberState>
+                {
+                    new PartyMemberState { Name = s.Player.Name, Active = true, CurrentHP = 1800, CurrentHPP = 100 },
+                };
+                Check(Offer((s, c, f) => { InParty(s); c.Cures.CurePercentage = 0; }).Count == 0
+                      && Offer((s, c, f) => { InParty(s); c.Cures.MonitoredCurePercentage = 0; }).Count == 1,
+                    "CV2k in a party the PL's own cure threshold applies");
+                Check(Offer((s, c, f) =>
+                      {
+                          InParty(s);
+                          c.Cures.CurePercentage = 0;
+                          c.Priorities.HighPriorityMembers = new List<string> { s.Player.Name };
+                      }).Count == 1,
+                    "CV2l a high-priority PL uses the priority threshold");
+                Check(Offer((s, c, f) =>
+                      {
+                          InParty(s);
+                          c.Cures.Undercure = false;
+                          c.Cures.Overcure = true;
+                          c.Cures.OvercureOnHighPriority = true;
+                          c.Cures.Tiers[0].MinimumHpLoss = 9000; // only overcure could reach Cure VI
+                          for (int i = 1; i < c.Cures.Tiers.Count; i++) { c.Cures.Tiers[i].Enabled = i == 1; }
+                          f.SpellRecasts[f.FindSpell("Cure V").Index] = 30;
+                      }).Count == 0,
+                    "CV2m Convert does not count on an overcure the PL would not get");
+            }
+
+            // --- CV3: Convert and serious cures in arbitration ---
+            {
+                var settings = new CurePleaseSettings();
+                settings.Rdm.UseConvert = true;
+                settings.Buffs.PriorityOrder = new List<string> { "Haste", "Convert" };
+                var convert = new ActionCandidate
+                {
+                    Category = ActionCategory.JobAbility, ActionName = "Convert", IsJobAbility = true, Score = 24, IsMpRecovery = true,
+                };
+                var haste = new ActionCandidate { Category = ActionCategory.BuffUpkeep, ActionName = "Haste", Score = 20 };
+                var cure = new ActionCandidate
+                {
+                    Category = ActionCategory.Cure, ActionName = "Cure IV", Score = 74, IsSeriousCure = true,
+                };
+                var poison = new ActionCandidate
+                {
+                    Category = ActionCategory.DebuffRemoval, ActionName = "Poisona", Score = 120,
+                    RemovalBuff = StatusEffect.Poison, YieldsToSeriousCure = true,
+                };
+                string Best(params ActionCandidate[] c) => PlActionPriority.SelectBest(settings, c.ToList()).ActionName;
+
+                Check(Best(haste, convert) == "Convert", "CV3a Convert ignores the buff priority order");
+                Check(Best(cure, poison, convert) == "Convert", "CV3b Convert goes before routine cures and removals");
+                Check(Best(convert, new ActionCandidate { ActionName = "Cure VI", Score = 76, IsEmergency = true }) == "Cure VI",
+                    "CV3c an emergency cure goes before Convert");
+                Check(Best(convert, new ActionCandidate { ActionName = "Cursna", Score = 120, RemovalBuff = StatusEffect.Doom }) == "Cursna",
+                    "CV3d Doom removal goes before Convert");
+                var weakCursna = new ActionCandidate
+                {
+                    Category = ActionCategory.DebuffRemoval, ActionName = "Cursna", Score = 5, RemovalBuff = StatusEffect.Doom,
+                };
+                Check(Best(convert, weakCursna) == "Cursna", "CV3g Doom removal goes before Convert at a low debuff weight");
+                Check(Best(convert, weakCursna, new ActionCandidate
+                      {
+                          Category = ActionCategory.JobAbility, ActionName = "Divine Caress", IsJobAbility = true, Score = 10,
+                      }) == "Divine Caress",
+                    "CV3h Divine Caress still precedes Doom removal");
+
+                // SCH/RDM: while a prep JA stands in for Cursna, Convert still waits for Doom only.
+                foreach (bool grouped in new[] { false, true })
+                {
+                    foreach (StatusEffect ailment in new[] { StatusEffect.Doom, StatusEffect.Poison })
+                    {
+                        var schSettings = new CurePleaseSettings();
+                        schSettings.Rdm.UseConvert = true;
+                        schSettings.Priorities.DebuffWeight = 5;
+                        GameSnapshot sch = SchSnapshot(grouped
+                            ? new short[] { (short)StatusEffect.Light_Arts, (short)StatusEffect.Addendum_White }
+                            : new short[] { (short)StatusEffect.Light_Arts });
+                        string[] names = { "P1", "P2" };
+                        sch.PartyBuffs = names.ToDictionary(n => n, n => new[] { (short)ailment });
+                        sch.PartyMembers = names.Select((n, i) => new PartyMemberState
+                        {
+                            Name = n, Active = true, CurrentHP = 500, TargetIndex = (uint)(100 + i),
+                        }).ToList();
+                        var offered = new List<ActionCandidate> { convert };
+                        new DebuffModule(new FakeState()).AddCandidates(sch, schSettings, offered);
+                        string prep = grouped ? "Accession" : "Addendum: White";
+                        string expected = ailment == StatusEffect.Doom ? prep : "Convert";
+                        string actual = PlActionPriority.SelectBest(schSettings, offered).ActionName;
+                        Check(offered.Any(c => c.ActionName == prep) && actual == expected,
+                            "CV3i " + ailment + " behind " + prep + " -> " + expected + ": " + actual);
+                    }
+                }
+                Check(Best(poison, cure) == "Cure IV", "CV3e a minor removal waits for a serious cure");
+                cure.IsSeriousCure = false;
+                Check(Best(poison, cure) == "Poisona", "CV3f scores decide again without a serious cure");
+            }
+
+            // --- SER: real modules flag serious cures and minor removals ---
+            {
+                List<ActionCandidate> Offer(byte hpp, byte threshold, params StatusEffect[] ailments)
+                {
+                    var state = new FakeState();
+                    var settings = new CurePleaseSettings();
+                    settings.Cures.SeriousHpPercent = threshold;
+                    settings.Debuffs.UseDivineCaress = true;
+                    GameSnapshot snap = SchSnapshot(new short[0], mainJob: 3);
+                    snap.MonitoredName = "Tank";
+                    snap.MonitoredBuffs = ailments.Select(a => (short)a).ToArray();
+                    snap.PartyMembers = new List<PartyMemberState>
+                    {
+                        new PartyMemberState { Name = "Tank", Active = true, CurrentHP = 2000, CurrentHPP = 100, TargetIndex = 1 },
+                        new PartyMemberState { Name = "Ally", Active = true, CurrentHP = 20u * hpp, CurrentHPP = hpp, TargetIndex = 2 },
+                    };
+                    var cands = new List<ActionCandidate>();
+                    new CureModule(state).AddCandidates(snap, settings, cands);
+                    new DebuffModule(state).AddCandidates(snap, settings, cands);
+                    return new List<ActionCandidate> { PlActionPriority.SelectBest(settings, cands) };
+                }
+
+                Check(Offer(50, 50, StatusEffect.Poison)[0].TargetName == "Ally",
+                    "SER1 monitored Poison and its Divine Caress wait for an ally at 50%");
+                Check(Offer(51, 50, StatusEffect.Poison)[0].ActionName == "Divine Caress",
+                    "SER2 above the threshold the removal goes first");
+                Check(Offer(40, 0, StatusEffect.Poison)[0].ActionName == "Divine Caress", "SER3 zero disables the rule");
+                Check(Offer(40, 50, StatusEffect.Silence)[0].ActionName == "Divine Caress",
+                    "SER4 critical removals never wait");
+            }
+
+            // --- MPR: buffs leave an MP reserve ---
+            {
+                List<string> Upkeep(uint mp, string spell, Action<CurePleaseSettings, FakeState> tune = null,
+                    Action<GameSnapshot> tuneSnapshot = null)
+                {
+                    var state = new FakeState();
+                    state.SpellMpCosts[spell] = 40;
+                    var settings = new CurePleaseSettings();
+                    BuffEntryOf(settings, spell, e => { e.Enabled = true; e.UseAccession = true; });
+                    tune?.Invoke(settings, state);
+                    GameSnapshot snap = SchSnapshot(new short[] { (short)StatusEffect.Light_Arts }, mp, 1000, mainJob: 5);
+                    snap.Player.SubJob = 20;
+                    snap.Player.SubJobLevel = 49;
+                    snap.Player.HPMax = 1000;
+                    tuneSnapshot?.Invoke(snap);
+                    var cands = new List<ActionCandidate>();
+                    new BuffUpkeepModule(state).AddCandidates(snap, settings, cands);
+                    return cands.Select(c => c.ActionName).ToList();
+                }
+
+                Check(Upkeep(240, "Haste").Count == 1, "MPR1 a buff may spend down to exactly the 20% reserve");
+                Check(Upkeep(239, "Haste").Count == 0, "MPR2 a buff that would dip into the reserve waits");
+                Check(Upkeep(239, "Protect V").Count == 0, "MPR3 no Accession charge is spent on a held buff");
+                Check(Upkeep(50, "Refresh").Count == 1, "MPR4 self Refresh ignores the reserve");
+                Check(Upkeep(50, "Haste", (s, f) => s.Buffs.MpReservePercent = 0).Count == 1, "MPR5 zero disables the reserve");
+                void UseConvert(CurePleaseSettings s, FakeState f) { s.Rdm.Enabled = true; s.Rdm.UseConvert = true; }
+                Check(Upkeep(90, "Haste", UseConvert).Count == 1 && Upkeep(89, "Haste", UseConvert).Count == 0,
+                    "MPR6 with Convert ready only its minimum is held back");
+                Check(Upkeep(90, "Haste", (s, f) => { UseConvert(s, f); f.AbilityRecasts["Convert"] = 60; }).Count == 0,
+                    "MPR7 the full reserve returns while Convert is on recast");
+                Check(Upkeep(90, "Haste", (s, f) => { UseConvert(s, f); s.Cures.MonitoredCurePercentage = 0; }).Count == 0,
+                    "MPR9 the full reserve stays when the self-cure threshold would block Convert");
+                foreach (KeyValuePair<string, Action<GameSnapshot>> blocked in new Dictionary<string, Action<GameSnapshot>>
+                {
+                    ["resting"] = s => s.Player.EntityStatus = EntityStatus.Healing,
+                    ["Amnesia"] = s => s.Player.Buffs = s.Player.Buffs.Append((short)StatusEffect.Amnesia).ToArray(),
+                    ["Impairment"] = s => s.Player.Buffs = s.Player.Buffs.Append((short)StatusEffect.Impairment).ToArray(),
+                    ["emergency HP"] = s => s.Player.HPP = 25,
+                })
+                {
+                    Check(Upkeep(239, "Haste", UseConvert, blocked.Value).Count == 0
+                          && Upkeep(240, "Haste", UseConvert, blocked.Value).Count == 1,
+                        "MPR10 the full reserve stays while Convert is blocked by " + blocked.Key);
+                }
+                Check(Upkeep(239, "Haste", (s, f) => { UseConvert(s, f); s.Cures.Tiers.ForEach(t => t.Enabled = false); }).Count == 0,
+                    "MPR11 the full reserve stays with no self-cure to follow Convert");
+
+                var assignments = new PlayerBuffAssignments();
+                assignments.SetSpell("Ally", "Haste", true);
+                var allyState = new FakeState();
+                allyState.SpellMpCosts["Haste"] = 40;
+                GameSnapshot allySnap = SchSnapshot(new short[0], 239, 1000, mainJob: 5);
+                allySnap.PartyMembers = new List<PartyMemberState>
+                {
+                    new PartyMemberState { Name = "Ally", Active = true, CurrentHP = 1000, CurrentHPP = 100 },
+                };
+                var allyCands = new List<ActionCandidate>();
+                var allyModule = new PlayerBuffModule(allyState, assignments);
+                allyModule.AddCandidates(allySnap, new CurePleaseSettings(), allyCands);
+                int held = allyCands.Count;
+                allySnap.Player.MP = 240;
+                allyModule.AddCandidates(allySnap, new CurePleaseSettings(), allyCands);
+                Check(held == 0 && allyCands.Count == 1, "MPR8 per-player buffs keep the reserve too");
             }
 
             // --- SB: tier fallback never selects a disabled cure ---
@@ -4719,6 +4990,143 @@ namespace BardTest
                     && cands[0].TargetName != "P3" && cands[0].Description.Contains("+1 injured"),
                     "AOE1b Curaga retains a verified two-recipient center: "
                     + string.Join(",", cands.Select(c => c.Description)));
+            }
+
+            // --- AOE3: combined urgency and emergency clusters compete with single cures ---
+            {
+                var state = new FakeState { NextDistanceBetween = 5f };
+                PartyMemberState Injured(string name, byte hpp, uint targetIndex) => new PartyMemberState
+                {
+                    Active = true, Name = name, Zone = 0, CurrentHP = 500, CurrentHPP = hpp,
+                    PartyIndex = 0, TargetIndex = targetIndex,
+                };
+                GameSnapshot snap = SchSnapshot(new short[0], mainJob: 3);
+                snap.PartyMembers = new List<PartyMemberState>
+                {
+                    Injured("P1", 50, 201), Injured("P2", 50, 202),
+                };
+                var settings = new CurePleaseSettings();
+                settings.Curaga.RequiredMembers = 2;
+                var cures = new CureModule(state);
+                var curaga = new CuragaModule(state);
+                var logs = new List<string>();
+                curaga.Log += logs.Add;
+                var cands = new List<ActionCandidate>();
+                cures.AddCandidates(snap, settings, cands);
+                curaga.AddCandidates(snap, settings, cands);
+                ActionCandidate single = cands.Where(c => c.Category == ActionCategory.Cure).OrderByDescending(c => c.Score).First();
+                ActionCandidate party = cands.Single(c => c.Category == ActionCategory.Curaga);
+                Check(party.Score > single.Score
+                        && PlActionPriority.SelectBest(settings, cands).Category == ActionCategory.Curaga
+                        && !party.IsEmergency,
+                    "AOE3a two equally injured members no longer starve Curaga behind a single cure");
+                Check(logs.Any(l => l.Contains("2 injured in zone") && l.Contains("2 covered")
+                        && l.Contains("score=80.0") && l.Contains("emergency=False")),
+                    "AOE3b Curaga diagnostics expose cluster counts, score, and emergency state: "
+                    + string.Join("|", logs));
+
+                foreach (PartyMemberState member in snap.PartyMembers)
+                {
+                    member.CurrentHPP = 20;
+                    member.CurrentHP = 200;
+                }
+                cands = new List<ActionCandidate>();
+                cures.AddCandidates(snap, settings, cands);
+                curaga.AddCandidates(snap, settings, cands);
+                single = cands.Where(c => c.Category == ActionCategory.Cure).OrderByDescending(c => c.Score).First();
+                party = cands.Single(c => c.Category == ActionCategory.Curaga);
+                Check(single.IsEmergency && party.IsEmergency
+                        && PlActionPriority.SelectBest(settings, cands).Category == ActionCategory.Curaga,
+                    "AOE3c an emergency Curaga cluster competes with emergency single cures");
+
+                snap.MonitoredName = "P1";
+                snap.PartyMembers[0].CurrentHPP = 50;
+                snap.PartyMembers[1].CurrentHPP = 50;
+                cands = new List<ActionCandidate>();
+                cures.AddCandidates(snap, settings, cands);
+                curaga.AddCandidates(snap, settings, cands);
+                single = cands.Single(c => c.Category == ActionCategory.Cure && c.TargetName == "P1");
+                party = cands.Single(c => c.Category == ActionCategory.Curaga);
+                Check(party.Score > single.Score
+                        && PlActionPriority.SelectBest(settings, cands).Category == ActionCategory.Curaga,
+                    "AOE3d a covered monitored member's priority keeps Curaga ahead of their single cure");
+            }
+
+            // --- AOE4: Curaga never starves a critical member or an urgent removal ---
+            {
+                PartyMemberState Member(string name, byte hpp, uint targetIndex, uint maxHp = 1500) => new PartyMemberState
+                {
+                    Active = true, Name = name, Zone = 0, CurrentHP = maxHp * hpp / 100, CurrentHPP = hpp,
+                    PartyIndex = 0, TargetIndex = targetIndex,
+                };
+                List<ActionCandidate> Offer(FakeState state, CurePleaseSettings settings, GameSnapshot snap, bool withCures = true)
+                {
+                    var offered = new List<ActionCandidate>();
+                    if (withCures)
+                    {
+                        new CureModule(state).AddCandidates(snap, settings, offered);
+                    }
+                    new CuragaModule(state).AddCandidates(snap, settings, offered);
+                    return offered;
+                }
+                GameSnapshot Party(params PartyMemberState[] members)
+                {
+                    GameSnapshot s = SchSnapshot(new short[0], mainJob: 3);
+                    s.PartyMembers = members.ToList();
+                    return s;
+                }
+                var settings = new CurePleaseSettings();
+                settings.Curaga.RequiredMembers = 2;
+                string Show(List<ActionCandidate> c) => string.Join(" | ", c.Select(x => x.Description
+                    + " " + x.Score.ToString("0.0") + (x.IsEmergency ? "!" : "")));
+
+                // B stands between A (10%) and C; only B covers all three.
+                var state4 = new FakeState { NextDistanceBetween = 5f };
+                state4.DistancesBetween[(401, 403)] = 15f;
+                state4.DistancesBetween[(403, 401)] = 15f;
+                GameSnapshot line = Party(Member("A", 10, 401), Member("B", 70, 402), Member("C", 70, 403));
+                var cands = Offer(state4, settings, line);
+                ActionCandidate best = PlActionPriority.SelectBest(settings, cands);
+                Check(best.Category == ActionCategory.Cure && best.TargetName == "A",
+                    "AOE4a one critical member gets the single cure: " + Show(cands));
+                cands = Offer(state4, settings, line, withCures: false);
+                Check(cands.Count == 1 && cands[0].IsEmergency && cands[0].ActionName == "Curaga V",
+                    "AOE4b the emergency tier is sized from the critical member: " + Show(cands));
+
+                state4.SpellMpCosts["Curaga V"] = state4.SpellMpCosts["Curaga IV"] = 900; // PL has 800 MP
+                GameSnapshot twoCritical = Party(Member("A", 10, 401), Member("B", 20, 402));
+                cands = Offer(state4, settings, twoCritical);
+                Check(cands.Any(c => c.Category == ActionCategory.Curaga && !c.IsEmergency)
+                        && PlActionPriority.SelectBest(settings, cands).Category == ActionCategory.Cure,
+                    "AOE4c an undersized Curaga does not compete as an emergency: " + Show(cands));
+
+                // D is dying away from the cluster.
+                var apart = new FakeState { NextDistanceBetween = 5f };
+                foreach (int other in new[] { 401, 402, 403 })
+                {
+                    apart.DistancesBetween[(404, other)] = 15f;
+                    apart.DistancesBetween[(other, 404)] = 15f;
+                }
+                cands = Offer(apart, settings, Party(Member("A", 24, 401), Member("B", 70, 402),
+                    Member("C", 70, 403), Member("D", 5, 404)));
+                Check(PlActionPriority.SelectBest(settings, cands).TargetName == "D",
+                    "AOE4d lightly hurt members do not lift a cluster over a more critical outsider: " + Show(cands));
+
+                var near = new FakeState { NextDistanceBetween = 5f };
+                double cursna = settings.Priorities.DebuffWeight;
+                GameSnapshot tank = Party(Enumerable.Range(0, 6).Select(i => Member("M" + i, 60, (uint)(401 + i))).ToArray());
+                tank.MonitoredName = "M0";
+                cands = Offer(near, settings, tank);
+                Check(cands.Single(c => c.Category == ActionCategory.Curaga).Score < cursna,
+                    "AOE4e a moderately hurt monitored cluster stays below Doom removal: " + Show(cands));
+
+                cands = Offer(near, settings, Party(Enumerable.Range(0, 6)
+                    .Select(i => Member("M" + i, (byte)(i == 0 ? 26 : 74), (uint)(401 + i))).ToArray()), withCures: false);
+                Check(cands.Single().Score < cursna, "AOE4f a routine cluster stays below Doom removal: " + Show(cands));
+                cands = Offer(near, settings, Party(Enumerable.Range(0, 6)
+                    .Select(i => Member("M" + i, 74, (uint)(401 + i))).ToArray()), withCures: false);
+                Check(cands.Single().Score < settings.Priorities.CureWeight * 0.74,
+                    "AOE4g six scratches stay below a cure at 26% HP: " + Show(cands));
             }
 
             // --- AOE2: grouped removal leaves uncovered recipients as single-target casts ---
@@ -5773,6 +6181,90 @@ namespace BardTest
                         && cands[0].Description.Contains("Accession"),
                         "AC3 Accession up -> Cure IV as the party heal: "
                         + string.Join(",", cands.Select(c => c.ActionName)));
+
+                    GameSnapshot emergency = AcSnap(new short[] { 358, 366 });
+                    emergency.PartyMembers[0].CurrentHPP = 20;
+                    cands = new List<ActionCandidate>();
+                    module.AddCandidates(emergency, AcSettings(), cands);
+                    Check(cands.Count == 1 && cands[0].IsEmergency,
+                        "AC3b an Accession party cure retains the cluster's emergency state");
+                }
+
+                // AC3c-e: Accession prep yields to direct heals and to a blocked follow-up
+                {
+                    var state = new FakeState();
+                    CurePleaseSettings settings = AcSettings();
+                    settings.Curaga.RequiredMembers = 2;
+                    GameSnapshot dying = AcSnap(new short[] { 358 });
+                    dying.PartyMembers = new List<PartyMemberState> { Hurt("P1", 20), Hurt("P2", 20) };
+                    var cands = new List<ActionCandidate>();
+                    new CureModule(state).AddCandidates(dying, settings, cands);
+                    new CuragaModule(state).AddCandidates(dying, settings, cands);
+                    ActionCandidate prep = cands.Single(c => c.ActionName == "Accession");
+                    ActionCandidate best = PlActionPriority.SelectBest(settings, cands);
+                    Check(!prep.IsEmergency && best.IsEmergency && !best.IsJobAbility,
+                        "AC3c a direct emergency heal precedes Accession prep: " + best.Description);
+
+                    var pendingModule = new CuragaModule(state);
+                    pendingModule.OnActionExecuted(prep, new CastResult());
+                    List<ActionCandidate> WhilePending(byte hpp)
+                    {
+                        dying.PartyMembers = new List<PartyMemberState> { Hurt("P1", hpp), Hurt("P2", hpp) };
+                        var offered = new List<ActionCandidate>();
+                        pendingModule.AddCandidates(dying, settings, offered);
+                        return offered;
+                    }
+                    Check(WhilePending(50).Count == 0, "AC3f a routine party heal waits for a pending Accession");
+                    List<ActionCandidate> urgent = WhilePending(20);
+                    Check(urgent.Count == 1 && urgent[0].IsEmergency && urgent[0].ActionName.StartsWith("Curaga"),
+                        "AC3g an emergency cluster gets native Curaga while Accession is pending");
+                    state.SpellMpCosts["Curaga V"] = state.SpellMpCosts["Curaga IV"] = state.SpellMpCosts["Curaga III"]
+                        = state.SpellMpCosts["Curaga II"] = 9000;
+                    Check(WhilePending(20).Count == 0, "AC3h an undersized Curaga still waits for a pending Accession");
+                    state.SpellMpCosts.Clear();
+                    dying.PartyMembers = new List<PartyMemberState> { Hurt("P1", 20), Hurt("P2", 20) };
+
+                    foreach (bool silenced in new[] { true, false })
+                    {
+                        var engineState = new FakeState();
+                        var service = new SettingsService();
+                        service.Current.General.TickIntervalMs = 50;
+                        service.Current.Curaga.UseAccession = true;
+                        service.Current.Curaga.RequiredMembers = 2;
+                        var engine = new Engine(engineState, new CastingService(engineState), service);
+                        var curaga = new CuragaModule(engineState);
+                        var probe = new StubModule();
+                        engine.RegisterModule(curaga);
+                        engine.RegisterModule(probe);
+                        int ticks = 0;
+                        engine.SnapshotReady += _ => System.Threading.Interlocked.Increment(ref ticks);
+                        engineState.NextSnapshot = AcSnap(silenced
+                            ? new short[] { 358, (short)StatusEffect.Silence }
+                            : new short[] { 358 });
+                        engine.Start();
+                        bool dispatched = SpinUntil(() => probe.DispatchCount > 0 || silenced && ticks >= 5, 1500)
+                            && probe.DispatchCount > 0;
+                        engine.StopAsync().GetAwaiter().GetResult();
+                        Check(dispatched != silenced && (!silenced || ticks >= 5),
+                            "AC3d Accession prep is " + (silenced ? "held while silenced" : "dispatched normally"));
+                    }
+
+                    DateTime now = DateTime.UtcNow;
+                    var breaker = new SpellCircuitBreaker(() => now);
+                    var cure = new ActionCandidate { Category = ActionCategory.Cure, ActionName = "Cure", TargetName = "P1" };
+                    for (int i = 0; i < 3; i++)
+                    {
+                        breaker.Observe(dying, cure, new CastResult { Outcome = CastOutcome.Unknown });
+                    }
+                    var otherPrep = new ActionCandidate { IsJobAbility = true, TargetName = "<me>", PrepForTarget = "P2" };
+                    var blockedPrep = new ActionCandidate { IsJobAbility = true, TargetName = "<me>", PrepForTarget = "P1" };
+                    var preps = new List<ActionCandidate> { otherPrep, blockedPrep };
+                    breaker.FilterCandidates(dying, preps);
+                    bool quarantineOk = preps.Count == 1 && preps[0] == otherPrep;
+                    breaker.Observe(dying, cure, new CastResult { Outcome = CastOutcome.SendFailed });
+                    breaker.FilterCandidates(dying, preps);
+                    Check(quarantineOk && preps.Count == 0,
+                        "AC3e quarantine and spell suspension also hold the dependent prep");
                 }
 
                 // AC4: no stratagem charges -> native Curaga fallback

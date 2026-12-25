@@ -57,6 +57,8 @@ or bounded operational problems.
 - **Required fix:** reject dead/invalid HP states and require current MP (the post-swap
   HP) to keep the PL above the configured emergency-HP threshold. Document the guard
   in the Red Mage settings page and test boundary, dead, and invalid-max-HP cases.
+- **Follow-up:** that guard blocked Convert at its default threshold on most characters.
+  A swap into emergency HP is now allowed with a minimum HP and a ready self-cure.
 
 ## Medium priority
 

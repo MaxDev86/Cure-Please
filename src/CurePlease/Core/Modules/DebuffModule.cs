@@ -44,6 +44,8 @@ namespace CurePlease.Core.Modules
     ///
     /// Unlike legacy, severity is scored and competes with cures directly, so a
     /// Doom outranks a medium cure instead of only being checked before small ones.
+    /// Minor removals (severity below <see cref="CriticalSeverity"/>) wait while a
+    /// badly hurt member can be cured; see CureSettings.SeriousHpPercent.
     /// Also unlike legacy, each Erase debuff is gated by its OWN checkbox (legacy
     /// copy-pasted `&amp;&amp; plAttackDown` onto nearly every Erase branch).
     /// </summary>
@@ -51,6 +53,9 @@ namespace CurePlease.Core.Modules
     {
         private const byte JobWhiteMage = 3;
         private const byte JobScholar = 20;
+
+        /// <summary>Doom, Petrification, Paralysis, Silence and Zombie never wait for serious cures.</summary>
+        private const double CriticalSeverity = 0.80;
 
         private sealed class Removal
         {
@@ -307,7 +312,9 @@ namespace CurePlease.Core.Modules
                 && _state.HasAbility("Addendum: White")
                 && Stratagems.AvailableCharges(_state, pl) > 0)
             {
-                double best = addendumBlocked.Max(c => c.Score);
+                // Any critical removal behind the gate keeps the prep from waiting.
+                bool minorOnly = addendumBlocked.All(c => c.YieldsToSeriousCure);
+                double best = addendumBlocked.Where(c => minorOnly || !c.YieldsToSeriousCure).Max(c => c.Score);
                 candidates.Add(new ActionCandidate
                 {
                     Category = ActionCategory.JobAbility,
@@ -315,6 +322,8 @@ namespace CurePlease.Core.Modules
                     ActionName = "Addendum: White",
                     TargetName = "<me>",
                     IsJobAbility = true,
+                    YieldsToSeriousCure = minorOnly,
+                    CoversDoom = addendumBlocked.Any(c => c.RemovalBuff == StatusEffect.Doom),
                     Description = "Addendum: White (before -na removal)",
                 });
             }
@@ -361,16 +370,16 @@ namespace CurePlease.Core.Modules
             // on the buff, so it does not stack or spam.
             if (settings.Debuffs.UseDivineCaress)
             {
-                double best = double.MinValue;
+                ActionCandidate best = null;
                 foreach (ActionCandidate c in candidates)
                 {
-                    if (c.Category == ActionCategory.DebuffRemoval && c.Score > best)
+                    if (c.Category == ActionCategory.DebuffRemoval && (best == null || c.Score > best.Score))
                     {
-                        best = c.Score;
+                        best = c;
                     }
                 }
 
-                if (best != double.MinValue
+                if (best != null
                     && !pl.HasBuff(StatusEffect.Divine_Caress)
                     && _state.HasAbility("Divine Caress")
                     && _state.GetAbilityRecast("Divine Caress") == 0
@@ -379,10 +388,11 @@ namespace CurePlease.Core.Modules
                     candidates.Add(new ActionCandidate
                     {
                         Category = ActionCategory.JobAbility,
-                        Score = best + 5,
+                        Score = best.Score + 5,
                         ActionName = "Divine Caress",
                         TargetName = "<me>",
                         IsJobAbility = true,
+                        YieldsToSeriousCure = best.YieldsToSeriousCure,
                         Description = "Divine Caress (before removal)",
                     });
                 }
@@ -693,6 +703,10 @@ namespace CurePlease.Core.Modules
                     continue;
                 }
 
+                // One critical ailment in the group keeps the whole cast from waiting.
+                bool minorOnly = bestGroup.All(c => c.YieldsToSeriousCure);
+                bool coversDoom = bestGroup.Any(c => c.RemovalBuff == StatusEffect.Doom);
+
                 // Yagrush: always-on Divine Veil, no JA — the plain cast is the AoE.
                 if (HasYagrush(pl, settings))
                 {
@@ -727,6 +741,8 @@ namespace CurePlease.Core.Modules
                             TargetName = "<me>",
                             IsJobAbility = true,
                             PrepBuff = StatusEffect.Accession,
+                            YieldsToSeriousCure = minorOnly,
+                            CoversDoom = coversDoom,
                             PrepForSpell = best.ActionName,
                             Description = "Accession (before group " + best.ActionName + ")",
                         });
@@ -765,6 +781,8 @@ namespace CurePlease.Core.Modules
                             TargetName = "<me>",
                             IsJobAbility = true,
                             PrepBuff = StatusEffect.Divine_Seal,
+                            YieldsToSeriousCure = minorOnly,
+                            CoversDoom = coversDoom,
                             PrepForSpell = best.ActionName,
                             Description = "Divine Seal (before group " + best.ActionName + ")",
                         });
@@ -778,6 +796,8 @@ namespace CurePlease.Core.Modules
             List<ActionCandidate> staged, IEnumerable<ActionCandidate> group, ActionCandidate keep, string note)
         {
             staged.RemoveAll(c => group.Contains(c));
+            keep.YieldsToSeriousCure = group.All(c => c.YieldsToSeriousCure);
+            keep.CoversDoom = group.Any(c => c.RemovalBuff == StatusEffect.Doom);
             keep.Description += note;
             staged.Add(keep);
         }
@@ -991,6 +1011,7 @@ namespace CurePlease.Core.Modules
                     ActionName = spell.Name[0],
                     TargetName = targetName,
                     RemovalBuff = removal.Debuff,
+                    YieldsToSeriousCure = removal.Severity < CriticalSeverity,
                     Description = string.Format("{0} -> {1} ({2})", spell.Name[0], targetName, SettingName(removal)),
                 };
 

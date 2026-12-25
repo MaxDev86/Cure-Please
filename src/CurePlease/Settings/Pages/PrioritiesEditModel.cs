@@ -38,7 +38,7 @@ namespace CurePlease.Settings.Pages
                     () => settings.SchWeight, v => settings.SchWeight = v),
                 new WeightRow("White Mage abilities", "Afflatus stances; Devotion scores above this",
                     () => settings.WhmWeight, v => settings.WhmWeight = v),
-                new WeightRow("Red Mage abilities", "Composure upkeep; Convert scores above this",
+                new WeightRow("Red Mage abilities", "Composure upkeep; Convert ignores scores and goes before routine actions",
                     () => settings.RdmWeight, v => settings.RdmWeight = v),
                 new WeightRow("Buff upkeep", "lowest base — fires when nothing else needs doing",
                     () => settings.BuffWeight, v => settings.BuffWeight = v),

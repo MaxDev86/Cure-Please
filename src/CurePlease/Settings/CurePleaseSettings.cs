@@ -161,6 +161,13 @@ namespace CurePlease.Settings
         /// zero disables the safety gate.
         /// </summary>
         public byte PlSafetyHpPercent { get; set; } = 60;
+
+        /// <summary>
+        /// While a member at or below this HPP can be cured, minor debuff removals
+        /// (anything except Doom, Petrification, Paralysis, Silence, Zombie and sleep
+        /// wakes) wait. Zero disables the rule.
+        /// </summary>
+        public byte SeriousHpPercent { get; set; } = 50;
     }
 
     public sealed class CuragaSettings
@@ -215,7 +222,7 @@ namespace CurePlease.Settings
         /// <summary>Base weight per point of (deficit / potency) ratio for cures.</summary>
         public double CureWeight { get; set; } = 100.0;
 
-        /// <summary>Base score for a Curaga that meets its member count.</summary>
+        /// <summary>Weight for a Curaga cluster's urgency; each member counts at their own priority, with a capped coverage bonus.</summary>
         public double CuragaWeight { get; set; } = 80.0;
 
         /// <summary>Score per debuff removal, multiplied by severity (0..1).</summary>
@@ -279,6 +286,13 @@ namespace CurePlease.Settings
     {
         /// <summary>Repair party-wide buff gaps only when a missing member is within the repair cast's range.</summary>
         public bool CoverageRepairEnabled { get; set; } = true;
+
+        /// <summary>
+        /// Percent of max MP that PL upkeep and per-player buffs must leave for cures and
+        /// removals. Refresh on the PL is exempt, and only <see cref="RdmSettings.ConvertMinimumHp"/>
+        /// is kept back while Convert is ready. Songs and Geomancy are unaffected. Zero disables it.
+        /// </summary>
+        public byte MpReservePercent { get; set; } = 20;
 
         /// <summary>
         /// Tracked buffs. Seeded from the catalog (all disabled) on first load —
@@ -667,6 +681,12 @@ namespace CurePlease.Settings
         /// default 300; percent scales with gear/level instead). Never fires while weakened.
         /// </summary>
         public byte ConvertMpBelowPercent { get; set; } = 10;
+
+        /// <summary>
+        /// Lowest HP Convert may leave (your current MP becomes your HP). A swap into
+        /// emergency HP also requires a castable self-cure.
+        /// </summary>
+        public uint ConvertMinimumHp { get; set; } = 50;
     }
 
     /// <summary>

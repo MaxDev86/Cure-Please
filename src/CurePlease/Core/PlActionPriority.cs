@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using CurePlease.Settings;
+using FFXI.Memory;
 
 namespace CurePlease.Core
 {
@@ -87,7 +88,8 @@ namespace CurePlease.Core
 
         /// <summary>
         /// Emergency cures outrank every non-emergency action, including optional
-        /// preparation JAs. Otherwise applies the shared order to eligible PL upkeep
+        /// preparation JAs. Convert comes next (only Doom removal goes before it), and
+        /// minor removals wait while a badly hurt member can be cured. Otherwise applies the shared order to eligible PL upkeep
         /// candidates. A PL candidate must still meet the best non-PL candidate's score,
         /// so this cannot make a routine buff displace a more urgent cure, removal,
         /// song, or other action. Prep-JA score boosts protect non-emergency sequences.
@@ -107,6 +109,24 @@ namespace CurePlease.Core
             if (bestEmergency != null)
             {
                 return bestEmergency;
+            }
+
+            ActionCandidate mpRecovery = candidates.FirstOrDefault(c => c.IsMpRecovery);
+            if (mpRecovery != null)
+            {
+                if (!candidates.Any(c => c.RemovalBuff == StatusEffect.Doom || c.CoversDoom))
+                {
+                    return mpRecovery;
+                }
+
+                // Convert waits whatever the weights say; the rest still compete by score,
+                // so a prep JA such as Divine Caress keeps its place before the removal.
+                candidates = candidates.Where(c => !c.IsMpRecovery).ToList();
+            }
+
+            if (candidates.Any(c => c.IsSeriousCure))
+            {
+                candidates = candidates.Where(c => !c.YieldsToSeriousCure).ToList();
             }
 
             HashSet<string> abilities = SelectedAbilities(settings);

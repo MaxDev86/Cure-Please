@@ -45,6 +45,12 @@ namespace CurePlease.Core
         /// <summary>For prep JAs: the spell the buff is intended for (empty = not fixed at prep time).</summary>
         public string PrepForSpell { get; set; }
 
+        /// <summary>
+        /// For prep JAs whose follow-up spell is already planned: that spell's target
+        /// (null = no planned spell). The prep is dropped while that spell cannot be sent.
+        /// </summary>
+        public string PrepForTarget { get; set; }
+
         public Guid PlanId { get; set; }
         public int StepId { get; set; } = -1;
         public Guid AttemptId { get; set; }
@@ -68,11 +74,23 @@ namespace CurePlease.Core
         public string RelatedTargetName { get; set; }
 
         /// <summary>
-        /// Life-or-death candidate (cure target at/below CureSettings.IntentEmergencyHpPercent):
-        /// wins arbitration over non-emergency actions and may consume another module's
+        /// Life-or-death candidate (single cure target or Curaga cluster covering a member at/below
+        /// CureSettings.IntentEmergencyHpPercent): wins arbitration over non-emergency actions and may consume another module's
         /// claimed stratagem buff — the claim owner re-preps.
         /// </summary>
         public bool IsEmergency { get; set; }
+
+        /// <summary>Cure covering a member at/below CureSettings.SeriousHpPercent; minor removals wait for it.</summary>
+        public bool IsSeriousCure { get; set; }
+
+        /// <summary>Minor debuff removal (or its prep JA) that waits while a serious cure is available.</summary>
+        public bool YieldsToSeriousCure { get; set; }
+
+        /// <summary>Prep JA or group cast that leads to a Doom removal, so Convert waits for it.</summary>
+        public bool CoversDoom { get; set; }
+
+        /// <summary>Convert: goes before every non-emergency action except Doom removal.</summary>
+        public bool IsMpRecovery { get; set; }
 
         /// <summary>Debuff this action is intended to remove (0 = not a removal).</summary>
         public StatusEffect RemovalBuff { get; set; }
@@ -168,6 +186,7 @@ namespace CurePlease.Core
         private DateTime _lastMovementDeferralLogUtc = DateTime.MinValue;
         private DateTime _lastIncapacitationLogUtc = DateTime.MinValue;
         private DateTime _lastMissingCureLogUtc = DateTime.MinValue;
+        private DateTime _lastCuragaDeferralLogUtc = DateTime.MinValue;
         private readonly Dictionary<string, DateTime> _targetValidationLogs =
             new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private static readonly TimeSpan TargetValidationLogInterval = TimeSpan.FromSeconds(15);
@@ -631,6 +650,7 @@ namespace CurePlease.Core
             if (_modules.OfType<BardModule>().Any(m => m.IsPartyRotationActive))
             {
                 candidates.RemoveAll(c => c.OwnerModule == "Cures" || c.OwnerModule == "Curaga"
+                    || c.IsMpRecovery // needs a self-cure right after, which the rotation blocks
                     || (!c.IsJobAbility
                         && (c.ActionName.StartsWith("Cure", StringComparison.OrdinalIgnoreCase)
                             || c.ActionName.StartsWith("Cura", StringComparison.OrdinalIgnoreCase))));
@@ -643,7 +663,7 @@ namespace CurePlease.Core
             if (spellsLocked || abilitiesLocked)
             {
                 candidates.RemoveAll(c =>
-                    (spellsLocked && !c.IsJobAbility && c.Category != ActionCategory.Item)
+                    (spellsLocked && (!c.IsJobAbility && c.Category != ActionCategory.Item || c.PrepForTarget != null))
                     || (abilitiesLocked && c.IsJobAbility));
             }
 
@@ -675,6 +695,20 @@ namespace CurePlease.Core
             }
 
             ActionCandidate best = PlActionPriority.SelectBest(settings, candidates);
+            ActionCandidate deferredCuraga = candidates.FirstOrDefault(
+                c => c.Category == ActionCategory.Curaga && !ReferenceEquals(c, best));
+            if (best.IsEmergency && deferredCuraga != null
+                && DateTime.UtcNow - _lastCuragaDeferralLogUtc >= TargetValidationLogInterval)
+            {
+                _lastCuragaDeferralLogUtc = DateTime.UtcNow;
+                RaiseLog("Curaga candidate "
+                    + (deferredCuraga.IsEmergency ? "outscored by" : "suppressed by")
+                    + " an emergency action: " + deferredCuraga.Description
+                    + " (score=" + deferredCuraga.Score.ToString("0.0")
+                    + ", emergency=" + deferredCuraga.IsEmergency + "); selected="
+                    + best.Description + " (score=" + best.Score.ToString("0.0") + ").");
+            }
+
             bool isSpell = !best.IsJobAbility && best.Category != ActionCategory.Item;
             if (isSpell && snapshot.Player.IsMoving)
             {
@@ -754,7 +788,9 @@ namespace CurePlease.Core
             }
 
             _spellCircuitBreaker.Observe(snapshot, best, result);
-            _unresolvedEmergency = result.Outcome == CastOutcome.Unknown && best.IsEmergency ? best : null;
+            _unresolvedEmergency = result.Outcome == CastOutcome.Unknown && best.IsEmergency && !best.IsJobAbility
+                ? best
+                : null;
 
             if (result.Succeeded && best.IsJobAbility && best.PrepBuff != 0)
             {
@@ -1081,7 +1117,7 @@ namespace CurePlease.Core
                 + " [" + targetState + "]; PL server id=" + pl.ServerId + ", status=" + pl.EntityStatus
                 + ", XYZ=(" + pl.X.ToString("0.00") + ", " + pl.Y.ToString("0.00") + ", " + pl.Z.ToString("0.00") + ")"
                 + ", HP=" + pl.HP + "/" + pl.HPMax + ", MP=" + pl.MP + ", recast=" + recast
-                + "s, moving=" + moving + ", stationary=" + stationary
+                + (action.IsJobAbility ? "s" : " raw") + ", moving=" + moving + ", stationary=" + stationary
                 + "; command acknowledged=" + result.CommandAcknowledged
                 + ", action event=" + result.ActionEventObserved
                 + "; addon=" + addonState + ", last packet=" + lastPacket);
@@ -1125,7 +1161,7 @@ namespace CurePlease.Core
                     : pl.MP < spell.MPCost
                         ? "MP " + pl.MP + "/" + spell.MPCost
                         : _state.GetSpellRecast(spell.Index) > 0
-                            ? "recast " + _state.GetSpellRecast(spell.Index) + "s"
+                            ? "recast " + _state.GetSpellRecast(spell.Index) + " raw"
                             : "ready";
                 readiness.Add(name + "=" + state);
             }
@@ -1262,7 +1298,7 @@ namespace CurePlease.Core
             }
 
             int recast = _state.GetSpellRecast(spell.Index);
-            return recast > 0 ? "spell is on recast (" + recast + "s)"
+            return recast > 0 ? "spell is on recast (client counter " + recast + ")"
                 : "no eligible candidate after state/capability filters (target HP=" + member.CurrentHPP + "%)";
         }
 
