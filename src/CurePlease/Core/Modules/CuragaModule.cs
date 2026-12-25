@@ -235,6 +235,7 @@ namespace CurePlease.Core.Modules
             // Accession path (SCH main or sub): Cure I–IV as the party heal. The
             // cure must actually be castable before a charge is prepped. Casting on
             // an outside player extends the effect to that target's party.
+            bool accessionPending = false;
             if (accessionMode)
             {
                 EliteAPI.ISpell cureSpell = ResolveHeal(
@@ -259,12 +260,14 @@ namespace CurePlease.Core.Modules
                         return; // Accession is up: never fire a native Curaga under it.
                     }
 
-                    if (RecentlyAttempted("Accession"))
+                    // JA fired: hold the party heal until the buff lands, unless someone is dying.
+                    accessionPending = RecentlyAttempted("Accession");
+                    if (accessionPending && !isEmergency)
                     {
-                        return; // JA fired — hold the party heal until the buff lands.
+                        return;
                     }
 
-                    if (StratagemReady(pl))
+                    if (!accessionPending && StratagemReady(pl))
                     {
                         // Never an emergency: a dying member gets a direct heal first.
                         candidates.Add(new ActionCandidate
@@ -299,7 +302,7 @@ namespace CurePlease.Core.Modules
             EliteAPI.ISpell spell = ResolveHeal(
                 SpellBook.CuragaTierNames, settings.Curaga.Tiers, out bool curagaIsEmergency);
 
-            if (spell == null)
+            if (spell == null || accessionPending && !curagaIsEmergency)
             {
                 return;
             }

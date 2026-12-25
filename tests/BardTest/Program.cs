@@ -6205,6 +6205,25 @@ namespace BardTest
                     Check(!prep.IsEmergency && best.IsEmergency && !best.IsJobAbility,
                         "AC3c a direct emergency heal precedes Accession prep: " + best.Description);
 
+                    var pendingModule = new CuragaModule(state);
+                    pendingModule.OnActionExecuted(prep, new CastResult());
+                    List<ActionCandidate> WhilePending(byte hpp)
+                    {
+                        dying.PartyMembers = new List<PartyMemberState> { Hurt("P1", hpp), Hurt("P2", hpp) };
+                        var offered = new List<ActionCandidate>();
+                        pendingModule.AddCandidates(dying, settings, offered);
+                        return offered;
+                    }
+                    Check(WhilePending(50).Count == 0, "AC3f a routine party heal waits for a pending Accession");
+                    List<ActionCandidate> urgent = WhilePending(20);
+                    Check(urgent.Count == 1 && urgent[0].IsEmergency && urgent[0].ActionName.StartsWith("Curaga"),
+                        "AC3g an emergency cluster gets native Curaga while Accession is pending");
+                    state.SpellMpCosts["Curaga V"] = state.SpellMpCosts["Curaga IV"] = state.SpellMpCosts["Curaga III"]
+                        = state.SpellMpCosts["Curaga II"] = 9000;
+                    Check(WhilePending(20).Count == 0, "AC3h an undersized Curaga still waits for a pending Accession");
+                    state.SpellMpCosts.Clear();
+                    dying.PartyMembers = new List<PartyMemberState> { Hurt("P1", 20), Hurt("P2", 20) };
+
                     foreach (bool silenced in new[] { true, false })
                     {
                         var engineState = new FakeState();
