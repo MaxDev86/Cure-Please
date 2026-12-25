@@ -112,9 +112,16 @@ namespace CurePlease.Core
             }
 
             ActionCandidate mpRecovery = candidates.FirstOrDefault(c => c.IsMpRecovery);
-            if (mpRecovery != null && !candidates.Any(c => c.RemovalBuff == StatusEffect.Doom))
+            if (mpRecovery != null)
             {
-                return mpRecovery;
+                if (!candidates.Any(c => c.RemovalBuff == StatusEffect.Doom || c.CoversDoom))
+                {
+                    return mpRecovery;
+                }
+
+                // Convert waits whatever the weights say; the rest still compete by score,
+                // so a prep JA such as Divine Caress keeps its place before the removal.
+                candidates = candidates.Where(c => !c.IsMpRecovery).ToList();
             }
 
             if (candidates.Any(c => c.IsSeriousCure))

@@ -4788,6 +4788,43 @@ namespace BardTest
                     "CV3c an emergency cure goes before Convert");
                 Check(Best(convert, new ActionCandidate { ActionName = "Cursna", Score = 120, RemovalBuff = StatusEffect.Doom }) == "Cursna",
                     "CV3d Doom removal goes before Convert");
+                var weakCursna = new ActionCandidate
+                {
+                    Category = ActionCategory.DebuffRemoval, ActionName = "Cursna", Score = 5, RemovalBuff = StatusEffect.Doom,
+                };
+                Check(Best(convert, weakCursna) == "Cursna", "CV3g Doom removal goes before Convert at a low debuff weight");
+                Check(Best(convert, weakCursna, new ActionCandidate
+                      {
+                          Category = ActionCategory.JobAbility, ActionName = "Divine Caress", IsJobAbility = true, Score = 10,
+                      }) == "Divine Caress",
+                    "CV3h Divine Caress still precedes Doom removal");
+
+                // SCH/RDM: while a prep JA stands in for Cursna, Convert still waits for Doom only.
+                foreach (bool grouped in new[] { false, true })
+                {
+                    foreach (StatusEffect ailment in new[] { StatusEffect.Doom, StatusEffect.Poison })
+                    {
+                        var schSettings = new CurePleaseSettings();
+                        schSettings.Rdm.UseConvert = true;
+                        schSettings.Priorities.DebuffWeight = 5;
+                        GameSnapshot sch = SchSnapshot(grouped
+                            ? new short[] { (short)StatusEffect.Light_Arts, (short)StatusEffect.Addendum_White }
+                            : new short[] { (short)StatusEffect.Light_Arts });
+                        string[] names = { "P1", "P2" };
+                        sch.PartyBuffs = names.ToDictionary(n => n, n => new[] { (short)ailment });
+                        sch.PartyMembers = names.Select((n, i) => new PartyMemberState
+                        {
+                            Name = n, Active = true, CurrentHP = 500, TargetIndex = (uint)(100 + i),
+                        }).ToList();
+                        var offered = new List<ActionCandidate> { convert };
+                        new DebuffModule(new FakeState()).AddCandidates(sch, schSettings, offered);
+                        string prep = grouped ? "Accession" : "Addendum: White";
+                        string expected = ailment == StatusEffect.Doom ? prep : "Convert";
+                        string actual = PlActionPriority.SelectBest(schSettings, offered).ActionName;
+                        Check(offered.Any(c => c.ActionName == prep) && actual == expected,
+                            "CV3i " + ailment + " behind " + prep + " -> " + expected + ": " + actual);
+                    }
+                }
                 Check(Best(poison, cure) == "Cure IV", "CV3e a minor removal waits for a serious cure");
                 cure.IsSeriousCure = false;
                 Check(Best(poison, cure) == "Poisona", "CV3f scores decide again without a serious cure");

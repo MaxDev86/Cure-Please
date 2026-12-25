@@ -86,6 +86,9 @@ namespace CurePlease.Core
         /// <summary>Minor debuff removal (or its prep JA) that waits while a serious cure is available.</summary>
         public bool YieldsToSeriousCure { get; set; }
 
+        /// <summary>Prep JA or group cast that leads to a Doom removal, so Convert waits for it.</summary>
+        public bool CoversDoom { get; set; }
+
         /// <summary>Convert: goes before every non-emergency action except Doom removal.</summary>
         public bool IsMpRecovery { get; set; }
 

@@ -323,6 +323,7 @@ namespace CurePlease.Core.Modules
                     TargetName = "<me>",
                     IsJobAbility = true,
                     YieldsToSeriousCure = minorOnly,
+                    CoversDoom = addendumBlocked.Any(c => c.RemovalBuff == StatusEffect.Doom),
                     Description = "Addendum: White (before -na removal)",
                 });
             }
@@ -704,6 +705,7 @@ namespace CurePlease.Core.Modules
 
                 // One critical ailment in the group keeps the whole cast from waiting.
                 bool minorOnly = bestGroup.All(c => c.YieldsToSeriousCure);
+                bool coversDoom = bestGroup.Any(c => c.RemovalBuff == StatusEffect.Doom);
 
                 // Yagrush: always-on Divine Veil, no JA — the plain cast is the AoE.
                 if (HasYagrush(pl, settings))
@@ -740,6 +742,7 @@ namespace CurePlease.Core.Modules
                             IsJobAbility = true,
                             PrepBuff = StatusEffect.Accession,
                             YieldsToSeriousCure = minorOnly,
+                            CoversDoom = coversDoom,
                             PrepForSpell = best.ActionName,
                             Description = "Accession (before group " + best.ActionName + ")",
                         });
@@ -779,6 +782,7 @@ namespace CurePlease.Core.Modules
                             IsJobAbility = true,
                             PrepBuff = StatusEffect.Divine_Seal,
                             YieldsToSeriousCure = minorOnly,
+                            CoversDoom = coversDoom,
                             PrepForSpell = best.ActionName,
                             Description = "Divine Seal (before group " + best.ActionName + ")",
                         });
@@ -793,6 +797,7 @@ namespace CurePlease.Core.Modules
         {
             staged.RemoveAll(c => group.Contains(c));
             keep.YieldsToSeriousCure = group.All(c => c.YieldsToSeriousCure);
+            keep.CoversDoom = group.Any(c => c.RemovalBuff == StatusEffect.Doom);
             keep.Description += note;
             staged.Add(keep);
         }
