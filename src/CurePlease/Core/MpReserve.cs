@@ -17,11 +17,15 @@ namespace CurePlease.Core
         {
             PlayerState pl = snapshot.Player;
             uint reserve = (uint)((ulong)pl.MPMax * settings.Buffs.MpReservePercent / 100);
-            // A self-cure threshold below emergency HP can block Convert, so keep the full reserve.
+            // Keep the full reserve whenever Convert would be blocked once MP is low enough: at
+            // emergency HP, with a cure threshold below it, or with no self-cure to follow. The MP
+            // threshold itself is not checked, or buffs would stall above it and never reach Convert.
             if (reserve > settings.Rdm.ConvertMinimumHp
+                && pl.HPP > settings.Cures.IntentEmergencyHpPercent
                 && CureModule.TryGetSelfCureThreshold(snapshot, settings, out byte threshold)
                 && threshold >= settings.Cures.IntentEmergencyHpPercent
-                && RdmModule.ConvertAvailable(state, snapshot, settings))
+                && RdmModule.ConvertAvailable(state, snapshot, settings)
+                && CureModule.WouldCureSelfAt(state, snapshot, settings, hp: settings.Rdm.ConvertMinimumHp, mp: pl.HP))
             {
                 reserve = settings.Rdm.ConvertMinimumHp;
             }

@@ -91,7 +91,7 @@ namespace CurePlease.Core.Modules
         }
 
         /// <summary>
-        /// True when Convert is enabled, off recast, and a self-cure could follow it.
+        /// True when Convert is enabled, off recast, and nothing on the PL blocks it.
         /// Ignores current HP/MP; the MP reserve uses this to let buffs spend toward Convert.
         /// </summary>
         internal static bool ConvertAvailable(GameStateService state, GameSnapshot snapshot, CurePleaseSettings settings)
@@ -100,7 +100,10 @@ namespace CurePlease.Core.Modules
             return settings.Rdm.Enabled && settings.Rdm.UseConvert
                 && (pl.MainJob == JobRedMage || pl.SubJob == JobRedMage)
                 && CureModule.TryGetSelfCureThreshold(snapshot, settings, out _)
+                && pl.EntityStatus != EntityStatus.Healing
                 && !pl.HasBuff(StatusEffect.Weakness)
+                && !pl.HasBuff(StatusEffect.Amnesia)
+                && !pl.HasBuff(StatusEffect.Impairment)
                 && state.HasAbility("Convert")
                 && state.GetAbilityRecast("Convert") == 0;
         }

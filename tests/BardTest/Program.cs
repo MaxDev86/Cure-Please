@@ -4863,7 +4863,8 @@ namespace BardTest
 
             // --- MPR: buffs leave an MP reserve ---
             {
-                List<string> Upkeep(uint mp, string spell, Action<CurePleaseSettings, FakeState> tune = null)
+                List<string> Upkeep(uint mp, string spell, Action<CurePleaseSettings, FakeState> tune = null,
+                    Action<GameSnapshot> tuneSnapshot = null)
                 {
                     var state = new FakeState();
                     state.SpellMpCosts[spell] = 40;
@@ -4873,6 +4874,8 @@ namespace BardTest
                     GameSnapshot snap = SchSnapshot(new short[] { (short)StatusEffect.Light_Arts }, mp, 1000, mainJob: 5);
                     snap.Player.SubJob = 20;
                     snap.Player.SubJobLevel = 49;
+                    snap.Player.HPMax = 1000;
+                    tuneSnapshot?.Invoke(snap);
                     var cands = new List<ActionCandidate>();
                     new BuffUpkeepModule(state).AddCandidates(snap, settings, cands);
                     return cands.Select(c => c.ActionName).ToList();
@@ -4890,6 +4893,20 @@ namespace BardTest
                     "MPR7 the full reserve returns while Convert is on recast");
                 Check(Upkeep(90, "Haste", (s, f) => { UseConvert(s, f); s.Cures.MonitoredCurePercentage = 0; }).Count == 0,
                     "MPR9 the full reserve stays when the self-cure threshold would block Convert");
+                foreach (KeyValuePair<string, Action<GameSnapshot>> blocked in new Dictionary<string, Action<GameSnapshot>>
+                {
+                    ["resting"] = s => s.Player.EntityStatus = EntityStatus.Healing,
+                    ["Amnesia"] = s => s.Player.Buffs = s.Player.Buffs.Append((short)StatusEffect.Amnesia).ToArray(),
+                    ["Impairment"] = s => s.Player.Buffs = s.Player.Buffs.Append((short)StatusEffect.Impairment).ToArray(),
+                    ["emergency HP"] = s => s.Player.HPP = 25,
+                })
+                {
+                    Check(Upkeep(239, "Haste", UseConvert, blocked.Value).Count == 0
+                          && Upkeep(240, "Haste", UseConvert, blocked.Value).Count == 1,
+                        "MPR10 the full reserve stays while Convert is blocked by " + blocked.Key);
+                }
+                Check(Upkeep(239, "Haste", (s, f) => { UseConvert(s, f); s.Cures.Tiers.ForEach(t => t.Enabled = false); }).Count == 0,
+                    "MPR11 the full reserve stays with no self-cure to follow Convert");
 
                 var assignments = new PlayerBuffAssignments();
                 assignments.SetSpell("Ally", "Haste", true);
