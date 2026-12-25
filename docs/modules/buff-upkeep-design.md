@@ -251,6 +251,9 @@ until the buff lands (10s verify window, no premature Curaga), then the cure.
 Falls back to the Curaga line when no charge is free, White Grimoire is down,
 or no compatible cure is castable; while Accession is up a native Curaga is
 never fired. Reuses the Curaga threshold/member-count settings and scoring.
+The prep is never an emergency action: when a covered member is at emergency HP,
+direct cures and native Curaga go first. The prep is also skipped while the
+follow-up cure is blocked by silence, spell suspension, or target quarantine.
 
 A separate opt-in allows this path when the PL is outside the monitored party.
 The cure targets the lowest-HPP reachable member rather than `<me>`: Accession
@@ -314,6 +317,14 @@ the SCH-access rule (WHM sub cap 49): Protectra I–III, Shellra I–II and all
 bar-ra except Baramnesra (WHM 78 main) can be Perpetuanced; Protectra IV/V and
 Shellra III–V cannot. Enabling both a single and its -ra row is harmless — the
 first cast satisfies both.
+
+## MP reserve (shipped)
+
+`BuffSettings.MpReservePercent` (20% of max MP by default) is held back from PL Buff
+Upkeep, coverage repair, and per-player buffs. A spell is offered only if it leaves the
+reserve intact, so its Accession/Perpetuance prep is held too. Refresh on the PL is exempt.
+While Convert is ready, only `RdmSettings.ConvertMinimumHp` is held back; otherwise upkeep
+would stall above the Convert threshold. Songs and Geomancy do not use the reserve.
 
 ## Coverage repair (shipped)
 

@@ -54,22 +54,21 @@ off — you get no "wore off" message, so the program must rely on its timer.*
 
 1. On the Red Mage page, enable **Convert** and set it to 10% MP.
 2. Burn your MP (cast spells) until you drop below 10%.
-   **You should see:** Convert is used — your HP and MP swap — and the log notes it,
-   provided the swap leaves you safely above the emergency-HP threshold.
+   **You should see:** Convert is used — your HP and MP swap — and the log notes it.
+   If the swap leaves you at emergency HP, a self-cure follows immediately.
 3. Repeat with the threshold at 25%: Convert should now fire earlier.
-4. Arrange for current MP to be so low that swapping it into HP would put you at or below
-   the emergency-HP threshold configured on the Healing page. **You should see:** Convert
-   is withheld even though its MP threshold is met. Adjust the setup so current MP remains
-   below the Convert MP threshold but would become HP safely above the emergency threshold;
-   Convert becomes eligible again.
+4. With MP below the threshold, check each of these in turn: you are moving, you are
+   silenced, healing is disabled on the Healing page, or your MP is below "Never leave
+   less HP than". **You should see:** Convert is withheld each time, and fires once
+   the condition clears.
 5. Repeat while Weakened. **You should see:** Convert is withheld regardless of MP.
 6. Turn Convert off. Burn your MP again. **You should see:** Convert is never used.
 
-**Pass:** Convert fires at the configured MP level only when the HP swap is safe and the
+**Pass:** Convert fires at the configured MP level only when a self-cure can follow and the
 character is not Weakened; it never fires when off.
 
-> Safety note for the tester: even with the emergency-HP guard, Convert can leave you with
-> low HP. Run this test in a safe area, or make sure cures are enabled so the program
+> Safety note for the tester: Convert normally leaves you with very
+> low HP for a moment. Run this test in a safe area, or make sure cures are enabled so the program
 > (or a friend) heals you right after.
 
 ---

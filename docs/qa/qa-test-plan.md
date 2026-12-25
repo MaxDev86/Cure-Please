@@ -138,6 +138,8 @@ Open via "Character Info…" (visible only while attached).
 - [CFG] Healing exposes both the emergency-HP threshold and the PL safety threshold.
   The latter defaults to 60%, persists after Save/Reload, accepts only 0–100, and explains
   that zero disables it and that it defers Erase only when a direct PL cure is available.
+- [CFG] Healing's "Minor debuffs wait for cures" threshold defaults to 50%, accepts only
+  0–100, persists after Save/Reload, and zero disables it.
 
 ### 5b. White Mage
 - [UI] Only one Afflatus (Solace XOR Misery) selectable — picking one clears
@@ -153,9 +155,11 @@ Open via "Character Info…" (visible only while attached).
 
 ### 5d. Red Mage
 - [UI] Composure carries the "main job only" note.
-- [CFG] Convert threshold configurable (default 10% MP); persists per profile.
+- [CFG] Convert threshold configurable (default 10% MP) with a minimum HP (default 50);
+  both persist per profile.
 
 ### 5e. PL Buff Upkeep
+- [CFG] "Keep MP% for cures and removals" defaults to 20%, accepts only 0–100, and persists.
 - [UI] Job filter dropdown pre-filters the spell list by main+sub (WHM/SCH 99/59
   must NOT offer Regen V — SCH-main-only).
 - [UI] Grouped dropdowns: Protect, Shell, Bar-element, Bar-status, Gain-stat,
@@ -232,8 +236,12 @@ Setup: party with at least one damaged member; PL attached and started.
    order respected; no casts on full-HP members.
 2. [ENG] Alliance: members of other alliance parties show in the grid and are
    cured (HP visible even though their buffs are not).
-3. [ENG] Curaga: fires only when enough injured members are in range of the
-   chosen center.
+3. [ENG] Curaga: with two members required, two equally injured members in the same
+   10-yalm cluster must outscore a single cure. With only one reachable injured member,
+   or no center covering two, a single cure must be used. Repeat with both members below
+   the emergency threshold: Curaga must compete as an emergency action. Rate-limited logs
+   must show in-zone/reachable counts, covered count, center, score, emergency state, and
+   any emergency action selected instead.
 4. [ENG] Accession (buffs): with Light Arts up and Accession enabled for a buff,
    the engine chains Light Arts → Accession → buff; party members in range
    receive it. Accession is NOT wasted on a cure queued in between (the
@@ -249,15 +257,18 @@ Setup: party with at least one damaged member; PL attached and started.
    without a qualifying cure; charges are never drained below the reserve.
 9. [ENG] Divine Seal: fires ahead of a big cure per settings; never double-
    burned (recast respected).
-10. [ENG] Convert (RDM): fires at the configured MP threshold only when not Weakened
-    and current MP would become HP above the emergency-HP threshold. Verify the unsafe-HP
-    guard separately; meeting the MP threshold alone must not cause a fatal swap.
+10. [ENG] Convert (RDM): fires at the configured MP threshold when not Weakened, before
+    routine cures, removals, and buffs but after emergency cures and Doom removal. A swap
+    into emergency HP must be followed at once by a self-cure, and must be withheld while
+    moving, silenced, at emergency HP, below the minimum HP, or with no cure ready.
 11. [ENG] Stratagem bookkeeping: charges regenerate per the level/JP table
     (1/2/3/4/5 charges; 4:00 → 0:33 recharge); the engine never queues a
     stratagem with zero charges.
 12. [ENG] Buff upkeep: buffs recast at the configured fallback timer even when
     no wear-off message arrives (the other-player-overwrite case); when the
-    wear-off message does arrive, recast is immediate.
+    wear-off message does arrive, recast is immediate. Buffs that would drop MP below
+    the reserve wait while cures and removals continue; self Refresh still casts. With
+    Convert ready, buffs may spend further down to the Convert threshold.
 13. [ENG] -ra upkeep: a member missing Protect/Shell after Protectra/Shellra
     causes the original -ra spell to recast on the PL, including when the single-
     target rows are unchecked. The missed member must be within 10'; beyond that,
@@ -279,7 +290,9 @@ Setup: party with at least one damaged member; PL attached and started.
     30 seconds, even when the three reports came from different members. An unrelated
     Erase effect must remain eligible, and removal resumes after the cooldown. At or below
     the PL safety threshold, an available direct PL cure must win over every routine Erase;
-    -na removals and recovery items remain eligible. With no direct PL cure available,
+    -na removals and recovery items remain eligible. While anyone at or below the
+    serious-HP threshold can be cured, Poison, Blind, Erase effects, and similar wait;
+    Doom, Petrification, Paralysis, Silence, Zombie, and sleep wakes do not. With no direct PL cure available,
     Erase continues. Full incapacitation and missing-cure intervals must produce the new
     rate-limited HP/lock/cure-readiness diagnostics.
 15. [ENG] Bard: verify the complete V4 plan behavior in game:
@@ -379,12 +392,15 @@ Setup: party with at least one damaged member; PL attached and started.
     must include acknowledgment/action evidence, PL entity status, and target server/entity
     identity. Player-data outages clear this state and resume with a fresh probe.
 26. [ENG] With the emergency-HP threshold at 25%, simultaneously inflict Blindness,
-    Poison, and Paralysis on the PL/party and drop two members below 25%. The most
-    urgent emergency cure must execute before higher-scored Blindna/Poisona/Paralyna,
-    routine buffs, and optional Rapture/Divine Seal prep. If several emergency cures
-    are valid, the highest-scored target wins. Once no emergency remains, ordinary
-    score arbitration resumes. Repeat with the PL silenced: no emergency spell command
-    may be sent, while the configured Silence recovery item remains eligible.
+    Poison, and Paralysis on the PL/party and drop two members below 25%. The highest-scored
+    emergency action must execute before higher-scored Blindna/Poisona/Paralyna, routine
+    buffs, and optional Accession/Rapture/Divine Seal prep. A Curaga cluster covering an
+    emergency member participates in this arbitration, scored only from its members below
+    25%; with just one such member, that member's single cure wins. Otherwise the highest-scored emergency cure
+    target wins. Once no emergency remains, ordinary score arbitration resumes. Repeat with
+    the PL silenced: no emergency spell command may be sent, while the configured Silence
+    recovery item remains eligible. On SCH with Curaga Accession enabled, Accession must
+    not be used while silenced.
 
 ## Part 7 — Follow & Misc
 
