@@ -3915,6 +3915,9 @@ namespace BardTest
                 clamped.Cures.DivineSealHpBelowPercent = 203;
                 clamped.Cures.IntentEmergencyHpPercent = 204;
                 clamped.Cures.PlSafetyHpPercent = 208;
+                clamped.Cures.SeriousHpPercent = 209;
+                clamped.Buffs.MpReservePercent = 210;
+                clamped.Rdm.ConvertMinimumHp = uint.MaxValue;
                 clamped.Curaga.CurePercentage = 205;
                 clamped.Curaga.RequiredMembers = 0;
                 clamped.Rdm.ConvertMpBelowPercent = 206;
@@ -3941,6 +3944,9 @@ namespace BardTest
                 clamped.Debuffs.GroupRemovalMinCount = 99;
                 bool numericSaved = settings.Save(clamped, System.IO.Path.Combine(dir, "valid.json"));
                 CurePleaseSettings normalized = settings.Current;
+                Check(numericSaved && normalized.Cures.SeriousHpPercent == 100 && normalized.Buffs.MpReservePercent == 100
+                      && normalized.Rdm.ConvertMinimumHp == 9999,
+                    "EH3c2 serious-HP, MP reserve, and Convert limits are clamped on save");
                 Check(numericSaved && normalized.Curaga.RequiredMembers == 1,
                     "EH3c Curaga member count is clamped on save");
                 Check(numericSaved && normalized.General.TickIntervalMs == 50 && normalized.General.FollowDistance == 1
@@ -4673,12 +4679,13 @@ namespace BardTest
                 boundary.Player.HPMax = 1000;
                 cands = new List<ActionCandidate>();
                 module.AddCandidates(boundary, settings, cands);
-                Check(cands.Count == 0, "CVe Convert cannot land exactly at the emergency-HP threshold");
+                Check(cands.Count == 1 && cands[0].PrepForTarget == "Altsch",
+                    "CVe Convert into emergency HP is tied to the self-cure that must follow");
                 boundary.Player.MP = 251;
                 cands = new List<ActionCandidate>();
                 module.AddCandidates(boundary, settings, cands);
-                Check(cands.Count == 1 && cands[0].ActionName == "Convert",
-                    "CVf Convert is allowed above the emergency-HP threshold");
+                Check(cands.Count == 1 && cands[0].ActionName == "Convert" && cands[0].PrepForTarget == null,
+                    "CVf Convert above the emergency-HP threshold needs no self-cure");
 
                 boundary.Player.HP = 0;
                 cands = new List<ActionCandidate>();
@@ -4689,6 +4696,144 @@ namespace BardTest
                 cands = new List<ActionCandidate>();
                 module.AddCandidates(boundary, settings, cands);
                 Check(cands.Count == 0, "CVh Convert is blocked when max HP is unreadable");
+            }
+
+            // --- CV2: default Convert works on a realistic RDM, with a safe recovery ---
+            {
+                List<ActionCandidate> Offer(Action<GameSnapshot, CurePleaseSettings, FakeState> tune = null)
+                {
+                    var state = new FakeState();
+                    var settings = new CurePleaseSettings();
+                    settings.Rdm.Enabled = true;
+                    settings.Rdm.UseConvert = true;
+                    GameSnapshot snap = SchSnapshot(new short[0], mp: 150, mpMax: 1500, mainJob: 5);
+                    snap.Player.HP = 1800;
+                    snap.Player.HPMax = 1800;
+                    snap.Player.MPP = 10;
+                    tune?.Invoke(snap, settings, state);
+                    var cands = new List<ActionCandidate>();
+                    new RdmModule(state).AddCandidates(snap, settings, cands);
+                    return cands;
+                }
+
+                Check(Offer().Count == 1, "CV2a default Convert fires at 150/1500 MP and 1800 max HP");
+                Check(Offer((s, c, f) => s.Player.MP = 49).Count == 0, "CV2b Convert respects the minimum HP");
+                Check(Offer((s, c, f) => s.Player.MP = 50).Count == 1, "CV2c the minimum HP is inclusive");
+                Check(Offer((s, c, f) => s.Player.HPP = 25).Count == 0, "CV2d no risky Convert from emergency HP");
+                Check(Offer((s, c, f) => s.Player.IsMoving = true).Count == 0, "CV2e no risky Convert while moving");
+                Check(Offer((s, c, f) => c.Cures.Enabled = false).Count == 0, "CV2f no Convert with healing disabled");
+                Check(Offer((s, c, f) => f.SpellRecasts[100] = 30).Count == 0, "CV2g no risky Convert without a ready cure");
+                Check(Offer((s, c, f) => c.General.EnableOutOfPartyHealing = false).Count == 0,
+                    "CV2h no Convert when the PL would not be cured");
+            }
+
+            // --- CV3: Convert and serious cures in arbitration ---
+            {
+                var settings = new CurePleaseSettings();
+                settings.Rdm.UseConvert = true;
+                settings.Buffs.PriorityOrder = new List<string> { "Haste", "Convert" };
+                var convert = new ActionCandidate
+                {
+                    Category = ActionCategory.JobAbility, ActionName = "Convert", IsJobAbility = true, Score = 24, IsMpRecovery = true,
+                };
+                var haste = new ActionCandidate { Category = ActionCategory.BuffUpkeep, ActionName = "Haste", Score = 20 };
+                var cure = new ActionCandidate
+                {
+                    Category = ActionCategory.Cure, ActionName = "Cure IV", Score = 74, IsSeriousCure = true,
+                };
+                var poison = new ActionCandidate
+                {
+                    Category = ActionCategory.DebuffRemoval, ActionName = "Poisona", Score = 120,
+                    RemovalBuff = StatusEffect.Poison, YieldsToSeriousCure = true,
+                };
+                string Best(params ActionCandidate[] c) => PlActionPriority.SelectBest(settings, c.ToList()).ActionName;
+
+                Check(Best(haste, convert) == "Convert", "CV3a Convert ignores the buff priority order");
+                Check(Best(cure, poison, convert) == "Convert", "CV3b Convert goes before routine cures and removals");
+                Check(Best(convert, new ActionCandidate { ActionName = "Cure VI", Score = 76, IsEmergency = true }) == "Cure VI",
+                    "CV3c an emergency cure goes before Convert");
+                Check(Best(convert, new ActionCandidate { ActionName = "Cursna", Score = 120, RemovalBuff = StatusEffect.Doom }) == "Cursna",
+                    "CV3d Doom removal goes before Convert");
+                Check(Best(poison, cure) == "Cure IV", "CV3e a minor removal waits for a serious cure");
+                cure.IsSeriousCure = false;
+                Check(Best(poison, cure) == "Poisona", "CV3f scores decide again without a serious cure");
+            }
+
+            // --- SER: real modules flag serious cures and minor removals ---
+            {
+                List<ActionCandidate> Offer(byte hpp, byte threshold, params StatusEffect[] ailments)
+                {
+                    var state = new FakeState();
+                    var settings = new CurePleaseSettings();
+                    settings.Cures.SeriousHpPercent = threshold;
+                    settings.Debuffs.UseDivineCaress = true;
+                    GameSnapshot snap = SchSnapshot(new short[0], mainJob: 3);
+                    snap.MonitoredName = "Tank";
+                    snap.MonitoredBuffs = ailments.Select(a => (short)a).ToArray();
+                    snap.PartyMembers = new List<PartyMemberState>
+                    {
+                        new PartyMemberState { Name = "Tank", Active = true, CurrentHP = 2000, CurrentHPP = 100, TargetIndex = 1 },
+                        new PartyMemberState { Name = "Ally", Active = true, CurrentHP = 20u * hpp, CurrentHPP = hpp, TargetIndex = 2 },
+                    };
+                    var cands = new List<ActionCandidate>();
+                    new CureModule(state).AddCandidates(snap, settings, cands);
+                    new DebuffModule(state).AddCandidates(snap, settings, cands);
+                    return new List<ActionCandidate> { PlActionPriority.SelectBest(settings, cands) };
+                }
+
+                Check(Offer(50, 50, StatusEffect.Poison)[0].TargetName == "Ally",
+                    "SER1 monitored Poison and its Divine Caress wait for an ally at 50%");
+                Check(Offer(51, 50, StatusEffect.Poison)[0].ActionName == "Divine Caress",
+                    "SER2 above the threshold the removal goes first");
+                Check(Offer(40, 0, StatusEffect.Poison)[0].ActionName == "Divine Caress", "SER3 zero disables the rule");
+                Check(Offer(40, 50, StatusEffect.Silence)[0].ActionName == "Divine Caress",
+                    "SER4 critical removals never wait");
+            }
+
+            // --- MPR: buffs leave an MP reserve ---
+            {
+                List<string> Upkeep(uint mp, string spell, Action<CurePleaseSettings, FakeState> tune = null)
+                {
+                    var state = new FakeState();
+                    state.SpellMpCosts[spell] = 40;
+                    var settings = new CurePleaseSettings();
+                    BuffEntryOf(settings, spell, e => { e.Enabled = true; e.UseAccession = true; });
+                    tune?.Invoke(settings, state);
+                    GameSnapshot snap = SchSnapshot(new short[] { (short)StatusEffect.Light_Arts }, mp, 1000, mainJob: 5);
+                    snap.Player.SubJob = 20;
+                    snap.Player.SubJobLevel = 49;
+                    var cands = new List<ActionCandidate>();
+                    new BuffUpkeepModule(state).AddCandidates(snap, settings, cands);
+                    return cands.Select(c => c.ActionName).ToList();
+                }
+
+                Check(Upkeep(240, "Haste").Count == 1, "MPR1 a buff may spend down to exactly the 20% reserve");
+                Check(Upkeep(239, "Haste").Count == 0, "MPR2 a buff that would dip into the reserve waits");
+                Check(Upkeep(239, "Protect V").Count == 0, "MPR3 no Accession charge is spent on a held buff");
+                Check(Upkeep(50, "Refresh").Count == 1, "MPR4 self Refresh ignores the reserve");
+                Check(Upkeep(50, "Haste", (s, f) => s.Buffs.MpReservePercent = 0).Count == 1, "MPR5 zero disables the reserve");
+                void UseConvert(CurePleaseSettings s, FakeState f) { s.Rdm.Enabled = true; s.Rdm.UseConvert = true; }
+                Check(Upkeep(90, "Haste", UseConvert).Count == 1 && Upkeep(89, "Haste", UseConvert).Count == 0,
+                    "MPR6 with Convert ready only its minimum is held back");
+                Check(Upkeep(90, "Haste", (s, f) => { UseConvert(s, f); f.AbilityRecasts["Convert"] = 60; }).Count == 0,
+                    "MPR7 the full reserve returns while Convert is on recast");
+
+                var assignments = new PlayerBuffAssignments();
+                assignments.SetSpell("Ally", "Haste", true);
+                var allyState = new FakeState();
+                allyState.SpellMpCosts["Haste"] = 40;
+                GameSnapshot allySnap = SchSnapshot(new short[0], 239, 1000, mainJob: 5);
+                allySnap.PartyMembers = new List<PartyMemberState>
+                {
+                    new PartyMemberState { Name = "Ally", Active = true, CurrentHP = 1000, CurrentHPP = 100 },
+                };
+                var allyCands = new List<ActionCandidate>();
+                var allyModule = new PlayerBuffModule(allyState, assignments);
+                allyModule.AddCandidates(allySnap, new CurePleaseSettings(), allyCands);
+                int held = allyCands.Count;
+                allySnap.Player.MP = 240;
+                allyModule.AddCandidates(allySnap, new CurePleaseSettings(), allyCands);
+                Check(held == 0 && allyCands.Count == 1, "MPR8 per-player buffs keep the reserve too");
             }
 
             // --- SB: tier fallback never selects a disabled cure ---

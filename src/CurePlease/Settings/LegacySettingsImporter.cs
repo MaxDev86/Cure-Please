@@ -467,6 +467,11 @@ namespace CurePlease.Settings
                 result.Warnings.Add("convertMP: legacy used an absolute MP threshold — configure Rdm.ConvertMpBelowPercent (%) instead.");
             }
 
+            if (GetUInt(values, "mpMinCastValue", ref mapped) > 0)
+            {
+                result.Warnings.Add("mpMinCastValue: legacy used an absolute MP floor that also stopped cures — configure Buffs.MpReservePercent (%), which holds back buffs only.");
+            }
+
             settings.Rdm.Enabled = settings.Rdm.UseComposure || settings.Rdm.UseConvert;
 
             // Accession: legacy split it per feature. accessionProShell maps to

@@ -181,6 +181,7 @@ namespace CurePlease.Core.Modules
                     ActionName = spell.Name[0],
                     TargetName = member.Name,
                     IsEmergency = hpp <= settings.Cures.IntentEmergencyHpPercent,
+                    IsSeriousCure = hpp <= settings.Cures.SeriousHpPercent,
                     Description = string.Format("{0} -> {1} ({2}% HP, ~{3} missing)",
                         spell.Name[0], member.Name, hpp, hpLoss),
                 };
@@ -219,6 +220,7 @@ namespace CurePlease.Core.Modules
                             ActionName = spell.Name[0],
                             TargetName = pl.Name,
                             IsEmergency = pl.HPP <= settings.Cures.IntentEmergencyHpPercent,
+                            IsSeriousCure = pl.HPP <= settings.Cures.SeriousHpPercent,
                             Description = string.Format("{0} -> self ({1}% HP)", spell.Name[0], pl.HPP),
                         };
                         TrackSelfCure(cureCandidate, pl.HP, hpLoss);

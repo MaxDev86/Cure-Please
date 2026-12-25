@@ -80,6 +80,15 @@ namespace CurePlease.Core
         /// </summary>
         public bool IsEmergency { get; set; }
 
+        /// <summary>Cure covering a member at/below CureSettings.SeriousHpPercent; minor removals wait for it.</summary>
+        public bool IsSeriousCure { get; set; }
+
+        /// <summary>Minor debuff removal (or its prep JA) that waits while a serious cure is available.</summary>
+        public bool YieldsToSeriousCure { get; set; }
+
+        /// <summary>Convert: goes before every non-emergency action except Doom removal.</summary>
+        public bool IsMpRecovery { get; set; }
+
         /// <summary>Debuff this action is intended to remove (0 = not a removal).</summary>
         public StatusEffect RemovalBuff { get; set; }
 
@@ -638,6 +647,7 @@ namespace CurePlease.Core
             if (_modules.OfType<BardModule>().Any(m => m.IsPartyRotationActive))
             {
                 candidates.RemoveAll(c => c.OwnerModule == "Cures" || c.OwnerModule == "Curaga"
+                    || c.IsMpRecovery // needs a self-cure right after, which the rotation blocks
                     || (!c.IsJobAbility
                         && (c.ActionName.StartsWith("Cure", StringComparison.OrdinalIgnoreCase)
                             || c.ActionName.StartsWith("Cura", StringComparison.OrdinalIgnoreCase))));

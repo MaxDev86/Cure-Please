@@ -10,8 +10,9 @@ namespace CurePlease.Core.Modules
     ///  - Composure is presence-based off the player's own buffs and MAIN JOB ONLY
     ///    in-game (a RDM sub job never has it);
     ///  - Convert (swap HP and MP) fires when MPP drops to the configured percent,
-    ///    works from a sub job, and never fires while weakened or when current MP
-    ///    would become HP at or below the configured emergency-HP threshold.
+    ///    works from a sub job, and never fires while weakened. Current MP becomes
+    ///    current HP, so a swap landing in emergency HP is allowed only from healthy
+    ///    HP, with the configured minimum left, and with a self-cure ready to follow.
     /// Verified like the other JA modules (see SchModule).
     /// </summary>
     public sealed class RdmModule : IDecisionModule
@@ -54,15 +55,10 @@ namespace CurePlease.Core.Modules
                 return;
             }
 
-            // Convert first: at single-digit MP nothing else matters. Current MP
-            // becomes current HP, so do not convert into an emergency HP state.
-            bool convertLeavesSafeHp = pl.HP > 0 && pl.HPMax > 0 && pl.MP > 0
-                && (ulong)pl.MP * 100 > (ulong)pl.HPMax * settings.Cures.IntentEmergencyHpPercent;
-            if (rdm.UseConvert
-                && pl.MPP <= rdm.ConvertMpBelowPercent
-                && convertLeavesSafeHp
-                && !pl.HasBuff(StatusEffect.Weakness)
-                && Ready("Convert"))
+            if (pl.MPP <= rdm.ConvertMpBelowPercent
+                && ConvertAvailable(_state, snapshot, settings)
+                && Ready("Convert")
+                && ConvertIsSafe(pl, settings, out bool needsSelfCure))
             {
                 candidates.Add(new ActionCandidate
                 {
@@ -71,6 +67,9 @@ namespace CurePlease.Core.Modules
                     ActionName = "Convert",
                     TargetName = "<me>",
                     IsJobAbility = true,
+                    IsMpRecovery = true,
+                    // Drops Convert while that cure cannot be sent (silence, suspension, quarantine).
+                    PrepForTarget = needsSelfCure ? pl.Name : null,
                     Description = "Convert (rdm JA, " + pl.MPP + "% MP)",
                 });
             }
@@ -89,6 +88,57 @@ namespace CurePlease.Core.Modules
                     Description = "Composure (rdm JA)",
                 });
             }
+        }
+
+        /// <summary>
+        /// True when Convert is enabled, off recast, and a self-cure could follow it.
+        /// Ignores current HP/MP; the MP reserve uses this to let buffs spend toward Convert.
+        /// </summary>
+        internal static bool ConvertAvailable(GameStateService state, GameSnapshot snapshot, CurePleaseSettings settings)
+        {
+            PlayerState pl = snapshot.Player;
+            bool inParty = false;
+            foreach (PartyMemberState member in snapshot.PartyMembers)
+            {
+                inParty |= member.Active && member.Name.Equals(pl.Name, StringComparison.OrdinalIgnoreCase);
+            }
+
+            return settings.Rdm.Enabled && settings.Rdm.UseConvert
+                && (pl.MainJob == JobRedMage || pl.SubJob == JobRedMage)
+                && settings.Cures.Enabled
+                && (inParty
+                    ? snapshot.PartyMemberSelections.IsEnabled(pl.Name)
+                    : settings.General.EnableOutOfPartyHealing)
+                && !pl.HasBuff(StatusEffect.Weakness)
+                && state.HasAbility("Convert")
+                && state.GetAbilityRecast("Convert") == 0;
+        }
+
+        /// <summary>Convert swaps the pools: current MP becomes HP and current HP becomes MP.</summary>
+        private bool ConvertIsSafe(PlayerState pl, CurePleaseSettings settings, out bool needsSelfCure)
+        {
+            needsSelfCure = false;
+            if (pl.HP == 0 || pl.HPMax == 0 || pl.MP == 0)
+            {
+                return false;
+            }
+
+            if ((ulong)pl.MP * 100 > (ulong)pl.HPMax * settings.Cures.IntentEmergencyHpPercent)
+            {
+                return true;
+            }
+
+            needsSelfCure = true;
+            if (pl.HPP <= settings.Cures.IntentEmergencyHpPercent
+                || pl.MP < settings.Rdm.ConvertMinimumHp
+                || pl.IsMoving)
+            {
+                return false;
+            }
+
+            uint hpLoss = pl.HPMax > pl.MP ? pl.HPMax - pl.MP : 0;
+            return SpellBook.ResolveTier(_state, SpellBook.CureTierNames, settings.Cures.Tiers,
+                hpLoss, pl.HP, settings.Cures.Undercure, settings.Cures.Overcure) != null;
         }
 
         public void OnActionExecuted(ActionCandidate candidate, CastResult result)

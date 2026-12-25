@@ -207,6 +207,7 @@ namespace CurePlease.Core.Modules
 
             injured = coveredInjured;
             bool isEmergency = critical.Count > 0;
+            bool isSerious = injured.Any(m => CureModule.HppFor(pl, m) <= settings.Cures.SeriousHpPercent);
             double emergencyScore = score;
             double routineScore = isEmergency ? ScoreFor(injured) : score;
             uint hpLoss = isEmergency
@@ -251,6 +252,7 @@ namespace CurePlease.Core.Modules
                             ActionName = cureSpell.Name[0],
                             TargetName = center.Name,
                             IsEmergency = cureIsEmergency,
+                            IsSeriousCure = isSerious,
                             Description = string.Format("{0} -> {1} (Accession, +{2} injured)",
                                 cureSpell.Name[0], center.Name, injured.Count - 1),
                         });
@@ -309,6 +311,7 @@ namespace CurePlease.Core.Modules
                 ActionName = spell.Name[0],
                 TargetName = center.Name,
                 IsEmergency = curagaIsEmergency,
+                IsSeriousCure = isSerious,
                 Description = string.Format("{0} -> {1} (+{2} injured)", spell.Name[0], center.Name, injured.Count - 1),
             });
         }
