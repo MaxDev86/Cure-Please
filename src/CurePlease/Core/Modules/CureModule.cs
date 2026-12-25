@@ -71,21 +71,6 @@ namespace CurePlease.Core.Modules
             string monitored = snapshot.MonitoredName ?? string.Empty;
             _pendingSelfCure = null;
 
-            // Cure V/VI are not Accession-compatible: while the buff is up, resolve
-            // from Cure IV down so any cure the engine picks spreads to the party
-            // instead of wasting the stratagem on a single target.
-            bool accessionUp = pl.HasBuff(StatusEffect.Accession);
-            EliteAPI.ISpell ResolveCure(uint hpLoss, uint mp, bool overcure)
-            {
-                return accessionUp
-                    ? SpellBook.ResolveTier(_state, SpellBook.AccessionCureTierNames,
-                        SpellBook.AccessionCureTiers(settings.Cures.Tiers), hpLoss, mp,
-                        settings.Cures.Undercure, overcure)
-                    : SpellBook.ResolveTier(_state, SpellBook.CureTierNames,
-                        settings.Cures.Tiers, hpLoss, mp,
-                        settings.Cures.Undercure, overcure);
-            }
-
             int cureCandidates = 0;
             double bestCureScore = 0;
             bool bestCureQualifiesForRapture = false;
@@ -127,13 +112,7 @@ namespace CurePlease.Core.Modules
                                    && member.Name.Equals(monitored, StringComparison.OrdinalIgnoreCase);
                 bool isHighPriority = ContainsName(settings.Priorities.HighPriorityMembers, member.Name);
 
-                byte threshold = isMonitored
-                    ? settings.Cures.MonitoredCurePercentage
-                    : isHighPriority
-                        ? settings.Cures.PriorityCurePercentage
-                        : settings.Cures.CurePercentage;
-
-                if (hpp > threshold)
+                if (hpp > ThresholdFor(snapshot, settings, member.Name))
                 {
                     continue;
                 }
@@ -143,9 +122,8 @@ namespace CurePlease.Core.Modules
                     continue;
                 }
 
-                EliteAPI.ISpell spell = ResolveCure(
-                    hpLoss, pl.MP,
-                    settings.Cures.Overcure && (!settings.Cures.OvercureOnHighPriority || isHighPriority));
+                EliteAPI.ISpell spell = ResolveCure(_state, pl, settings, hpLoss, pl.MP,
+                    OvercureAllowed(settings, member.Name));
 
                 if (spell == null)
                 {
@@ -199,7 +177,7 @@ namespace CurePlease.Core.Modules
                 if (pl.HPP <= settings.Cures.MonitoredCurePercentage)
                 {
                     uint hpLoss = SelfHpLossFor(pl, pl.HPP <= settings.Cures.IntentEmergencyHpPercent);
-                    EliteAPI.ISpell spell = ResolveCure(hpLoss, pl.MP, settings.Cures.Overcure);
+                    EliteAPI.ISpell spell = ResolveCure(_state, pl, settings, hpLoss, pl.MP, settings.Cures.Overcure);
 
                     if (spell != null)
                     {
@@ -398,6 +376,66 @@ namespace CurePlease.Core.Modules
             return member.Name.Equals(pl.Name, StringComparison.OrdinalIgnoreCase)
                 ? (byte)Math.Min(pl.HPP, 100)
                 : member.CurrentHPP;
+        }
+
+        /// <summary>
+        /// The HPP at or below which this module cures the PL. False when it never would
+        /// (healing off, PL unticked, or out-of-party healing off).
+        /// </summary>
+        internal static bool TryGetSelfCureThreshold(GameSnapshot snapshot, CurePleaseSettings settings, out byte threshold)
+        {
+            string self = snapshot.Player.Name;
+            bool inParty = IsInParty(snapshot, self);
+            threshold = inParty ? ThresholdFor(snapshot, settings, self) : settings.Cures.MonitoredCurePercentage;
+            return settings.Cures.Enabled
+                && (inParty ? snapshot.PartyMemberSelections.IsEnabled(self) : settings.General.EnableOutOfPartyHealing);
+        }
+
+        /// <summary>True when the PL would be offered a self-cure at the given HP and MP (used before Convert).</summary>
+        internal static bool WouldCureSelfAt(GameStateService state, GameSnapshot snapshot, CurePleaseSettings settings,
+            uint hp, uint mp)
+        {
+            PlayerState pl = snapshot.Player;
+            if (pl.HPMax == 0 || !TryGetSelfCureThreshold(snapshot, settings, out byte threshold)
+                || (ulong)hp * 100 > (ulong)pl.HPMax * threshold)
+            {
+                return false;
+            }
+
+            bool overcure = IsInParty(snapshot, pl.Name) ? OvercureAllowed(settings, pl.Name) : settings.Cures.Overcure;
+            return ResolveCure(state, pl, settings, pl.HPMax > hp ? pl.HPMax - hp : 0, mp, overcure) != null;
+        }
+
+        private static byte ThresholdFor(GameSnapshot snapshot, CurePleaseSettings settings, string name)
+        {
+            return name.Equals(snapshot.MonitoredName, StringComparison.OrdinalIgnoreCase)
+                ? settings.Cures.MonitoredCurePercentage
+                : ContainsName(settings.Priorities.HighPriorityMembers, name)
+                    ? settings.Cures.PriorityCurePercentage
+                    : settings.Cures.CurePercentage;
+        }
+
+        private static bool OvercureAllowed(CurePleaseSettings settings, string name)
+        {
+            return settings.Cures.Overcure
+                && (!settings.Cures.OvercureOnHighPriority || ContainsName(settings.Priorities.HighPriorityMembers, name));
+        }
+
+        /// <summary>
+        /// Cure V/VI are not Accession-compatible: while the buff is up, resolve
+        /// from Cure IV down so any cure the engine picks spreads to the party
+        /// instead of wasting the stratagem on a single target.
+        /// </summary>
+        private static EliteAPI.ISpell ResolveCure(GameStateService state, PlayerState pl, CurePleaseSettings settings,
+            uint hpLoss, uint mp, bool overcure)
+        {
+            return pl.HasBuff(StatusEffect.Accession)
+                ? SpellBook.ResolveTier(state, SpellBook.AccessionCureTierNames,
+                    SpellBook.AccessionCureTiers(settings.Cures.Tiers), hpLoss, mp,
+                    settings.Cures.Undercure, overcure)
+                : SpellBook.ResolveTier(state, SpellBook.CureTierNames,
+                    settings.Cures.Tiers, hpLoss, mp,
+                    settings.Cures.Undercure, overcure);
         }
 
         /// <summary>Self uses actual HPMax-HP, avoiding HPP rounding and cure-set/idle-set HP swings.</summary>

@@ -4725,6 +4725,40 @@ namespace BardTest
                 Check(Offer((s, c, f) => f.SpellRecasts[100] = 30).Count == 0, "CV2g no risky Convert without a ready cure");
                 Check(Offer((s, c, f) => c.General.EnableOutOfPartyHealing = false).Count == 0,
                     "CV2h no Convert when the PL would not be cured");
+
+                // 150 MP becomes 150/1800 HP = 8.33%.
+                Check(Offer((s, c, f) => c.Cures.MonitoredCurePercentage = 0).Count == 0
+                      && Offer((s, c, f) => c.Cures.MonitoredCurePercentage = 8).Count == 0
+                      && Offer((s, c, f) => c.Cures.MonitoredCurePercentage = 9).Count == 1,
+                    "CV2i no risky Convert when the swap lands above the self-cure threshold");
+                Check(Offer((s, c, f) => { c.Cures.MonitoredCurePercentage = 0; s.Player.MP = 460; }).Count == 1,
+                    "CV2j a swap above emergency HP does not need the self-cure threshold");
+
+                void InParty(GameSnapshot s) => s.PartyMembers = new List<PartyMemberState>
+                {
+                    new PartyMemberState { Name = s.Player.Name, Active = true, CurrentHP = 1800, CurrentHPP = 100 },
+                };
+                Check(Offer((s, c, f) => { InParty(s); c.Cures.CurePercentage = 0; }).Count == 0
+                      && Offer((s, c, f) => { InParty(s); c.Cures.MonitoredCurePercentage = 0; }).Count == 1,
+                    "CV2k in a party the PL's own cure threshold applies");
+                Check(Offer((s, c, f) =>
+                      {
+                          InParty(s);
+                          c.Cures.CurePercentage = 0;
+                          c.Priorities.HighPriorityMembers = new List<string> { s.Player.Name };
+                      }).Count == 1,
+                    "CV2l a high-priority PL uses the priority threshold");
+                Check(Offer((s, c, f) =>
+                      {
+                          InParty(s);
+                          c.Cures.Undercure = false;
+                          c.Cures.Overcure = true;
+                          c.Cures.OvercureOnHighPriority = true;
+                          c.Cures.Tiers[0].MinimumHpLoss = 9000; // only overcure could reach Cure VI
+                          for (int i = 1; i < c.Cures.Tiers.Count; i++) { c.Cures.Tiers[i].Enabled = i == 1; }
+                          f.SpellRecasts[f.FindSpell("Cure V").Index] = 30;
+                      }).Count == 0,
+                    "CV2m Convert does not count on an overcure the PL would not get");
             }
 
             // --- CV3: Convert and serious cures in arbitration ---
@@ -4817,6 +4851,8 @@ namespace BardTest
                     "MPR6 with Convert ready only its minimum is held back");
                 Check(Upkeep(90, "Haste", (s, f) => { UseConvert(s, f); f.AbilityRecasts["Convert"] = 60; }).Count == 0,
                     "MPR7 the full reserve returns while Convert is on recast");
+                Check(Upkeep(90, "Haste", (s, f) => { UseConvert(s, f); s.Cures.MonitoredCurePercentage = 0; }).Count == 0,
+                    "MPR9 the full reserve stays when the self-cure threshold would block Convert");
 
                 var assignments = new PlayerBuffAssignments();
                 assignments.SetSpell("Ally", "Haste", true);

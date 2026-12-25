@@ -58,7 +58,7 @@ namespace CurePlease.Core.Modules
             if (pl.MPP <= rdm.ConvertMpBelowPercent
                 && ConvertAvailable(_state, snapshot, settings)
                 && Ready("Convert")
-                && ConvertIsSafe(pl, settings, out bool needsSelfCure))
+                && ConvertIsSafe(snapshot, settings, out bool needsSelfCure))
             {
                 candidates.Add(new ActionCandidate
                 {
@@ -97,26 +97,18 @@ namespace CurePlease.Core.Modules
         internal static bool ConvertAvailable(GameStateService state, GameSnapshot snapshot, CurePleaseSettings settings)
         {
             PlayerState pl = snapshot.Player;
-            bool inParty = false;
-            foreach (PartyMemberState member in snapshot.PartyMembers)
-            {
-                inParty |= member.Active && member.Name.Equals(pl.Name, StringComparison.OrdinalIgnoreCase);
-            }
-
             return settings.Rdm.Enabled && settings.Rdm.UseConvert
                 && (pl.MainJob == JobRedMage || pl.SubJob == JobRedMage)
-                && settings.Cures.Enabled
-                && (inParty
-                    ? snapshot.PartyMemberSelections.IsEnabled(pl.Name)
-                    : settings.General.EnableOutOfPartyHealing)
+                && CureModule.TryGetSelfCureThreshold(snapshot, settings, out _)
                 && !pl.HasBuff(StatusEffect.Weakness)
                 && state.HasAbility("Convert")
                 && state.GetAbilityRecast("Convert") == 0;
         }
 
         /// <summary>Convert swaps the pools: current MP becomes HP and current HP becomes MP.</summary>
-        private bool ConvertIsSafe(PlayerState pl, CurePleaseSettings settings, out bool needsSelfCure)
+        private bool ConvertIsSafe(GameSnapshot snapshot, CurePleaseSettings settings, out bool needsSelfCure)
         {
+            PlayerState pl = snapshot.Player;
             needsSelfCure = false;
             if (pl.HP == 0 || pl.HPMax == 0 || pl.MP == 0)
             {
@@ -136,9 +128,7 @@ namespace CurePlease.Core.Modules
                 return false;
             }
 
-            uint hpLoss = pl.HPMax > pl.MP ? pl.HPMax - pl.MP : 0;
-            return SpellBook.ResolveTier(_state, SpellBook.CureTierNames, settings.Cures.Tiers,
-                hpLoss, pl.HP, settings.Cures.Undercure, settings.Cures.Overcure) != null;
+            return CureModule.WouldCureSelfAt(_state, snapshot, settings, hp: pl.MP, mp: pl.HP);
         }
 
         public void OnActionExecuted(ActionCandidate candidate, CastResult result)
