@@ -2430,7 +2430,7 @@ namespace BardTest
                 state.NextSnapshot = injured;
                 state.SpellRecasts[100] = 12;
                 Check(SpinUntil(() => logs.Any(l => l.Contains("PL needs a cure but none is eligible")
-                        && l.Contains("threshold=") && l.Contains("Cure VI=recast 12s")), 1500),
+                        && l.Contains("threshold=") && l.Contains("Cure VI=recast 12 raw")), 1500),
                     "S24f missing-cure diagnostics expose thresholds and per-tier recasts");
                 engine.StopAsync().GetAwaiter().GetResult();
             }

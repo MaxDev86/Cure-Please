@@ -1081,7 +1081,7 @@ namespace CurePlease.Core
                 + " [" + targetState + "]; PL server id=" + pl.ServerId + ", status=" + pl.EntityStatus
                 + ", XYZ=(" + pl.X.ToString("0.00") + ", " + pl.Y.ToString("0.00") + ", " + pl.Z.ToString("0.00") + ")"
                 + ", HP=" + pl.HP + "/" + pl.HPMax + ", MP=" + pl.MP + ", recast=" + recast
-                + "s, moving=" + moving + ", stationary=" + stationary
+                + (action.IsJobAbility ? "s" : " raw") + ", moving=" + moving + ", stationary=" + stationary
                 + "; command acknowledged=" + result.CommandAcknowledged
                 + ", action event=" + result.ActionEventObserved
                 + "; addon=" + addonState + ", last packet=" + lastPacket);
@@ -1125,7 +1125,7 @@ namespace CurePlease.Core
                     : pl.MP < spell.MPCost
                         ? "MP " + pl.MP + "/" + spell.MPCost
                         : _state.GetSpellRecast(spell.Index) > 0
-                            ? "recast " + _state.GetSpellRecast(spell.Index) + "s"
+                            ? "recast " + _state.GetSpellRecast(spell.Index) + " raw"
                             : "ready";
                 readiness.Add(name + "=" + state);
             }
@@ -1262,7 +1262,7 @@ namespace CurePlease.Core
             }
 
             int recast = _state.GetSpellRecast(spell.Index);
-            return recast > 0 ? "spell is on recast (" + recast + "s)"
+            return recast > 0 ? "spell is on recast (client counter " + recast + ")"
                 : "no eligible candidate after state/capability filters (target HP=" + member.CurrentHPP + "%)";
         }
 

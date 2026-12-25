@@ -1182,6 +1182,10 @@ namespace CurePlease.Core
             }
         }
 
+        /// <summary>
+        /// Raw client spell-recast counter; 0 when ready, -1 when detached or unreadable.
+        /// The counter's unit is not confirmed, so callers must only use it for readiness.
+        /// </summary>
         public virtual int GetSpellRecast(int spellIndex)
         {
             if (_pl == null)
@@ -1199,6 +1203,7 @@ namespace CurePlease.Core
             }
         }
 
+        private const int MaxContainerSlots = 80;
         private HashSet<int> _ownedItemIds;
         private DateTime _ownedItemsScannedUtc = DateTime.MinValue;
 
@@ -1206,7 +1211,7 @@ namespace CurePlease.Core
         /// Item ids owned across the portable containers (inventory, satchel, sack, case,
         /// wardrobes 1-8). Used for gear detection as a fallback when the equipment table
         /// (see <see cref="GetEquippedItemIds"/>) is unavailable. Cached for 30 s —
-        /// scans are ~1300 slots.
+        /// scans cover at most 960 slots.
         /// </summary>
         public virtual IReadOnlyCollection<int> GetOwnedItemIds()
         {
@@ -1241,10 +1246,18 @@ namespace CurePlease.Core
             {
                 try
                 {
-                    int count = _pl.Inventory.GetContainerCount(container);
-                    for (int i = 0; i < count; i++)
+                    int capacity = _pl.Inventory.GetContainerMaxCount(container);
+                    if (capacity <= 0 && _pl.Inventory.GetContainerCount(container) <= 0)
                     {
-                        EliteAPI.InventoryItem item = _pl.Inventory.GetContainerItem(container, i);
+                        continue;
+                    }
+
+                    // The native capacity anchor can be unavailable while LuaCore bag reads still work.
+                    int lastSlot = capacity > 0 ? Math.Min(MaxContainerSlots, capacity) : MaxContainerSlots;
+                    // Items can sit in any slot, so the item count says nothing about the last one used.
+                    for (int slot = 1; slot <= lastSlot; slot++)
+                    {
+                        EliteAPI.InventoryItem item = _pl.Inventory.GetContainerItem(container, slot);
                         if (item != null && item.Id != 0)
                         {
                             ids.Add((int)item.Id);
