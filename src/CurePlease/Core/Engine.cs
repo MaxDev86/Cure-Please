@@ -45,6 +45,12 @@ namespace CurePlease.Core
         /// <summary>For prep JAs: the spell the buff is intended for (empty = not fixed at prep time).</summary>
         public string PrepForSpell { get; set; }
 
+        /// <summary>
+        /// For prep JAs whose follow-up spell is already planned: that spell's target
+        /// (null = no planned spell). The prep is dropped while that spell cannot be sent.
+        /// </summary>
+        public string PrepForTarget { get; set; }
+
         public Guid PlanId { get; set; }
         public int StepId { get; set; } = -1;
         public Guid AttemptId { get; set; }
@@ -68,8 +74,8 @@ namespace CurePlease.Core
         public string RelatedTargetName { get; set; }
 
         /// <summary>
-        /// Life-or-death candidate (cure target at/below CureSettings.IntentEmergencyHpPercent):
-        /// wins arbitration over non-emergency actions and may consume another module's
+        /// Life-or-death candidate (single cure target or Curaga cluster covering a member at/below
+        /// CureSettings.IntentEmergencyHpPercent): wins arbitration over non-emergency actions and may consume another module's
         /// claimed stratagem buff — the claim owner re-preps.
         /// </summary>
         public bool IsEmergency { get; set; }
@@ -168,6 +174,7 @@ namespace CurePlease.Core
         private DateTime _lastMovementDeferralLogUtc = DateTime.MinValue;
         private DateTime _lastIncapacitationLogUtc = DateTime.MinValue;
         private DateTime _lastMissingCureLogUtc = DateTime.MinValue;
+        private DateTime _lastCuragaDeferralLogUtc = DateTime.MinValue;
         private readonly Dictionary<string, DateTime> _targetValidationLogs =
             new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private static readonly TimeSpan TargetValidationLogInterval = TimeSpan.FromSeconds(15);
@@ -643,7 +650,7 @@ namespace CurePlease.Core
             if (spellsLocked || abilitiesLocked)
             {
                 candidates.RemoveAll(c =>
-                    (spellsLocked && !c.IsJobAbility && c.Category != ActionCategory.Item)
+                    (spellsLocked && (!c.IsJobAbility && c.Category != ActionCategory.Item || c.PrepForTarget != null))
                     || (abilitiesLocked && c.IsJobAbility));
             }
 
@@ -675,6 +682,20 @@ namespace CurePlease.Core
             }
 
             ActionCandidate best = PlActionPriority.SelectBest(settings, candidates);
+            ActionCandidate deferredCuraga = candidates.FirstOrDefault(
+                c => c.Category == ActionCategory.Curaga && !ReferenceEquals(c, best));
+            if (best.IsEmergency && deferredCuraga != null
+                && DateTime.UtcNow - _lastCuragaDeferralLogUtc >= TargetValidationLogInterval)
+            {
+                _lastCuragaDeferralLogUtc = DateTime.UtcNow;
+                RaiseLog("Curaga candidate "
+                    + (deferredCuraga.IsEmergency ? "outscored by" : "suppressed by")
+                    + " an emergency action: " + deferredCuraga.Description
+                    + " (score=" + deferredCuraga.Score.ToString("0.0")
+                    + ", emergency=" + deferredCuraga.IsEmergency + "); selected="
+                    + best.Description + " (score=" + best.Score.ToString("0.0") + ").");
+            }
+
             bool isSpell = !best.IsJobAbility && best.Category != ActionCategory.Item;
             if (isSpell && snapshot.Player.IsMoving)
             {
@@ -754,7 +775,9 @@ namespace CurePlease.Core
             }
 
             _spellCircuitBreaker.Observe(snapshot, best, result);
-            _unresolvedEmergency = result.Outcome == CastOutcome.Unknown && best.IsEmergency ? best : null;
+            _unresolvedEmergency = result.Outcome == CastOutcome.Unknown && best.IsEmergency && !best.IsJobAbility
+                ? best
+                : null;
 
             if (result.Succeeded && best.IsJobAbility && best.PrepBuff != 0)
             {

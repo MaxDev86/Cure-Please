@@ -107,7 +107,9 @@ namespace CurePlease
             CureModule cures = new CureModule(_state);
             cures.Log += message => Dispatcher.BeginInvoke(new Action(() => AppendLog(message)));
             _engine.RegisterModule(cures);
-            _engine.RegisterModule(new CuragaModule(_state));
+            CuragaModule curaga = new CuragaModule(_state);
+            curaga.Log += message => Dispatcher.BeginInvoke(new Action(() => AppendLog(message)));
+            _engine.RegisterModule(curaga);
             DebuffModule debuffs = new DebuffModule(_state);
             debuffs.Log += message => Dispatcher.BeginInvoke(new Action(() => AppendLog(message)));
             _engine.RegisterModule(debuffs);

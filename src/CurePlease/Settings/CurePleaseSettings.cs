@@ -215,7 +215,7 @@ namespace CurePlease.Settings
         /// <summary>Base weight per point of (deficit / potency) ratio for cures.</summary>
         public double CureWeight { get; set; } = 100.0;
 
-        /// <summary>Base score for a Curaga that meets its member count.</summary>
+        /// <summary>Weight for a Curaga cluster's urgency; each member counts at their own priority, with a capped coverage bonus.</summary>
         public double CuragaWeight { get; set; } = 80.0;
 
         /// <summary>Score per debuff removal, multiplied by severity (0..1).</summary>
