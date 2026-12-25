@@ -113,7 +113,7 @@ namespace CurePlease.Core.Modules
         {
             PlayerState pl = snapshot.Player;
             needsSelfCure = false;
-            if (pl.HP == 0 || pl.HPMax == 0 || pl.MP == 0)
+            if (pl.HP == 0 || pl.HPMax == 0 || pl.MP == 0 || pl.MP < settings.Rdm.ConvertMinimumHp)
             {
                 return false;
             }
@@ -124,9 +124,7 @@ namespace CurePlease.Core.Modules
             }
 
             needsSelfCure = true;
-            if (pl.HPP <= settings.Cures.IntentEmergencyHpPercent
-                || pl.MP < settings.Rdm.ConvertMinimumHp
-                || pl.IsMoving)
+            if (pl.HPP <= settings.Cures.IntentEmergencyHpPercent || pl.IsMoving)
             {
                 return false;
             }

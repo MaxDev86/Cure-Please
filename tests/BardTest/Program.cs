@@ -4733,6 +4733,9 @@ namespace BardTest
                     "CV2i no risky Convert when the swap lands above the self-cure threshold");
                 Check(Offer((s, c, f) => { c.Cures.MonitoredCurePercentage = 0; s.Player.MP = 460; }).Count == 1,
                     "CV2j a swap above emergency HP does not need the self-cure threshold");
+                Check(Offer((s, c, f) => { c.Rdm.ConvertMinimumHp = 500; s.Player.MP = 499; }).Count == 0
+                      && Offer((s, c, f) => { c.Rdm.ConvertMinimumHp = 500; s.Player.MP = 500; }).Count == 1,
+                    "CV2n the minimum HP also applies to a swap above emergency HP");
 
                 void InParty(GameSnapshot s) => s.PartyMembers = new List<PartyMemberState>
                 {
