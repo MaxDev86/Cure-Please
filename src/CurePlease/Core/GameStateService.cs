@@ -1255,6 +1255,7 @@ namespace CurePlease.Core
                     // The native capacity anchor can be unavailable while LuaCore bag reads still work.
                     int lastSlot = capacity > 0 ? Math.Min(MaxContainerSlots, capacity) : MaxContainerSlots;
                     // Items can sit in any slot, so the item count says nothing about the last one used.
+                    // Slot 0 is a placeholder (id 0xFFFF); real items use slots 1 to capacity, inclusive.
                     for (int slot = 1; slot <= lastSlot; slot++)
                     {
                         EliteAPI.InventoryItem item = _pl.Inventory.GetContainerItem(container, slot);
