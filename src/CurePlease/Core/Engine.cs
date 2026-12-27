@@ -1209,6 +1209,14 @@ namespace CurePlease.Core
             }
 
             _lastMissingCureLogUtc = DateTime.UtcNow;
+            string skipReason = _modules.OfType<CureModule>().FirstOrDefault()?.SelfCureSkipReason(pl, settings);
+            if (skipReason != null)
+            {
+                RaiseLog("PL self-cure skipped: HP=" + pl.HP + "/" + pl.HPMax
+                    + " (" + pl.HPP + "%), threshold=" + threshold + "%; " + skipReason + ".");
+                return;
+            }
+
             RaiseLog("PL needs a cure but none is eligible: HP=" + pl.HP + "/" + pl.HPMax
                 + " (" + pl.HPP + "%), threshold=" + threshold + "%, MP=" + pl.MP
                 + "; locks=" + ActiveLocks(pl) + "; cures=" + CureReadiness(pl, settings));

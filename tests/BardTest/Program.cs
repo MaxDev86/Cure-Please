@@ -6100,6 +6100,12 @@ namespace BardTest
                     "CURSELF4b an 88 HP gain against a 500 HP deficit suppresses an immediate repeat: "
                     + string.Join("|", gearLogs));
 
+                string skip = gearModule.SelfCureSkipReason(SelfSnap(1538, 77, 2000, 77).Player, settings);
+                Check(skip != null && skip.Contains("waiting for 50 more damage"),
+                    "CURSELF4b1 the withheld self-cure reports the damage still required: " + skip);
+                Check(gearModule.SelfCureSkipReason(SelfSnap(1588, 10, 2000, 10).Player, settings) == null,
+                    "CURSELF4b1b an emergency never reports a deliberate skip");
+
                 cands = new List<ActionCandidate>();
                 gearModule.AddCandidates(SelfSnap(1588, 10, 2000, 10), settings, cands);
                 Check(cands.Any(c => c.Category == ActionCategory.Cure && c.IsEmergency),
@@ -6115,6 +6121,26 @@ namespace BardTest
                     && cands[0].Description.Contains("~138 missing")
                     && gearLogs.Any(l => l.Contains("138 additional damage") && l.Contains("required 100")),
                     "CURSELF4c2 the next cure uses the learned healing-set deficit instead of idle max HP");
+                Check(gearModule.SelfCureSkipReason(SelfSnap(1450, 72, 2000, 72).Player, settings) == null,
+                    "CURSELF4c3 a castable self-cure reports no skip reason");
+                skip = gearModule.SelfCureSkipReason(SelfSnap(1580, 79, 2000, 79).Player, settings);
+                Check(skip != null && skip.Contains("only about 8 HP") && skip.Contains("1588"),
+                    "CURSELF4c4 a gear-capped deficit reports the healing-set max HP: " + skip);
+
+                // The engine reports the deliberate skip instead of listing every tier as ready.
+                var skipState = new FakeState();
+                var skipService = new SettingsService();
+                skipService.Current.General.TickIntervalMs = 50;
+                var skipEngine = new Engine(skipState, new CastingService(skipState), skipService);
+                skipEngine.RegisterModule(new CureModule(skipState));
+                var skipLogs = new List<string>();
+                skipEngine.Log += skipLogs.Add;
+                skipState.NextSnapshot = SelfSnap(5, 50, 10, 50);
+                skipEngine.Start();
+                Check(SpinUntil(() => skipLogs.ToArray().Any(l => l != null && l.Contains("PL self-cure skipped")), 1500)
+                    && !skipLogs.ToArray().Any(l => l != null && l.Contains("none is eligible")),
+                    "CURSELF4c5 the engine log gives the skip reason: " + string.Join("|", skipLogs.ToArray()));
+                skipEngine.StopAsync().GetAwaiter().GetResult();
 
                 var normalState = new FakeState();
                 var normalModule = new CureModule(normalState);

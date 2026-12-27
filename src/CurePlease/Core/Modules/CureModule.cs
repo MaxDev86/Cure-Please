@@ -493,6 +493,50 @@ namespace CurePlease.Core.Modules
             return false;
         }
 
+        /// <summary>
+        /// Explains why a self-cure is deliberately withheld even though the PL's HP% is
+        /// under the threshold (idle gear raises max HP above what a cure can restore).
+        /// Null when nothing is being withheld on purpose. Diagnostic only: never changes state.
+        /// </summary>
+        public string SelfCureSkipReason(PlayerState pl, CurePleaseSettings settings)
+        {
+            if (pl.HPP <= settings.Cures.IntentEmergencyHpPercent)
+            {
+                return null;
+            }
+
+            if (_selfCureNeedsDamage)
+            {
+                uint damage = _selfCureHpAfter > pl.HP ? _selfCureHpAfter - pl.HP : 0;
+                if (damage < _selfCureDamageRequired)
+                {
+                    return "the last self-cure restored little; waiting for "
+                        + (_selfCureDamageRequired - damage) + " more damage";
+                }
+            }
+
+            uint missing = SelfHpLossFor(pl, false);
+            uint minimum = uint.MaxValue;
+            foreach (CureTierSettings tier in pl.HasBuff(StatusEffect.Accession)
+                ? SpellBook.AccessionCureTiers(settings.Cures.Tiers)
+                : settings.Cures.Tiers)
+            {
+                if (tier.Enabled)
+                {
+                    minimum = Math.Min(minimum, (uint)tier.MinimumHpLoss);
+                }
+            }
+
+            if (minimum == uint.MaxValue || missing >= minimum)
+            {
+                return null;
+            }
+
+            return "a cure can restore only about " + missing + " HP"
+                + (missing < DirectHpLoss(pl) ? " (max HP while curing is " + _selfCureHpMax + ")" : string.Empty)
+                + "; the smallest enabled cure needs " + minimum + " missing";
+        }
+
         private static bool ContainsName(List<string> names, string name)
         {
             foreach (string entry in names)
