@@ -93,6 +93,28 @@ Emergency commands log their dispatch-time PL HP, active locks, and every cure t
 readiness. Full incapacitation and an injured PL with no eligible cure also produce
 rate-limited diagnostics instead of silent gaps.
 
+Below the emergency tier, Convert goes before every action except Doom removal. When the
+swap would land in emergency HP it is offered only from healthy HP, while stationary, with
+the configured minimum HP left and a castable self-cure; it is dropped whenever that cure
+could not be sent. Minor removals (severity below 0.80) and their prep abilities wait while
+a cure is available for a member at or below the serious-HP threshold (50% by default).
+PL and per-player buffs may not spend the MP reserve (20% by default); self Refresh is
+exempt, and only Convert's minimum is kept back while Convert is ready.
+
+Curaga still requires its configured number of selected, same-party members below its HP
+threshold within casting range and a 10-yalm AoE cluster. Its score weights each
+covered member's urgency by that member's own monitored/high-priority multiplier. The top
+member counts in full and the others together add at most the group's worst raw urgency, so
+two useful recipients can outscore a single cure but many lightly hurt members cannot
+outrank Doom removal. A cluster covering anyone at or below the emergency-HP threshold
+competes in the emergency tier; there only the emergency members count toward the score,
+and the spell tier is sized from the largest HP loss among them. If only an undersized
+fallback tier is castable, the Curaga is offered as a routine action. Accession preparation
+is never an emergency action, and it is dropped while its follow-up cure is blocked by
+silence, spell suspension, or target quarantine. Rate-limited evaluation logs
+report reachable/in-zone counts, coverage, center, score, and emergency status; emergency
+arbitration logs a deferred Curaga's score alongside the selected action.
+
 CurePlease3.lua remains the only packet decoder. Its `casting4` feed correlates cast
 start/finish/interruption/rejection by caster and spell and includes the raw action
 category and param. Only one completion event is sent; the app also suppresses the

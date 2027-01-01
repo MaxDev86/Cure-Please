@@ -9,7 +9,27 @@ this file carries the narrative. See TODO.md for what is planned but not done.
 Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 .NET 10, driven by FFXI.Memory.
 
-### Priority fixes (uncommitted)
+### Priority fixes
+- Convert now works at its default threshold. A swap into emergency HP is allowed from
+  healthy HP when the PL is still, a self-cure is ready, and the new minimum HP (50)
+  is left. Convert goes before everything except emergency cures and Doom removal.
+- New PL Buff Upkeep MP reserve (20% by default): PL and per-player buffs wait instead of
+  spending the MP cures and removals need. Self Refresh is exempt, only Convert's minimum is
+  kept back while Convert is ready, and songs and Geomancy are unaffected. Legacy
+  `mpMinCastValue` now produces an import warning pointing to it.
+- Minor debuff removals wait while a member at or below 50% HP (configurable) can be cured.
+  Doom, Petrification, Paralysis, Silence, Zombie, and sleep wakes never wait.
+- Updated for FFXI.Memory's corrected inventory semantics: owned-item scans use real
+  container capacities with a safe 80-slot fallback, rather than treating item count as
+  the last occupied slot. Spell-recast diagnostics identify raw client counters instead
+  of presenting them as seconds.
+- Curaga now scores from the combined urgency of covered members, each at their own
+  priority and with a capped coverage bonus, so a valid two-member cluster is not starved
+  by single-target cures and a lightly hurt group does not outrank Doom removal. Clusters
+  covering an emergency-HP member compete in the emergency tier, where only the emergency
+  members set the score and spell tier. Accession prep is never an emergency action and is
+  skipped while its follow-up cure cannot be sent (silence, suspension, quarantine). Rate-limited
+  diagnostics expose injured/covered counts, center, score, and emergency arbitration.
 - Persistent removals now feed both per-character and party-wide aura detection. Three
   reports within 15 seconds suppress that spell/debuff pair across the party for 30
   seconds, preventing encounters such as Zerde from causing an endless Erase cycle.

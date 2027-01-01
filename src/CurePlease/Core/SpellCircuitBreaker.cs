@@ -7,7 +7,8 @@ namespace CurePlease.Core
     /// <summary>
     /// Limits retries when commands produce neither an outgoing-command acknowledgment
     /// nor an action event. Target quarantine does not block other party members, and
-    /// a global spell suspension never blocks job abilities or items.
+    /// a global spell suspension never blocks items or job abilities, except a prep
+    /// ability whose planned follow-up spell is itself blocked.
     /// </summary>
     public sealed class SpellCircuitBreaker
     {
@@ -59,7 +60,7 @@ namespace CurePlease.Core
             {
                 if (now < _spellSuspendedUntilUtc)
                 {
-                    candidates.RemoveAll(IsSpell);
+                    candidates.RemoveAll(NeedsSpell);
                     return;
                 }
 
@@ -78,8 +79,8 @@ namespace CurePlease.Core
                 }
             }
 
-            candidates.RemoveAll(candidate => IsSpell(candidate)
-                && _targets.TryGetValue(TargetKey(snapshot, candidate.TargetName), out TargetFailureState failure)
+            candidates.RemoveAll(candidate => NeedsSpell(candidate)
+                && _targets.TryGetValue(TargetKey(snapshot, candidate.PrepForTarget ?? candidate.TargetName), out TargetFailureState failure)
                 && failure.QuarantinedUntilUtc > now);
         }
 
@@ -189,6 +190,11 @@ namespace CurePlease.Core
         private static bool IsSpell(ActionCandidate candidate)
         {
             return !candidate.IsJobAbility && candidate.Category != ActionCategory.Item;
+        }
+
+        private static bool NeedsSpell(ActionCandidate candidate)
+        {
+            return IsSpell(candidate) || candidate.PrepForTarget != null;
         }
 
         private static string TargetKey(GameSnapshot snapshot, string targetName)

@@ -132,6 +132,8 @@ namespace CurePlease.Core.Modules
                 return;
             }
 
+            uint spendableMp = MpReserve.SpendableForBuffs(_state, snapshot, settings);
+
             bool recheckAfterSettings = _settingsRecheckPending;
             _settingsRecheckPending = false;
             if (recheckAfterSettings)
@@ -164,7 +166,8 @@ namespace CurePlease.Core.Modules
                     continue;
                 }
 
-                EliteAPI.ISpell spell = SpellBook.IsCastable(_state, entry.Spell, pl.MP);
+                EliteAPI.ISpell spell = SpellBook.IsCastable(_state, entry.Spell,
+                    MpReserve.RestoresPlMp(entry.Spell) ? pl.MP : spendableMp);
                 if (spell == null)
                 {
                     continue;
@@ -206,7 +209,7 @@ namespace CurePlease.Core.Modules
                     // (out of range) or a member may have been dispelled mid-cycle.
                     if (settings.Buffs.CoverageRepairEnabled)
                     {
-                        TryOfferCoverageRepair(snapshot, settings, catalog, useAccession, candidates);
+                        TryOfferCoverageRepair(snapshot, settings, catalog, useAccession, spendableMp, candidates);
                     }
                     continue;
                 }
@@ -314,7 +317,7 @@ namespace CurePlease.Core.Modules
         /// Without the addon there is no per-member visibility and no repair.
         /// </summary>
         private void TryOfferCoverageRepair(GameSnapshot snapshot, CurePleaseSettings settings,
-            BuffCatalogEntry catalog, bool useAccession, List<ActionCandidate> candidates)
+            BuffCatalogEntry catalog, bool useAccession, uint spendableMp, List<ActionCandidate> candidates)
         {
             bool isRa = catalog.Group == "Protectra" || catalog.Group == "Shellra"
                 || catalog.Group == "Bar-ra (element)" || catalog.Group == "Bar-ra (status)";
@@ -396,6 +399,11 @@ namespace CurePlease.Core.Modules
                 EliteAPI.ISpell patch = FirstCastable(pl, patchLine);
                 if (patch != null)
                 {
+                    if (patch.MPCost > spendableMp)
+                    {
+                        return; // wait for MP rather than patching with a weaker tier
+                    }
+
                     KeyValuePair<PartyMemberState, float> nearest = missing[0];
                     if (nearest.Value <= SinglePatchRangeYalms
                         && !RecentlyAttemptedSpell(patch.Name[0]))
@@ -453,7 +461,7 @@ namespace CurePlease.Core.Modules
                 return;
             }
 
-            EliteAPI.ISpell selfCast = SpellBook.IsCastable(_state, catalog.Spell, pl.MP);
+            EliteAPI.ISpell selfCast = SpellBook.IsCastable(_state, catalog.Spell, spendableMp);
             if (selfCast != null)
             {
                 candidates.Add(new ActionCandidate

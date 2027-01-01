@@ -76,6 +76,13 @@
                 <TextBlock Text="applies only when a direct PL cure is available; other removals continue (0 disables)"
                            Foreground="Gray" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap"/>
             </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                <TextBlock Text="Minor debuffs wait for cures at or below HP%:" VerticalAlignment="Center"/>
+                <TextBox Text="{Binding Settings.Cures.SeriousHpPercent, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="6,0,0,0"
+                         ToolTip="Doom, Petrification, Paralysis, Silence, Zombie and sleep wakes never wait."/>
+                <TextBlock Text="Poison, Blind, Erase effects and similar wait while such a cure is castable (0 disables)"
+                           Foreground="Gray" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
 
             <!-- Curaga -->
             <TextBlock Text="Curaga" FontWeight="Bold" FontSize="14" Margin="0,18,0,0"/>

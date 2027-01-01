@@ -72,13 +72,23 @@ injury, emergencies, and normal partial cures continue to heal; a missing tier n
 
 ## Test 3 — Curaga (area healing)
 
-1. Turn **Curaga on**: require at least 3 injured members at 70% HP.
-2. Have 3+ members stand near you, all below 70%.
-   **You should see:** Curaga is cast, healing everyone around you.
-3. Now have only 1–2 members hurt. **You should see:** single cures instead —
-   Curaga is saved until enough people need it.
+1. Turn **Curaga on**: require 2 injured members at 75% HP.
+2. Have 2 members stand within 10 yalms of one another, both below 75%.
+   **You should see:** Curaga outscores the competing single cure and heals both.
+3. Have only 1 reachable member below 75%, or separate the 2 injured members so no center
+   covers both. **You should see:** a single cure instead. The rate-limited Curaga log
+   explains the reachable count or best AoE coverage.
+4. Repeat step 2 with both members at or below the emergency-HP threshold.
+   **You should see:** Curaga competes as an emergency action rather than being suppressed
+   merely because a single emergency cure exists. Its evaluation log shows the score and
+   emergency state; if another emergency action wins, a deferral log shows both scores.
+5. Repeat with one monitored or high-priority member in the cluster. **You should see:**
+   that member counts at their configured priority and the other recipient at their own.
+6. Drop only one clustered member below the emergency-HP threshold, leaving the other
+   lightly hurt. **You should see:** a full single cure on the member in danger first.
 
-**Pass:** Curaga fires only when the member count and HP rules are both met.
+**Pass:** valid two-member clusters are not starved by single cures, range/count failures
+remain single-target, and normal or emergency arbitration is visible in the log.
 
 ---
 

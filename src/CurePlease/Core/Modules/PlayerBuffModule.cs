@@ -65,6 +65,7 @@ namespace CurePlease.Core.Modules
             }
 
             string monitored = snapshot.MonitoredName ?? string.Empty;
+            uint spendableMp = MpReserve.SpendableForBuffs(_state, snapshot, settings);
 
             foreach (KeyValuePair<string, string[]> assignment in _assignments.Snapshot())
             {
@@ -130,7 +131,7 @@ namespace CurePlease.Core.Modules
                         continue;
                     }
 
-                    EliteAPI.ISpell spell = SpellBook.IsCastable(_state, catalog.Spell, pl.MP);
+                    EliteAPI.ISpell spell = SpellBook.IsCastable(_state, catalog.Spell, spendableMp);
                     if (spell == null)
                     {
                         continue;
