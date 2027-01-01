@@ -1208,8 +1208,14 @@ namespace CurePlease.Core
                 return;
             }
 
+            CureModule cures = _modules.OfType<CureModule>().FirstOrDefault();
+            if (cures != null && cures.IsSelfCureSettling && pl.HPP > settings.Cures.IntentEmergencyHpPercent)
+            {
+                return; // Resolves itself within moments; not worth a line.
+            }
+
             _lastMissingCureLogUtc = DateTime.UtcNow;
-            string skipReason = _modules.OfType<CureModule>().FirstOrDefault()?.SelfCureSkipReason(pl, settings);
+            string skipReason = cures?.SelfCureSkipReason(pl, settings);
             if (skipReason != null)
             {
                 RaiseLog("PL self-cure skipped: HP=" + pl.HP + "/" + pl.HPMax

@@ -125,7 +125,9 @@ namespace CurePlease
             _engine.RegisterModule(geo);
             _engine.RegisterModule(new SchModule(_state));
             _engine.RegisterModule(new WhmModule(_state));
-            _engine.RegisterModule(new RdmModule(_state));
+            RdmModule rdm = new RdmModule(_state);
+            rdm.Log += message => Dispatcher.BeginInvoke(new Action(() => AppendLog(message)));
+            _engine.RegisterModule(rdm);
 
             // Profiles live next to the exe (<exe>\profiles), app-level UI prefs in
             // <exe>\global_settings.json. Startup: load the default profile; on first

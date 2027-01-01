@@ -36,14 +36,28 @@ namespace CurePlease.Core.Modules
         private uint _selfCureDamageRequired;
         private uint _selfCureHpMax;
 
+        /// <summary>
+        /// How long a finished self-cure may take to show up in the HP we read. Judged too early,
+        /// a good cure looks like it restored nothing and holds back the next one.
+        /// </summary>
+        private static readonly TimeSpan SelfCureSettleWindow = TimeSpan.FromSeconds(2);
+
+        private readonly Func<DateTime> _utcNow;
+        private bool _selfCureSettling;
+        private DateTime _selfCureSettleUntil;
+        private uint _selfCureHpBefore;
+        private uint _selfCureHpPeak;
+        private uint _selfCureHpLoss;
+
         public event Action<string> Log;
 
         /// <summary>JA name -> last execution time (Majesty verify window).</summary>
         private readonly Dictionary<string, DateTime> _jaAttempted = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
-        public CureModule(GameStateService state)
+        public CureModule(GameStateService state, Func<DateTime> utcNow = null)
         {
             _state = state;
+            _utcNow = utcNow ?? (() => DateTime.UtcNow);
         }
 
         public string Name => "Cures";
@@ -53,6 +67,7 @@ namespace CurePlease.Core.Modules
         {
             _jaAttempted.Clear();
             _pendingSelfCure = null;
+            _selfCureSettling = false;
             _selfCureNeedsDamage = false;
             _selfCureHpAfter = 0;
             _selfCureDamageRequired = 0;
@@ -70,6 +85,7 @@ namespace CurePlease.Core.Modules
             PlayerState pl = snapshot.Player;
             string monitored = snapshot.MonitoredName ?? string.Empty;
             _pendingSelfCure = null;
+            SettleSelfCure(pl.HP);
 
             int cureCandidates = 0;
             double bestCureScore = 0;
@@ -312,20 +328,53 @@ namespace CurePlease.Core.Modules
                 _selfCureHpMax = hpMax;
             }
 
-            uint healed = currentHp > _pendingSelfHp ? currentHp - _pendingSelfHp : 0;
-            if ((ulong)healed * 2 < _pendingSelfHpLoss)
+            // Damage taken during the cast must not count against the cure.
+            _selfCureHpBefore = Math.Min(_pendingSelfHp, currentHp);
+            _selfCureHpPeak = currentHp;
+            _selfCureHpLoss = _pendingSelfHpLoss;
+            _selfCureDamageRequired = (uint)Math.Max(100, Math.Ceiling(hpMax * 0.05));
+            _selfCureNeedsDamage = false;
+            _selfCureSettling = true;
+            _selfCureSettleUntil = _utcNow() + SelfCureSettleWindow;
+            SettleSelfCure(currentHp);
+        }
+
+        /// <summary>True while the result of the last self-cure is not visible in the PL's HP yet.</summary>
+        public bool IsSelfCureSettling => _selfCureSettling;
+
+        /// <summary>
+        /// Judges the last self-cure once its result is known: it restored enough, HP reached
+        /// the healing set's maximum, or the HP had its time to update.
+        /// </summary>
+        private void SettleSelfCure(uint currentHp)
+        {
+            if (!_selfCureSettling)
             {
-                _selfCureNeedsDamage = true;
-                _selfCureHpAfter = currentHp;
-                _selfCureDamageRequired = (uint)Math.Max(100, Math.Ceiling(hpMax * 0.05));
-                Log?.Invoke("Cures: self-cure restored " + healed + " HP against a " + _pendingSelfHpLoss
-                    + " HP deficit; waiting for " + _selfCureDamageRequired
-                    + " additional damage before another self-cure.");
+                return;
             }
-            else
+
+            _selfCureHpPeak = Math.Max(_selfCureHpPeak, currentHp);
+            uint healed = _selfCureHpPeak - _selfCureHpBefore;
+            bool restoredEnough = (ulong)healed * 2 >= _selfCureHpLoss;
+            bool hurtAgain = (ulong)currentHp + _selfCureDamageRequired <= _selfCureHpBefore;
+            if (currentHp == 0 || restoredEnough || hurtAgain)
             {
-                _selfCureNeedsDamage = false;
+                _selfCureSettling = false;
+                return;
             }
+
+            bool atHealingSetMax = _selfCureHpMax > 0 && _selfCureHpPeak >= _selfCureHpMax;
+            if (!atHealingSetMax && _utcNow() < _selfCureSettleUntil)
+            {
+                return;
+            }
+
+            _selfCureSettling = false;
+            _selfCureNeedsDamage = true;
+            _selfCureHpAfter = _selfCureHpPeak;
+            Log?.Invoke("Cures: self-cure restored " + healed + " HP against a " + _selfCureHpLoss
+                + " HP deficit; waiting for " + _selfCureDamageRequired
+                + " additional damage before another self-cure.");
         }
 
         /// <summary>
@@ -471,6 +520,11 @@ namespace CurePlease.Core.Modules
 
         private bool SuppressSelfCureUntilDamaged(uint currentHp)
         {
+            if (_selfCureSettling)
+            {
+                return true;
+            }
+
             if (!_selfCureNeedsDamage)
             {
                 return false;

@@ -369,7 +369,9 @@ Setup: party with at least one damaged member; PL attached and started.
     arms the guard. Additional damage below 100 HP or below 5% of the learned in-cast/
     healing-set max HP must not trigger another non-emergency cure; the requirement is
     whichever of those two amounts is greater. Reaching it re-enables curing, while
-    dropping to the emergency HP threshold bypasses the guard immediately.
+    dropping to the emergency HP threshold bypasses the guard immediately. The result
+    is judged only once the PL's HP has updated (up to 2 seconds), so a cure that worked
+    must never be logged as having restored 0 HP.
 24. [MEM/ENG] With pause-on-death off, let the PL die and confirm its job/levels and the
     last good roster remain displayed rather than changing to 0/0 or producing a capability
     audit. Raise and confirm normal decisions resume. If a live player read is temporarily

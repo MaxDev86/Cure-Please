@@ -4696,6 +4696,43 @@ namespace BardTest
                 cands = new List<ActionCandidate>();
                 module.AddCandidates(boundary, settings, cands);
                 Check(cands.Count == 0, "CVh Convert is blocked when max HP is unreadable");
+
+                // The log says why Convert is held, once per reason.
+                List<string> Held(Action<GameSnapshot, CurePleaseSettings, FakeState> tune, int ticks = 3)
+                {
+                    var state = new FakeState();
+                    var held = new CurePleaseSettings();
+                    held.Rdm.Enabled = true;
+                    held.Rdm.UseConvert = true;
+                    held.Rdm.ConvertMpBelowPercent = 80;
+                    held.Rdm.ConvertMinimumHp = 1000;
+                    GameSnapshot low = SchSnapshot(new short[0], mp: 780, mpMax: 1500, mainJob: 5);
+                    low.Player.HP = 1800;
+                    low.Player.HPMax = 1800;
+                    low.Player.MPP = 52;
+                    tune(low, held, state);
+                    var logs = new List<string>();
+                    var rdm = new RdmModule(state);
+                    rdm.Log += logs.Add;
+                    for (int i = 0; i < ticks; i++)
+                    {
+                        rdm.AddCandidates(low, held, new List<ActionCandidate>());
+                        low.Player.MP--;
+                    }
+
+                    return logs;
+                }
+
+                List<string> heldLogs = Held((s, c, f) => { });
+                Check(heldLogs.Count == 1 && heldLogs[0].Contains("would leave 780 HP") && heldLogs[0].Contains("minimum of 1000"),
+                    "CVi the log says once that the minimum HP holds Convert: " + string.Join("|", heldLogs));
+                Check(Held((s, c, f) => s.Player.MPP = 81).Count == 0
+                      && Held((s, c, f) => c.Rdm.UseConvert = false).Count == 0
+                      && Held((s, c, f) => c.Rdm.ConvertMinimumHp = 400).Count == 0,
+                    "CVj nothing is logged above the threshold, when disabled, or when Convert is offered");
+                heldLogs = Held((s, c, f) => { c.Rdm.ConvertMinimumHp = 50; s.Player.MP = 150; s.Player.IsMoving = true; });
+                Check(heldLogs.Count == 1 && heldLogs[0].Contains("moving"),
+                    "CVk the log names movement as the reason: " + string.Join("|", heldLogs));
             }
 
             // --- CV2: default Convert works on a realistic RDM, with a safe recovery ---
@@ -6152,6 +6189,61 @@ namespace BardTest
                 normalModule.AddCandidates(SelfSnap(1500, 75, 2000, 75), settings, cands);
                 Check(cands.Count == 1 && cands[0].ActionName == "Cure III",
                     "CURSELF4d a normal partial cure does not arm the gear-cap guard");
+
+                // --- CURSELF5: the PL's HP updates later than the cast finishes ---
+                DateTime now = new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+                var lateLogs = new List<string>();
+                CureModule CuredButNotVisible(uint hpAtFinish)
+                {
+                    lateLogs.Clear();
+                    var lateState = new FakeState();
+                    var late = new CureModule(lateState, () => now);
+                    late.Log += lateLogs.Add;
+                    var offered = new List<ActionCandidate>();
+                    late.AddCandidates(SelfSnap(1000, 50, 2000, 50), settings, offered);
+                    lateState.NextSnapshot = SelfSnap(hpAtFinish, hpAtFinish / 20, 2000, 50);
+                    CastResult lateResult = Success(offered[0]);
+                    lateResult.MinimumObservedHpMax = 1900;
+                    late.OnActionExecuted(offered[0], lateResult);
+                    return late;
+                }
+
+                bool CuresAt(CureModule late, uint hp, uint hpp)
+                {
+                    var offered = new List<ActionCandidate>();
+                    late.AddCandidates(SelfSnap(hp, hpp, 2000, 50), settings, offered);
+                    return offered.Any(c => c.Category == ActionCategory.Cure);
+                }
+
+                CureModule lateModule = CuredButNotVisible(1000);
+                Check(lateModule.IsSelfCureSettling && !CuresAt(lateModule, 1000, 50) && lateLogs.Count == 0,
+                    "CURSELF5a an unseen cure result is neither judged nor repeated");
+                now += TimeSpan.FromMilliseconds(600);
+                Check(CuresAt(lateModule, 1500, 75) && lateLogs.Count == 0,
+                    "CURSELF5b a late HP update counts as a good cure and the next one is free");
+
+                lateModule = CuredButNotVisible(1000);
+                now += TimeSpan.FromMilliseconds(600);
+                Check(CuresAt(lateModule, 1000, 20), "CURSELF5c an emergency cure does not wait for the HP update");
+
+                lateModule = CuredButNotVisible(1000);
+                now += TimeSpan.FromMilliseconds(600);
+                Check(CuresAt(lateModule, 850, 42) && lateLogs.Count == 0,
+                    "CURSELF5d new damage ends the wait at once");
+
+                lateModule = CuredButNotVisible(1000);
+                now += TimeSpan.FromMilliseconds(600);
+                bool early = CuresAt(lateModule, 1080, 54);
+                now += TimeSpan.FromMilliseconds(1500);
+                Check(!early && !CuresAt(lateModule, 1050, 52)
+                    && lateLogs.Count == 1 && lateLogs[0].Contains("restored 80 HP"),
+                    "CURSELF5e a cure that did little is judged by the best HP seen: " + string.Join("|", lateLogs));
+                Check(CuresAt(lateModule, 980, 49), "CURSELF5f the required damage counts from that HP");
+
+                lateModule = CuredButNotVisible(700);
+                now += TimeSpan.FromMilliseconds(600);
+                Check(CuresAt(lateModule, 1250, 62) && lateLogs.Count == 0,
+                    "CURSELF5g damage taken during the cast does not count against the cure");
             }
 
             // --- AC: cure-side Accession (CuragaModule) ---

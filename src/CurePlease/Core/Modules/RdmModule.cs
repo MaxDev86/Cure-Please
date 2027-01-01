@@ -27,6 +27,14 @@ namespace CurePlease.Core.Modules
         /// <summary>JA name -> last execution time.</summary>
         private readonly Dictionary<string, DateTime> _jaAttempted = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>How long before the same reason for holding Convert is logged again.</summary>
+        private static readonly TimeSpan HeldLogInterval = TimeSpan.FromMinutes(1);
+
+        private readonly Dictionary<string, DateTime> _heldLogged = new Dictionary<string, DateTime>();
+        private string _heldReason;
+
+        public event Action<string> Log;
+
         public RdmModule(GameStateService state)
         {
             _state = state;
@@ -72,6 +80,11 @@ namespace CurePlease.Core.Modules
                     PrepForTarget = needsSelfCure ? pl.Name : null,
                     Description = "Convert (rdm JA, " + pl.MPP + "% MP)",
                 });
+                _heldReason = null;
+            }
+            else
+            {
+                LogConvertHeld(snapshot, settings);
             }
 
             // Composure is main-job only in-game, sub job RDM never has it.
@@ -106,6 +119,79 @@ namespace CurePlease.Core.Modules
                 && !pl.HasBuff(StatusEffect.Impairment)
                 && state.HasAbility("Convert")
                 && state.GetAbilityRecast("Convert") == 0;
+        }
+
+        /// <summary>Says once why Convert does not fire although MP is at or below the threshold.</summary>
+        private void LogConvertHeld(GameSnapshot snapshot, CurePleaseSettings settings)
+        {
+            PlayerState pl = snapshot.Player;
+            if (!settings.Rdm.UseConvert || pl.HP == 0 || pl.HPMax == 0 || pl.MPP > settings.Rdm.ConvertMpBelowPercent)
+            {
+                _heldReason = null;
+                return;
+            }
+
+            string reason = ConvertHeldReason(snapshot, settings, out string detail);
+            if (reason == null || reason == _heldReason)
+            {
+                return;
+            }
+
+            _heldReason = reason;
+            DateTime now = DateTime.UtcNow;
+            if (_heldLogged.TryGetValue(reason, out DateTime logged) && now - logged < HeldLogInterval)
+            {
+                return;
+            }
+
+            _heldLogged[reason] = now;
+            Log?.Invoke("Convert held at " + pl.MPP + "% MP: " + (detail ?? reason) + ".");
+        }
+
+        /// <summary>Mirrors the conditions in <see cref="ConvertAvailable"/> and <see cref="ConvertIsSafe"/>.</summary>
+        private string ConvertHeldReason(GameSnapshot snapshot, CurePleaseSettings settings, out string detail)
+        {
+            PlayerState pl = snapshot.Player;
+            detail = null;
+            if (!_state.HasAbility("Convert"))
+            {
+                return null; // The capability audit reports this.
+            }
+
+            if (pl.HasBuff(StatusEffect.Weakness) || pl.HasBuff(StatusEffect.Amnesia) || pl.HasBuff(StatusEffect.Impairment))
+            {
+                return "the PL is weakened or cannot use job abilities";
+            }
+
+            if (_state.GetAbilityRecast("Convert") != 0)
+            {
+                return "it is on recast";
+            }
+
+            if (!CureModule.TryGetSelfCureThreshold(snapshot, settings, out _))
+            {
+                return "self-cures are off for the PL";
+            }
+
+            if (pl.MP < settings.Rdm.ConvertMinimumHp)
+            {
+                detail = "it would leave " + pl.MP + " HP, below the minimum of " + settings.Rdm.ConvertMinimumHp;
+                return "minimum HP";
+            }
+
+            if (ConvertIsSafe(snapshot, settings, out _))
+            {
+                return null; // Just used; waiting for the recast to show.
+            }
+
+            if (pl.HPP <= settings.Cures.IntentEmergencyHpPercent)
+            {
+                return "the PL is at emergency HP";
+            }
+
+            return pl.IsMoving
+                ? "it would leave emergency HP and the PL is moving"
+                : "it would leave emergency HP and no self-cure is ready";
         }
 
         /// <summary>Convert swaps the pools: current MP becomes HP and current HP becomes MP.</summary>
