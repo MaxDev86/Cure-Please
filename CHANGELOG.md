@@ -9,6 +9,11 @@ this file carries the narrative. See TODO.md for what is planned but not done.
 Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 .NET 10, driven by FFXI.Memory.
 
+### Platform
+- The app is now 64-bit only. It requires the x64 .NET 10 Desktop Runtime instead of the x86
+  one, and a version of FFXI.Memory that supports 64-bit programs. Settings, profiles, and
+  the addon are unchanged.
+
 ### Priority fixes
 - Convert now works at its default threshold. A swap into emergency HP is allowed from
   healthy HP when the PL is still, a self-cure is ready, and the new minimum HP (50)
@@ -65,7 +70,7 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
   from movement, and cannot bypass its 500 ms settle with stale state. Failure diagnostics
   include PL/target identity and status; duplicate profile/lifecycle logs are removed.
 - The folder publish profile now produces one framework-dependent 3.39 MiB executable
-  instead of a 65 MiB self-contained ReadyToRun binary. It requires the x86 .NET 10
+  instead of a 65 MiB self-contained ReadyToRun binary. It requires the .NET 10
   Desktop Runtime and omits separate debug and XML-documentation files.
 - Addon UDP traffic now requires a random per-application-run token supplied through
   `//cp3 settings`; stale name slots evict cleanly, subscriber exceptions are isolated,
