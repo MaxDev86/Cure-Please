@@ -2412,6 +2412,36 @@ namespace BardTest
                         bool second = blocked.SaveAddonPort(20001);
                         Check(!first && !second && applied == 0 && blocked.Current.AddonPort == 20000,
                             "PORT11 a port that cannot be stored is reported, not applied, and tried again on the next save");
+
+                        string laterFolder = globalsPath + "_later";
+                        string laterPath = System.IO.Path.Combine(laterFolder, "global.json");
+                        try
+                        {
+                            System.IO.File.WriteAllText(laterFolder, string.Empty);
+                            var migrated = new GlobalSettingsService(laterPath);
+                            int retried = 0;
+                            migrated.AddonPortSaved += () => retried++;
+                            int startPort = migrated.EnsureAddonPort(20000);
+                            bool stillBlocked = migrated.SaveAddonPort(20000);
+                            System.IO.File.Delete(laterFolder);
+                            bool storedLater = migrated.SaveAddonPort(20000);
+                            var afterRestart = new GlobalSettingsService(laterPath);
+                            afterRestart.Load();
+                            Check(startPort == 20000 && !stillBlocked && storedLater && retried == 2
+                                && afterRestart.Current.AddonPort == 20000,
+                                "PORT13 a first-start port that could not be stored is reported and stored by a later save");
+                        }
+                        finally
+                        {
+                            if (System.IO.Directory.Exists(laterFolder))
+                            {
+                                System.IO.Directory.Delete(laterFolder, true);
+                            }
+                            else
+                            {
+                                System.IO.File.Delete(laterFolder);
+                            }
+                        }
                     }
                     finally
                     {

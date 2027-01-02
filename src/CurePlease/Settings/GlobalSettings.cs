@@ -53,6 +53,9 @@ namespace CurePlease.Settings
 
         private readonly string _path;
 
+        /// <summary>The port in use was never written to the file, so the next save must try again.</summary>
+        private bool _portUnsaved;
+
         public GlobalSettingsService(string path = null)
         {
             _path = path ?? DefaultPath;
@@ -80,7 +83,7 @@ namespace CurePlease.Settings
             if (Current.AddonPort == null)
             {
                 Current.AddonPort = IsValidAddonPort(profilePort) ? profilePort : new AddonSettings().Port;
-                Save();
+                _portUnsaved = !Save();
             }
 
             return Current.AddonPort.Value;
@@ -88,16 +91,18 @@ namespace CurePlease.Settings
 
         /// <summary>
         /// Stores the port and asks the app to use it. The app is also asked for an unchanged
-        /// port, to retry one that was taken. Returns false, keeping the old port, when the file
-        /// could not be written.
+        /// port, to retry one that was taken. Returns false when the file could not be written; a
+        /// changed port is then not used.
         /// </summary>
         public bool SaveAddonPort(int port)
         {
             int? previous = Current.AddonPort;
-            if (previous != port)
+            bool stored = true;
+            if (previous != port || _portUnsaved)
             {
                 Current.AddonPort = port;
-                if (!Save())
+                stored = Save();
+                if (!stored && previous != port)
                 {
                     Current.AddonPort = previous;
                     return false;
@@ -105,7 +110,7 @@ namespace CurePlease.Settings
             }
 
             AddonPortSaved?.Invoke();
-            return true;
+            return stored;
         }
 
         /// <summary>Loads the file; missing or unreadable files fall back to defaults.</summary>
@@ -140,6 +145,7 @@ namespace CurePlease.Settings
                 string temp = _path + ".tmp";
                 File.WriteAllText(temp, JsonSerializer.Serialize(Current, JsonOptions));
                 File.Move(temp, _path, true);
+                _portUnsaved = false;
                 return true;
             }
             catch (Exception ex)

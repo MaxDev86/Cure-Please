@@ -288,7 +288,7 @@ namespace CurePlease.Settings
         }
 
         private const string PortSaveFailed =
-            "The profile was saved, but the new addon port was not (global_settings.json is locked or not writable).";
+            "The profile was saved, but the addon port was not (global_settings.json is locked or not writable).";
 
         private void Save_Click(object sender, RoutedEventArgs e)
         {
