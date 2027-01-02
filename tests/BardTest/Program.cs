@@ -8412,6 +8412,149 @@ namespace BardTest
                 Check(!engine.PausedByZone && !engine.PausedByDeath, "ZN5 Stop clears zone and death pause latches");
             }
 
+            // --- STW: why a selected stance is missing ---
+            {
+                var state = new FakeState();
+                DateTime now = new DateTime(2027, 1, 2, 12, 0, 0, DateTimeKind.Utc);
+                var watch = new StanceWatch(state, () => now);
+                var said = new List<string>();
+                watch.Log += said.Add;
+                var settings = new CurePleaseSettings();
+                settings.Whm.Enabled = true;
+                settings.Whm.UseAfflatusSolace = true;
+                const short Solace = (short)StatusEffect.Afflatus_Solace;
+                const short Misery = (short)StatusEffect.Afflatus_Misery;
+
+                GameSnapshot On(byte mainJob, byte subJob, params short[] buffs)
+                {
+                    GameSnapshot snap = Snapshot(buffs);
+                    snap.Player.MainJob = mainJob;
+                    snap.Player.SubJob = subJob;
+                    snap.Player.SubJobLevel = 59;
+                    return snap;
+                }
+
+                // What is said when the state has lasted 31 seconds.
+                string Ask(GameSnapshot snap, string held = null)
+                {
+                    watch.Reset();
+                    said.Clear();
+                    watch.Update(snap, settings, held);
+                    now = now.AddSeconds(31);
+                    watch.Update(snap, settings, held);
+                    watch.Update(snap, settings, held);
+                    return string.Join("|", said);
+                }
+
+                const string SolaceMissing = "Afflatus Solace is missing and not being renewed: ";
+                watch.Update(On(3, 0), settings, "paused");
+                now = now.AddSeconds(29);
+                watch.Update(On(3, 0), settings, "paused");
+                Check(said.Count == 0, "STW1 nothing is said in the first 30 seconds");
+                Check(Ask(On(3, 0), "paused") == SolaceMissing + "paused", "STW2 a pause is named, once");
+                Check(Ask(On(3, 0, Solace)) == "" && Ask(On(5, 3)) == "" && Ask(On(3, 0, Misery)).Contains("Afflatus Misery is active"),
+                    "STW3 silent when it is up or the job cannot use it; the other stance is named");
+
+                state.AbilityRecasts["Afflatus Solace"] = 45;
+                Check(Ask(On(3, 0)) == SolaceMissing + "it is on recast (45s)", "STW4 recast is named with its seconds");
+                state.AbilityRecasts["Afflatus Solace"] = -1;
+                Check(Ask(On(3, 0)) == SolaceMissing + "its recast cannot be read", "STW5 an unreadable recast is named");
+                state.AbilityRecasts.Clear();
+                state.UnavailableAbilities.Add("Afflatus Solace");
+                Check(Ask(On(3, 0)).Contains("does not list it"), "STW6 an unavailable ability is named");
+                state.UnavailableAbilities.Clear();
+                Check(Ask(On(3, 0)).Contains("other actions are going first"), "STW7 a ready stance that loses out is named");
+                Check(Ask(On(3, 0, (short)StatusEffect.Amnesia)).Contains("Amnesia"), "STW8 amnesia is named");
+                GameSnapshot resting = On(3, 0);
+                resting.Player.EntityStatus = EntityStatus.Healing;
+                Check(Ask(resting).Contains("resting"), "STW9 resting is named");
+
+                settings.Whm.Enabled = false;
+                Check(Ask(On(3, 0)).Contains("turned off on the White Mage page"), "STW10 a page that is turned off is named");
+                settings.Whm.Enabled = true;
+
+                Ask(On(3, 0), "paused");
+                watch.Update(On(3, 0), settings, null);
+                watch.Update(On(3, 0), settings, "paused");
+                Check(said.Count == 2, "STW11 a new reason is said, an old one is not repeated");
+                watch.Update(On(3, 0, Solace), settings, null);
+                watch.Update(On(3, 0), settings, "paused");
+                now = now.AddSeconds(31);
+                watch.Update(On(3, 0), settings, "paused");
+                Check(said.Count == 3, "STW12 it is said again after the stance was up in between");
+
+                var ja = new ActionCandidate { ActionName = "Afflatus Solace", IsJobAbility = true };
+                watch.Reset();
+                said.Clear();
+                watch.Update(On(3, 0), settings, null);
+                now = now.AddSeconds(31);
+                watch.OnActionExecuted(ja, new CastResult { Outcome = CastOutcome.NotStarted });
+                watch.Update(On(3, 0), settings, null);
+                watch.OnActionExecuted(ja, new CastResult { Outcome = CastOutcome.Success });
+                watch.Update(On(3, 0), settings, null);
+                Check(said.Count == 2 && said[0].Contains("did not work (NotStarted)") && said[1].Contains("buff did not appear"),
+                    "STW13 a failed try, and a try without a buff, are named");
+
+                GameSnapshot dead = On(3, 0);
+                dead.Player.HP = 0;
+                Check(Ask(dead) == "", "STW14 nothing is said about a dead healer");
+                watch.Reset();
+                said.Clear();
+                watch.Update(On(3, 0), settings, null);
+                now = now.AddSeconds(31);
+                watch.RestartWait();
+                watch.Update(On(3, 0), settings, null);
+                Check(said.Count == 0, "STW15 zoning starts the wait again");
+
+                settings.Whm.UseAfflatusMisery = true;
+                Check(Ask(On(3, 0, Misery)) == "" && !Ask(On(3, 0)).Contains("Misery"), "STW16 with both selected, either one is enough");
+                settings.Whm.UseAfflatusMisery = false;
+
+                settings.Sch.Enabled = true;
+                settings.Sch.LightArts = true;
+                settings.Sch.AddendumWhite = true;
+                string arts = Ask(On(3, 20, Solace));
+                Check(arts.StartsWith("Light Arts is missing") && !arts.Contains("Addendum"), "STW17 Arts come before their addendum");
+                state.NextStratagemRecast = 240;
+                Check(Ask(On(3, 20, Solace, (short)StatusEffect.Light_Arts)) == "Addendum: White is missing and not being renewed: no stratagem charge is left (240s)",
+                    "STW18 an addendum without a charge is named");
+                Check(Ask(On(3, 20, Solace, (short)StatusEffect.Addendum_White)) == "", "STW19 an addendum counts as its Arts");
+                settings.Rdm.Enabled = true;
+                settings.Rdm.UseComposure = true;
+                Check(Ask(On(5, 0)).StartsWith("Composure is missing") && Ask(On(3, 5, Solace)) == "",
+                    "STW20 Composure is watched on RDM main only");
+
+                // A stance that wears off is used again, and the real loop reports a pause.
+                var service = new SettingsService();
+                service.Current.General.TickIntervalMs = 50;
+                service.Current.Whm.Enabled = true;
+                service.Current.Whm.UseAfflatusSolace = true;
+                var engineState = new FakeState { NextSnapshot = On(3, 0, Solace) };
+                var engine = new Engine(engineState, new CastingService(engineState), service);
+                engine.RegisterModule(new WhmModule(engineState));
+                var used = new System.Collections.Concurrent.ConcurrentQueue<string>();
+                engine.ActionStarted += a => used.Enqueue(a.ActionName);
+                var clock = typeof(StanceWatch).GetField("_utcNow", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                object engineWatch = typeof(Engine).GetField("_stances", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(engine);
+                long skew = 0;
+                clock.SetValue(engineWatch, (Func<DateTime>)(() => DateTime.UtcNow.AddSeconds(System.Threading.Interlocked.Read(ref skew))));
+                var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+                int ticks = 0;
+                engine.Log += lines.Enqueue;
+                engine.SnapshotReady += _ => System.Threading.Interlocked.Increment(ref ticks);
+                engine.Start();
+                Check(SpinUntil(() => System.Threading.Volatile.Read(ref ticks) >= 3, 2000) && used.IsEmpty, "STW21 a stance that is up is left alone");
+                engineState.NextSnapshot = On(3, 0);
+                Check(SpinUntil(() => used.Contains("Afflatus Solace"), 2000), "STW22 a stance that wears off is used again");
+                service.Current.General.PauseActions = true;
+                int before = System.Threading.Volatile.Read(ref ticks);
+                SpinUntil(() => System.Threading.Volatile.Read(ref ticks) >= before + 3, 8000);
+                System.Threading.Interlocked.Exchange(ref skew, 60);
+                Check(SpinUntil(() => lines.Any(l => l == SolaceMissing + "Cure Please is paused; press Resume"), 3000),
+                    "STW23 the engine says that the pause is why: " + string.Join("|", lines));
+                engine.StopAsync().GetAwaiter().GetResult();
+            }
+
             // --- MEMFAIL: validated player reads and transient read recovery ---
             {
                 var validInfo = new EliteAPI.PlayerInfo
@@ -10025,6 +10168,8 @@ namespace BardTest
                         Say("Monitored character detached", "Stopped watching", null, "stopped watching");
                         Say("Monitored attach failed: no access", "Could not attach to the watched character: no access",
                             "Could not attach to the watched character: no access", "failed attach");
+                        Say("Afflatus Solace is missing and not being renewed: it is on recast (45s)", null,
+                            "Afflatus Solace is missing and not being renewed: it is on recast (45s)", "a missing stance");
                         Say("Actions held by PL incapacitation: Terror; PL HP=1/2 (50%)", "Your healer cannot act: Terror",
                             "Your healer cannot act: Terror", "incapacitation");
                         Say("PL needs a cure but none is eligible: HP=900/2400 (38%), threshold=85%, MP=4; locks=none; cures=none",

@@ -191,6 +191,7 @@ namespace CurePlease.Core
             new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private static readonly TimeSpan TargetValidationLogInterval = TimeSpan.FromSeconds(15);
         private readonly SpellCircuitBreaker _spellCircuitBreaker = new SpellCircuitBreaker();
+        private readonly StanceWatch _stances;
 
         public Engine(GameStateService state, CastingService casting, SettingsService settings)
         {
@@ -199,6 +200,8 @@ namespace CurePlease.Core
             _settings = settings;
             _intents.ClaimAdded += RaiseLog;
             _spellCircuitBreaker.Log += RaiseLog;
+            _stances = new StanceWatch(state);
+            _stances.Log += RaiseLog;
             Follow = new FollowService(state);
             Follow.Log += RaiseLog;
         }
@@ -277,6 +280,7 @@ namespace CurePlease.Core
         private void OnZoneTransition(CurePleaseSettings settings)
         {
             RaiseLog("Zoned — clearing buff/song tracking");
+            _stances.RestartWait();
             _intents.Clear();
             _unresolvedEmergency = null;
             _spellCircuitBreaker.Reset();
@@ -451,6 +455,7 @@ namespace CurePlease.Core
             _lastZoneId = -1;
             _wasPaused = false;
             _wasDead = false;
+            _stances.Reset();
 
             try
             {
@@ -615,6 +620,8 @@ namespace CurePlease.Core
             // the character down the moment a gate closes. It never blocks.
             Follow.Tick(snapshot, settings, !paused && !dead && !fullyLocked,
                 _casting.IsCasting || _deferredForMovement);
+
+            _stances.Update(snapshot, settings, HeldReason(settings, fullyLocked));
 
             if (paused || dead || fullyLocked)
             {
@@ -809,6 +816,7 @@ namespace CurePlease.Core
                 _intents.Add(best.PrepBuff, best.OwnerModule, best.PrepForSpell, best.Description);
             }
 
+            _stances.OnActionExecuted(best, result);
             foreach (IDecisionModule module in _modules)
             {
                 try
@@ -1133,6 +1141,27 @@ namespace CurePlease.Core
                 + "; command acknowledged=" + result.CommandAcknowledged
                 + ", action event=" + result.ActionEventObserved
                 + "; addon=" + addonState + ", last packet=" + lastPacket);
+        }
+
+        /// <summary>Why no action of any kind is possible right now, or null.</summary>
+        private string HeldReason(CurePleaseSettings settings, bool fullyLocked)
+        {
+            if (_pausedByZone)
+            {
+                return "Cure Please is paused after zoning; press Resume";
+            }
+
+            if (_pausedByDeath)
+            {
+                return "Cure Please is paused after your healer died; press Resume";
+            }
+
+            if (settings.General.PauseActions)
+            {
+                return "Cure Please is paused; press Resume";
+            }
+
+            return fullyLocked ? "your healer cannot act (sleep, stun, or similar)" : null;
         }
 
         private static string ActiveLocks(PlayerState pl)

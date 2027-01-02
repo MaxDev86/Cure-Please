@@ -97,6 +97,7 @@ namespace CurePlease
             On("^Actions held by PL incapacitation: ([^;]+)", "Your healer cannot act: $1", Actions, Problems),
             On("^PL needs a cure but none is eligible: HP=\\S+ \\((\\d+%)\\)",
                 "Your healer is at $1 HP, but no cure can be cast. Everything shows why.", Problems),
+            On("^(.+ is missing and not being renewed: .+)", "$1", Problems),
             On("^Player data temporarily unreadable", "Your healer's data cannot be read; waiting", Problems),
             On("^Player data readable again", "Your healer's data can be read again", Problems),
             On("^Capability audit: (\\d+ enabled actions?) (is|are) unavailable",

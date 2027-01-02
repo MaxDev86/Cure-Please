@@ -30,6 +30,11 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 - Character info, automatic profile switching, and the Cure Please 2 import moved into the
   "⋯" menu. The job mastery line is now only in Character Info.
 
+### Job abilities
+- When a selected stance (Afflatus Solace or Misery, Light or Dark Arts, an Addendum, or
+  Composure) stays down for 30 seconds, the log and the Problems view say why: paused, turned
+  off, on recast, not available, and so on. Before, nothing explained it.
+
 ### Settings window
 - Each page starts with the everyday options; the rest is in an "Advanced" section whose title
   says what is inside. Opening or closing it is remembered. No setting was removed.
