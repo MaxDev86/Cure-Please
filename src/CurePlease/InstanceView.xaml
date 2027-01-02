@@ -33,6 +33,30 @@
             <Setter Property="Foreground" Value="{DynamicResource SelectedTextBrush}"/>
         </Style>
 
+        <!-- One of the activity log's view buttons -->
+        <Style x:Key="FilterPill" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="Margin" Value="0,0,4,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Pill" CornerRadius="9" Padding="10,2,10,3" Background="Transparent">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SurfaceControlHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource AccentSelectedBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Flat progress bar: rounded fill on a dark track, no chrome/animation -->
         <Style x:Key="FlatBar" TargetType="ProgressBar">
             <Setter Property="Minimum" Value="0"/>
@@ -320,13 +344,59 @@
                       Background="Transparent" Cursor="SizeNS"
                       ToolTip="Drag to resize the party list and activity log"/>
 
-        <!-- Engine log -->
+        <!-- Activity log -->
         <Border Grid.Row="4" Style="{StaticResource Panel}" Padding="4,8,2,4">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Top" Text="Activity" FontWeight="SemiBold" FontSize="12.5" Margin="8,0,0,4"/>
-                <TextBox x:Name="LogBox" IsReadOnly="True" VerticalScrollBarVisibility="Auto"
-                         HorizontalScrollBarVisibility="Auto" BorderThickness="0"
-                         FontFamily="Consolas" FontSize="11" TextWrapping="NoWrap"/>
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,0,6">
+                    <TextBlock Text="Activity" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <RadioButton x:Name="ActionsFilter" Content="Actions" Style="{StaticResource FilterPill}"
+                                 Checked="ActivityFilter_Checked" ToolTip="What your healer did"/>
+                    <RadioButton x:Name="ProblemsFilter" Content="Problems" Style="{StaticResource FilterPill}"
+                                 Checked="ActivityFilter_Checked" ToolTip="Failed actions, and anything that needs you"/>
+                    <RadioButton x:Name="EverythingFilter" Content="Everything" Style="{StaticResource FilterPill}"
+                                 Checked="ActivityFilter_Checked" ToolTip="Every message with full detail, as in the log file"/>
+                </StackPanel>
+                <Grid>
+                    <!-- Not virtualized: heights of wrapped lines would be estimates, and following the newest line needs exact ones. -->
+                    <ListBox x:Name="ActivityList" SelectionMode="Extended" BorderThickness="0" Background="Transparent"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="False"
+                             ScrollViewer.CanContentScroll="False" ScrollViewer.ScrollChanged="ActivityList_ScrollChanged">
+                        <ListBox.CommandBindings>
+                            <CommandBinding Command="Copy" Executed="CopyActivity_Executed" CanExecute="CopyActivity_CanExecute"/>
+                        </ListBox.CommandBindings>
+                        <ListBox.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Command="Copy" Header="Copy selected lines"/>
+                            </ContextMenu>
+                        </ListBox.ContextMenu>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel>
+                                    <TextBlock Text="{Binding Time}" Width="62" Foreground="{DynamicResource TextMutedBrush}"/>
+                                    <TextBlock x:Name="LineText" Text="{Binding Text}" TextWrapping="Wrap"/>
+                                </DockPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                                        <Setter TargetName="LineText" Property="Foreground" Value="{DynamicResource StatusWarningBrush}"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock x:Name="NoActivityText" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasItems, ElementName=ActivityList}" Value="False">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
             </DockPanel>
         </Border>
     </Grid>

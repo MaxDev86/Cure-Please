@@ -2392,6 +2392,18 @@ namespace BardTest
                         Check(badGlobals.Current.AddonPort == null && !badGlobals.Current.AutoSwitchProfiles,
                             "PORT8 an invalid saved port is ignored and other settings are kept");
 
+                        badGlobals.Current.ActivityFilter = ActivityFilter.Everything;
+                        badGlobals.Save();
+                        var viewGlobals = new GlobalSettingsService(globalsPath);
+                        ActivityFilter firstView = viewGlobals.Current.ActivityFilter;
+                        viewGlobals.Load();
+                        ActivityFilter storedView = viewGlobals.Current.ActivityFilter;
+                        System.IO.File.WriteAllText(globalsPath, "{\"ActivityFilter\": 99, \"AutoSwitchProfiles\": false}");
+                        viewGlobals.Load();
+                        Check(firstView == ActivityFilter.Actions && storedView == ActivityFilter.Everything
+                            && viewGlobals.Current.ActivityFilter == ActivityFilter.Actions && !viewGlobals.Current.AutoSwitchProfiles,
+                            "ACT10 the activity view is remembered, and an invalid one falls back to Actions without losing other settings");
+
                         System.IO.File.WriteAllText(globalsPath, "{\"AddonPort\": 19770}");
                         badGlobals.Load();
                         int replaced = badGlobals.EnsureAddonPort(AddonListener.ChatPort);
@@ -9966,14 +9978,124 @@ namespace BardTest
                             && coverageBinding.UpdateSourceTrigger == System.Windows.Data.UpdateSourceTrigger.PropertyChanged,
                             "RJ6 coverage checkbox binds directly to the settings clone");
 
-                        string logText = string.Join(Environment.NewLine,
-                            Enumerable.Range(1, 6).Select(i => "line " + i)) + Environment.NewLine;
-                        string trimmedLog = (string)typeof(InstanceView).GetMethod("TrimLogText",
-                            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
-                            .Invoke(null, new object[] { logText, 3 });
-                        Check(trimmedLog == "line 4" + Environment.NewLine + "line 5" + Environment.NewLine
-                            + "line 6" + Environment.NewLine,
-                            "UI1 log trimming retains only the newest requested lines");
+                        // --- ACT: activity log views ---
+                        string[] Shown(ActivityLog log, ActivityFilter filter) => log.Lines(filter).Select(l => l.Text).ToArray();
+                        var shortLog = new ActivityLog(3);
+                        shortLog.Add("Engine started");
+                        for (int i = 1; i <= 6; i++)
+                        {
+                            shortLog.Add("line " + i);
+                        }
+
+                        Check(Shown(shortLog, ActivityFilter.Everything).SequenceEqual(new[] { "line 4", "line 5", "line 6" })
+                            && Shown(shortLog, ActivityFilter.Actions).SequenceEqual(new[] { "Healing started" }),
+                            "ACT1 each view keeps its newest lines, and detail does not push out the actions");
+
+                        var activity = new ActivityLog(100, () => new DateTime(2027, 1, 2, 3, 4, 5));
+                        activity.AddAction(new CastResult { Outcome = CastOutcome.Success, SpellName = "Cure IV", TargetName = "Ally" }, "62% HP");
+                        activity.AddAction(new CastResult { Outcome = CastOutcome.Success, SpellName = "Auspice", TargetName = "<me>" }, "");
+                        activity.AddAction(new CastResult { Outcome = CastOutcome.Interrupted, SpellName = "Cure V", TargetName = "Tank" }, "30% HP, emergency");
+                        activity.AddAction(new CastResult { Outcome = CastOutcome.Cancelled, SpellName = "Erase", TargetName = "Ally" }, null);
+                        Check(Shown(activity, ActivityFilter.Actions).SequenceEqual(new[]
+                            {
+                                "Cure IV → Ally  (62% HP)", "Auspice", "Cure V → Tank  (30% HP, emergency): interrupted", "Erase → Ally: cancelled",
+                            })
+                            && Shown(activity, ActivityFilter.Problems).SequenceEqual(new[] { "Cure V → Tank  (30% HP, emergency): interrupted" })
+                            && Shown(activity, ActivityFilter.Everything).Length == 0,
+                            "ACT2 actions are one plain line each; only failures are also problems");
+                        Check(activity.Lines(ActivityFilter.Actions)[0].ToString() == "03:04:05  Cure IV → Ally  (62% HP)",
+                            "ACT3 a copied line starts with its time");
+
+                        void Say(string message, string actions, string problems, string name)
+                        {
+                            var log = new ActivityLog();
+                            log.Add(message);
+                            Check(string.Join("|", Shown(log, ActivityFilter.Everything)) == message
+                                && string.Join("|", Shown(log, ActivityFilter.Actions)) == (actions ?? "")
+                                && string.Join("|", Shown(log, ActivityFilter.Problems)) == (problems ?? ""),
+                                "ACT4 " + name + ": " + string.Join("|", Shown(log, ActivityFilter.Actions))
+                                    + " / " + string.Join("|", Shown(log, ActivityFilter.Problems)));
+                        }
+
+                        Say("PL self-cure skipped: HP=2079/2434 (85%), threshold=85%; waiting.", null, null, "routine detail");
+                        Say("[22.0] Cure V -> Tank — Interrupted (moved)", null, null, "the engine's own result line");
+                        Say("Cast diagnostics (Unknown): Cure V failed", null, null, "diagnostics");
+                        Say("Something nobody wrote a rule for", null, null, "an unknown message");
+                        Say("Monitored Tank (1234)", "Watching Tank (1234)", null, "watching");
+                        Say("Monitored character detached", "Stopped watching", null, "stopped watching");
+                        Say("Monitored attach failed: no access", "Could not attach to the watched character: no access",
+                            "Could not attach to the watched character: no access", "failed attach");
+                        Say("Actions held by PL incapacitation: Terror; PL HP=1/2 (50%)", "Your healer cannot act: Terror",
+                            "Your healer cannot act: Terror", "incapacitation");
+                        Say("PL needs a cure but none is eligible: HP=900/2400 (38%), threshold=85%, MP=4; locks=none; cures=none",
+                            null, "Your healer is at 38% HP, but no cure can be cast. Everything shows why.", "no cure available");
+                        Say("Capability audit: 1 enabled action is unavailable in this context", null,
+                            "1 enabled action cannot be used on this job or level. Everything lists them.", "capability audit");
+                        Say("Target quarantined for 30s: Tank has 3 spell failures with no addon acknowledgment", null,
+                            "No spells on Tank for 30s: several got no response", "quarantine");
+                        Say("Coverage repair paused for 60s: Haste II -> Ally remains missing after two confirmed casts", null,
+                            "Haste II is still missing on Ally after two casts; waiting 60s", "coverage repair");
+                        Say("Debuffs: Paralyna suppressed for 30s on Tank (Paralysis) after 3 removals", null,
+                            "Paralyna on Tank stopped for 30s: Paralysis keeps coming back", "aura");
+                        Say("Debuffs: Erase suppressed party-wide for 30s (Bio) after 3 removals", null,
+                            "Erase stopped for 30s: Bio keeps coming back across the party", "party aura");
+                        Say("Follow: Tank is 31 yalms away — too far to follow", null,
+                            "Tank is 31 yalms away, too far to follow", "follow distance");
+                        Say("High priority on for Tank", "High priority on for Tank", null, "a menu choice");
+                        Say("Settings saved to profile Healer_WHM", "Settings saved to profile Healer_WHM", null, "saved settings");
+                        Say("WARNING: settings change could not be written", "Settings change could not be written",
+                            "Settings change could not be written", "a warning");
+
+                        foreach (string error in new[]
+                        {
+                            "Geomancer cancellation feedback error: X: y", "Cures feedback error: X: y", "White Mage module error: X: y",
+                            "Red Mage dispatch error: X: y", "Bard zone-reset error: X: y", "PlayerBuffs lifecycle-reset error: X: y",
+                        })
+                        {
+                            Say(error, null, error, "a module error");
+                        }
+
+                        var breakerLog = new ActivityLog();
+                        foreach (string line in new[]
+                        {
+                            "Spell dispatch suspended for 15s: repeated spell commands produced no addon acknowledgment",
+                            "Command delivery recovered: addon confirmed Cure",
+                        })
+                        {
+                            breakerLog.Add(line);
+                        }
+
+                        Check(Shown(breakerLog, ActivityFilter.Problems).SequenceEqual(new[]
+                            { "No spells for 15s: commands are not reaching the game", "Commands are reaching the game again" }),
+                            "ACT5 a delivery problem and its end are both shown");
+
+                        var repeating = new ActivityLog();
+                        int countChanges = 0;
+                        repeating.NewProblemsChanged += () => countChanges++;
+                        for (int i = 0; i < 3; i++)
+                        {
+                            repeating.Add("Follow: not moving — possibly stuck");
+                        }
+
+                        Check(Shown(repeating, ActivityFilter.Problems).SequenceEqual(new[] { "Your healer may be stuck while following  (3 times)" })
+                            && Shown(repeating, ActivityFilter.Everything).Length == 3 && repeating.NewProblems == 1 && countChanges == 1,
+                            "ACT6 a repeated problem stays on one line and is counted once");
+                        var terror = new ActivityLog();
+                        terror.Add("Actions held by PL incapacitation: Terror; PL HP=1/2 (50%)");
+                        terror.Add("Actions held by PL incapacitation: Terror; PL HP=1/3 (33%)");
+                        terror.AddAction(new CastResult { Outcome = CastOutcome.Success, SpellName = "Auspice" }, null);
+                        terror.AddAction(new CastResult { Outcome = CastOutcome.Success, SpellName = "Auspice" }, null);
+                        Check(Shown(terror, ActivityFilter.Actions).SequenceEqual(new[]
+                            { "Your healer cannot act: Terror  (2 times)", "Auspice", "Auspice" }),
+                            "ACT8 repeated problems share a line in Actions too; every successful action keeps its own");
+                        repeating.Filter = ActivityFilter.Problems;
+                        int whileOpen = repeating.NewProblems;
+                        repeating.Add("PL died — actions paused; press Resume after being raised");
+                        int stillOpen = repeating.NewProblems;
+                        repeating.Filter = ActivityFilter.Actions;
+                        repeating.Add("PL died — actions paused; press Resume after being raised");
+                        Check(whileOpen == 0 && stillOpen == 0 && repeating.NewProblems == 1,
+                            "ACT7 opening Problems marks them as read; one that happens again counts as new");
 
                         object view = System.Runtime.CompilerServices.RuntimeHelpers
                             .GetUninitializedObject(typeof(InstanceView));
@@ -9996,8 +10118,9 @@ namespace BardTest
 
                         object ackView = System.Runtime.CompilerServices.RuntimeHelpers
                             .GetUninitializedObject(typeof(InstanceView));
-                        var ackLogBox = new System.Windows.Controls.TextBox();
-                        typeof(InstanceView).GetField("LogBox", Flags).SetValue(ackView, ackLogBox);
+                        var ackActivity = new ActivityLog();
+                        string AckLog(ActivityFilter filter) => string.Join("|", Shown(ackActivity, filter));
+                        typeof(InstanceView).GetField("_activity", Flags).SetValue(ackView, ackActivity);
                         typeof(InstanceView).GetField("_log", Flags).SetValue(ackView, Serilog.Log.Logger);
                         typeof(InstanceView).GetField("_addonVersion", Flags).SetValue(ackView, "2.4");
                         var trackAck = typeof(InstanceView).GetMethod("TrackCommandAcknowledgment", Flags);
@@ -10005,14 +10128,16 @@ namespace BardTest
                         {
                             trackAck.Invoke(ackView, new object[] { new CastResult() });
                         }
-                        Check(ackLogBox.Text.Contains("acknowledgments are not arriving")
-                            && ackLogBox.Text.Contains("addon 2.4"),
+                        Check(AckLog(ActivityFilter.Everything).Contains("acknowledgments are not arriving")
+                            && AckLog(ActivityFilter.Everything).Contains("addon 2.4")
+                            && AckLog(ActivityFilter.Problems).Contains("The addon is not reporting"),
                             "UI7 missing acknowledgment health warning includes addon version");
                         trackAck.Invoke(ackView, new object[]
                         {
                             new CastResult { CommandAcknowledged = true },
                         });
-                        Check(ackLogBox.Text.Contains("acknowledgments recovered"),
+                        Check(AckLog(ActivityFilter.Everything).Contains("acknowledgments recovered")
+                            && AckLog(ActivityFilter.Problems).Contains("reporting commands again"),
                             "UI8 acknowledgment recovery clears the health warning state");
 
                         var monitoredParty = new GameSnapshot
@@ -10315,12 +10440,19 @@ namespace BardTest
                 cancelEngine.RegisterModule(cancelProbe);
                 int cancelledFeedbackEvents = 0;
                 cancelEngine.ActionExecuted += _ => cancelledFeedbackEvents++;
+                var cancelLog = new ActivityLog();
+                cancelEngine.Log += cancelLog.Add;
+                cancelEngine.ActionCancelled += r => cancelLog.AddAction(r, null);
                 cancelEngine.Start();
                 Check(SpinUntil(() => cancelState.SentCommands.Count > 0, 2000),
                     "HPFIX7 cancellation probe started a real cast");
                 cancelEngine.StopAsync().GetAwaiter().GetResult();
                 Check(cancelProbe.ExecutionResults.Count == 0 && cancelledFeedbackEvents == 0,
                     "HPFIX8 cancelled casts produce no module or ActionExecuted feedback");
+                Check(cancelLog.Lines(ActivityFilter.Actions).Count(l => l.Text == "Cure: cancelled") == 1
+                    && cancelLog.Lines(ActivityFilter.Everything).Count(l => l.Text.EndsWith("— Cancelled", StringComparison.Ordinal)) == 1
+                    && cancelLog.Lines(ActivityFilter.Problems).Count == 0,
+                    "ACT9 a cast cut short by stopping appears once in Actions and Everything, and is not a problem");
 
                 var queueState = new FakeState();
                 var queueCasting = new CastingService(queueState);

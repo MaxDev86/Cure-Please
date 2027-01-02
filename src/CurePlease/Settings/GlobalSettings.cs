@@ -37,6 +37,9 @@ namespace CurePlease.Settings
         /// which takes it from the default profile, where older versions kept it.
         /// </summary>
         public int? AddonPort { get; set; }
+
+        /// <summary>The activity log view picked last. Actions hides detail, but the count of new problems stays visible.</summary>
+        public ActivityFilter ActivityFilter { get; set; } = ActivityFilter.Actions;
     }
 
     /// <summary>
@@ -122,6 +125,11 @@ namespace CurePlease.Settings
                 {
                     Current = JsonSerializer.Deserialize<GlobalSettings>(File.ReadAllText(_path), JsonOptions)
                               ?? new GlobalSettings();
+                    if (!Enum.IsDefined(typeof(ActivityFilter), Current.ActivityFilter))
+                    {
+                        Current.ActivityFilter = ActivityFilter.Actions;
+                    }
+
                     if (Current.AddonPort is int port && !IsValidAddonPort(port))
                     {
                         Serilog.Log.Warning("Ignoring invalid addon port {Port} in {Path}", port, _path);

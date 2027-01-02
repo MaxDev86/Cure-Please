@@ -19,6 +19,10 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 - Each party row has a menu (right-click, or its "⋯" button) to set high priority, follow,
   buffs, and the Geo, Entrust, and Devotion targets without typing names in Settings. The row
   shows what a character is chosen for.
+- The activity log has three views: Actions (one plain line per action, with the target's HP),
+  Problems (failures and anything that needs you, with a count of new ones), and Everything
+  (the full messages). The view is remembered. Long lines wrap, and scrolling up to read is no
+  longer interrupted by new lines. The log file is unchanged.
 - Healer tabs show the job and a colored status. "Pause all" appears with two or more healers
   and also works while one of them is zoning, as do the in-game `/pause` and `/stop`.
 - Each line in the log file names the healer it came from, so sessions with several healers
