@@ -221,8 +221,14 @@ namespace CurePlease.Core
         /// <summary>Raised just before an action is sent to the game (for the status bar).</summary>
         public event Action<ActionCandidate> ActionStarted;
 
-        /// <summary>Raised after every executed action with its outcome.</summary>
+        /// <summary>Raised after every executed action with its outcome, except a cancelled one.</summary>
         public event Action<CastResult> ActionExecuted;
+
+        /// <summary>
+        /// Raised when stopping cut an action short. Kept apart from <see cref="ActionExecuted"/>
+        /// because its outcome in the game is not known.
+        /// </summary>
+        public event Action<CastResult> ActionCancelled;
 
         /// <summary>Raised once per tick with the snapshot (for the party UI), even when idle.</summary>
         public event Action<GameSnapshot> SnapshotReady;
@@ -781,6 +787,8 @@ namespace CurePlease.Core
             {
                 result.Outcome = CastOutcome.Cancelled;
                 NotifyGeoCancelled(best, result);
+                RaiseLog(string.Format("[{0:0.0}] {1} — {2}", best.Score, best.Description, result.Outcome));
+                ActionCancelled?.Invoke(result);
                 return;
             }
 

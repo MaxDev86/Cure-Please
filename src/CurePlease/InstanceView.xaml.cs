@@ -286,6 +286,13 @@ namespace CurePlease
                 }));
             };
 
+            _engine.ActionCancelled += result =>
+            {
+                string reason = startedReason;
+                startedReason = null;
+                Dispatcher.BeginInvoke(new Action(() => _activity.AddAction(result, reason)));
+            };
+
             _state.StateChanged += state => Dispatcher.BeginInvoke(new Action(() =>
             {
                 _log.Information("Connection state: {State}{Error}", state,

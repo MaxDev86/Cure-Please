@@ -2392,6 +2392,18 @@ namespace BardTest
                         Check(badGlobals.Current.AddonPort == null && !badGlobals.Current.AutoSwitchProfiles,
                             "PORT8 an invalid saved port is ignored and other settings are kept");
 
+                        badGlobals.Current.ActivityFilter = ActivityFilter.Everything;
+                        badGlobals.Save();
+                        var viewGlobals = new GlobalSettingsService(globalsPath);
+                        ActivityFilter firstView = viewGlobals.Current.ActivityFilter;
+                        viewGlobals.Load();
+                        ActivityFilter storedView = viewGlobals.Current.ActivityFilter;
+                        System.IO.File.WriteAllText(globalsPath, "{\"ActivityFilter\": 99, \"AutoSwitchProfiles\": false}");
+                        viewGlobals.Load();
+                        Check(firstView == ActivityFilter.Actions && storedView == ActivityFilter.Everything
+                            && viewGlobals.Current.ActivityFilter == ActivityFilter.Actions && !viewGlobals.Current.AutoSwitchProfiles,
+                            "ACT10 the activity view is remembered, and an invalid one falls back to Actions without losing other settings");
+
                         System.IO.File.WriteAllText(globalsPath, "{\"AddonPort\": 19770}");
                         badGlobals.Load();
                         int replaced = badGlobals.EnsureAddonPort(AddonListener.ChatPort);
@@ -10419,12 +10431,19 @@ namespace BardTest
                 cancelEngine.RegisterModule(cancelProbe);
                 int cancelledFeedbackEvents = 0;
                 cancelEngine.ActionExecuted += _ => cancelledFeedbackEvents++;
+                var cancelLog = new ActivityLog();
+                cancelEngine.Log += cancelLog.Add;
+                cancelEngine.ActionCancelled += r => cancelLog.AddAction(r, null);
                 cancelEngine.Start();
                 Check(SpinUntil(() => cancelState.SentCommands.Count > 0, 2000),
                     "HPFIX7 cancellation probe started a real cast");
                 cancelEngine.StopAsync().GetAwaiter().GetResult();
                 Check(cancelProbe.ExecutionResults.Count == 0 && cancelledFeedbackEvents == 0,
                     "HPFIX8 cancelled casts produce no module or ActionExecuted feedback");
+                Check(cancelLog.Lines(ActivityFilter.Actions).Count(l => l.Text == "Cure: cancelled") == 1
+                    && cancelLog.Lines(ActivityFilter.Everything).Count(l => l.Text.EndsWith("— Cancelled", StringComparison.Ordinal)) == 1
+                    && cancelLog.Lines(ActivityFilter.Problems).Count == 0,
+                    "ACT9 a cast cut short by stopping appears once in Actions and Everything, and is not a problem");
 
                 var queueState = new FakeState();
                 var queueCasting = new CastingService(queueState);
