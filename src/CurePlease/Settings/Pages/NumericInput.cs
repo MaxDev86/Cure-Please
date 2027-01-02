@@ -76,7 +76,7 @@ namespace CurePlease.Settings.Pages
             new Dictionary<string, NumericRange>(StringComparer.Ordinal)
             {
                 ["General.TickIntervalMs"] = new NumericRange(50, 10000),
-                ["Addon.Port"] = new NumericRange(1024, 65535),
+                ["AddonPort"] = new NumericRange(1024, 65535),
                 ["General.FollowDistance"] = new NumericRange(1, 50, false),
                 ["Settings.Debuffs.GroupRemovalMinCount"] = new NumericRange(0, 6),
                 ["ConvertMpBelowPercent"] = new NumericRange(0, 100),

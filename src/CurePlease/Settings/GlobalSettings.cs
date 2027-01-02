@@ -30,6 +30,12 @@ namespace CurePlease.Settings
         /// variant); a would-have-switched notice is logged instead.
         /// </summary>
         public bool AutoSwitchProfiles { get; set; } = true;
+
+        /// <summary>
+        /// UDP port the addon reports to, shared by every tab. Null until the first start,
+        /// which takes it from the default profile, where older versions kept it.
+        /// </summary>
+        public int? AddonPort { get; set; }
     }
 
     /// <summary>
@@ -55,6 +61,21 @@ namespace CurePlease.Settings
 
         public GlobalSettings Current { get; private set; } = new GlobalSettings();
 
+        /// <summary>The settings window saved; the app should be listening on <see cref="GlobalSettings.AddonPort"/>.</summary>
+        public event Action AddonPortSaved;
+
+        /// <summary>Stores the port and asks the app to use it. Also raised for an unchanged port, to retry one that was taken.</summary>
+        public void SaveAddonPort(int port)
+        {
+            if (Current.AddonPort != port)
+            {
+                Current.AddonPort = port;
+                Save();
+            }
+
+            AddonPortSaved?.Invoke();
+        }
+
         /// <summary>Loads the file; missing or unreadable files fall back to defaults.</summary>
         public void Load()
         {
@@ -64,6 +85,11 @@ namespace CurePlease.Settings
                 {
                     Current = JsonSerializer.Deserialize<GlobalSettings>(File.ReadAllText(_path), JsonOptions)
                               ?? new GlobalSettings();
+                    if (Current.AddonPort < 1024 || Current.AddonPort > 65535)
+                    {
+                        Serilog.Log.Warning("Ignoring invalid addon port {Port} in {Path}", Current.AddonPort, _path);
+                        Current.AddonPort = null;
+                    }
                 }
             }
             catch (Exception ex)

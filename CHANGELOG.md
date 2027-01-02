@@ -23,6 +23,13 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 - Character info, automatic profile switching, and the Cure Please 2 import moved into the
   "⋯" menu. The job mastery line is now only in Character Info.
 
+### Addon port
+- Settings checks the addon port as you type: it says when a port is taken, suggests a free
+  one, and refuses to save a change to a taken port. If the port is taken when the app
+  starts, the main window says so.
+- The port is now one setting for the whole app and applies on Save, without a restart.
+  Before, only the one in the `default` profile was ever used.
+
 ### Platform
 - The app is now 64-bit only. It requires the x64 .NET 10 Desktop Runtime instead of the x86
   one, and a version of FFXI.Memory that supports 64-bit programs. Settings, profiles, and

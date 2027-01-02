@@ -58,6 +58,14 @@ client, **[ENG]** engine behavior while Started, **[CFG]** settings persistence.
 14. [UI] Untick a character: their row dims, they receive no cures or buffs, and they stay
     unticked as the list updates and after zoning. Detaching resets it.
 
+15. [CFG] Addon port: start a second copy of Cure Please. Its status bar says in red that the
+    addon port is not available, and Settings → General says so under the port and names a free
+    one. Choose that port and save: the message goes away without a restart. In the first
+    copy, try to change to the second copy's port: Save is refused.
+16. [CFG] While attached, change the port and save. The game chat shows the new port from the
+    addon, and the status returns to "Addon connected". Restart the app and switch profiles:
+    the same port is used everywhere.
+
 ## Part 2 — Multi-Instance (tabs)
 
 1. [UI] With two+ clients logged in: the `+` button next to the tab adds a new

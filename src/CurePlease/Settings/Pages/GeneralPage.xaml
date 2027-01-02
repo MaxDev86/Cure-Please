@@ -37,11 +37,13 @@
                   ToolTip="Use addon reports for party buffs/debuffs and fallback buff timers. Local memory timers take precedence."/>
         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
             <TextBlock Text="UDP port:" VerticalAlignment="Center" Width="130"/>
-            <TextBox Text="{Binding Addon.Port, UpdateSourceTrigger=PropertyChanged}" Width="70"
-                     ToolTip="All tabs share the first tab's listener port. Restart Cure-Please after changing this and use the same port in the addon."/>
-            <TextBlock Text="19771 default; legacy addon used 19769."
+            <TextBox Text="{Binding AddonPort, UpdateSourceTrigger=PropertyChanged}" Width="70"
+                     ToolTip="The addon reports to Cure Please through this port. All tabs and profiles share it, and the addon is told about a change automatically."/>
+            <TextBlock Text="19771 by default. Shared by all tabs and profiles."
                        VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
         </StackPanel>
+        <TextBlock Text="{Binding PortError}" Foreground="{DynamicResource StatusErrorBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        <TextBlock Text="{Binding PortHint}" Foreground="{DynamicResource StatusSuccessBrush}" TextWrapping="Wrap"/>
 
         <Separator Margin="0,16"/>
 

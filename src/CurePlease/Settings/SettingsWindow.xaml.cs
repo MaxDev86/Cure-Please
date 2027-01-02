@@ -27,6 +27,7 @@ namespace CurePlease.Settings
         private readonly GlobalSettingsService _globals;
         private readonly Func<BuffFilterPreset> _buffFilterProvider;
         private readonly Func<bool> _buffAttachmentProvider;
+        private readonly Func<int> _activeAddonPort;
         private CurePleaseSettings _clone;
         private GeneralEditModel _generalModel;
         private BardEditModel _bardModel;
@@ -50,7 +51,7 @@ namespace CurePlease.Settings
 
         public SettingsWindow(SettingsService settings, ProfileService profiles, GlobalSettingsService globals,
             string initialPage = null, string suggestedProfileName = null, Func<BuffFilterPreset> buffFilterProvider = null,
-            Func<bool> buffAttachmentProvider = null)
+            Func<bool> buffAttachmentProvider = null, Func<int> activeAddonPort = null)
         {
             InitializeComponent();
 
@@ -59,10 +60,11 @@ namespace CurePlease.Settings
             _globals = globals;
             _buffFilterProvider = buffFilterProvider;
             _buffAttachmentProvider = buffAttachmentProvider;
+            _activeAddonPort = activeAddonPort;
             BuffFilterPreset buffFilter = _buffFilterProvider?.Invoke();
             _suggestedProfileName = suggestedProfileName;
             _clone = settings.Current.DeepClone();
-            _generalModel = new GeneralEditModel(_clone);
+            _generalModel = CreateGeneralModel();
             _bardModel = new BardEditModel(_clone.Bard);
             _healingModel = new HealingEditModel(_clone);
             _debuffsModel = new DebuffsEditModel(_clone);
@@ -222,12 +224,26 @@ namespace CurePlease.Settings
                 System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
+        /// <summary>The addon port belongs to the app, so every profile shows and edits the same one.</summary>
+        private GeneralEditModel CreateGeneralModel()
+        {
+            _clone.Addon.Port = _globals.Current.AddonPort ?? _clone.Addon.Port;
+            return new GeneralEditModel(_clone, _activeAddonPort);
+        }
+
         private bool ValidateEditor()
         {
             if (!_generalModel.ValidateGracePeriod())
             {
                 SelectPage("General");
                 StatusText.Text = _generalModel.GracePeriodError;
+                return false;
+            }
+
+            if (!_generalModel.ValidatePort())
+            {
+                SelectPage("General");
+                StatusText.Text = "Choose a different addon port before saving.";
                 return false;
             }
 
@@ -292,6 +308,7 @@ namespace CurePlease.Settings
                 return;
             }
 
+            _globals.SaveAddonPort(_clone.Addon.Port);
             DialogResult = true;
             Close();
         }
@@ -378,7 +395,7 @@ namespace CurePlease.Settings
         private void ReloadEditorFromProfile(string profileName)
         {
             _clone = _settings.Current.DeepClone();
-            _generalModel = new GeneralEditModel(_clone);
+            _generalModel = CreateGeneralModel();
             _bardModel = new BardEditModel(_clone.Bard);
             _healingModel = new HealingEditModel(_clone);
             _debuffsModel = new DebuffsEditModel(_clone);
@@ -443,6 +460,7 @@ namespace CurePlease.Settings
                 return;
             }
 
+            _globals.SaveAddonPort(_clone.Addon.Port);
             _originalJson = SettingsService.SerializeForComparison(_clone);
             UpdateProfileLabel();
             StatusText.Text = "Saved as " + name + " (now active)";
