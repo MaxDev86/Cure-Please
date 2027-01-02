@@ -10185,6 +10185,22 @@ namespace BardTest
                             && noNamesService.Current.Priorities.HighPriorityMembers.Count == 0,
                             "MENU11 stored names are cleaned up before use, so healing and the menu agree");
 
+                        var spacedTargets = new CurePleaseSettings();
+                        spacedTargets.General.FollowTargetName = " Tank ";
+                        spacedTargets.Geo.LuopanTarget = " <me> ";
+                        spacedTargets.Geo.EntrustTarget = "Ally ";
+                        spacedTargets.Geo.EnmityPlayerName = " Tank";
+                        spacedTargets.Whm.DevotionTarget = null;
+                        var targetsService = new SettingsService();
+                        targetsService.Adopt(spacedTargets);
+                        CurePleaseSettings cleaned = targetsService.Current;
+                        var followedRow = new PartyRow(new PartyMemberState { Active = true, ServerId = 2, Name = "Tank", MainJob = 7 },
+                            "Healer", new PlayerBuffAssignments(), selections, cleaned.General.FollowTargetName, "", false);
+                        Check(followedRow.IsFollowTarget && MemberMenu.Has(cleaned, MemberRole.Follow, followedRow)
+                            && cleaned.Geo.LuopanTarget == "<me>" && cleaned.Geo.EntrustTarget == "Ally"
+                            && cleaned.Geo.EnmityPlayerName == "Tank" && cleaned.Whm.DevotionTarget == "",
+                            "MENU12 stored target names are cleaned up, so the row, its menu, and the healer agree");
+
                         PartyRow rolesRow = Row(2, "Tank", 20), latestRow = Row(2, "Tank", 20);
                         latestRow.Roles = "High priority";
                         var rolesShown = new System.Collections.ObjectModel.ObservableCollection<PartyRow> { rolesRow };

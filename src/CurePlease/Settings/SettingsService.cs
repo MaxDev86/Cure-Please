@@ -232,7 +232,12 @@ namespace CurePlease.Settings
             settings.Sch.RaptureMinimumHpLoss = Math.Min(settings.Sch.RaptureMinimumHpLoss, 999999u);
             settings.Whm.DevotionMpBelow = Math.Min(settings.Whm.DevotionMpBelow, 99999u);
 
-            // The modules compare these names exactly, so a stray space would switch the priority off.
+            // Clean names here, so the modules, the party list, and its menu all compare the same text.
+            settings.General.FollowTargetName = (settings.General.FollowTargetName ?? string.Empty).Trim();
+            settings.Geo.LuopanTarget = (settings.Geo.LuopanTarget ?? string.Empty).Trim();
+            settings.Geo.EntrustTarget = (settings.Geo.EntrustTarget ?? string.Empty).Trim();
+            settings.Geo.EnmityPlayerName = (settings.Geo.EnmityPlayerName ?? string.Empty).Trim();
+            settings.Whm.DevotionTarget = (settings.Whm.DevotionTarget ?? string.Empty).Trim();
             settings.Priorities.HighPriorityMembers = (settings.Priorities.HighPriorityMembers ?? new List<string>())
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .Select(name => name.Trim())
