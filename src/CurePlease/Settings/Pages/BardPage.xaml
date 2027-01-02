@@ -9,7 +9,7 @@
             <CheckBox Content="Enable Bard support (main or sub job BRD)"
                       IsChecked="{Binding Settings.Enabled, UpdateSourceTrigger=PropertyChanged}"
                       FontWeight="Bold"/>
-            <Border Margin="0,8,0,0" Padding="8" BorderThickness="1" BorderBrush="{DynamicResource StatusWarningBrush}" Background="#2D2A20">
+            <Border Margin="0,8,0,0" Padding="8" BorderThickness="1" BorderBrush="{DynamicResource StatusWarningBrush}" Background="{DynamicResource WarningPanelBrush}">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Visibility" Value="Collapsed"/>

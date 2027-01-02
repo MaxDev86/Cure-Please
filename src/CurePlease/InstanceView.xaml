@@ -30,7 +30,7 @@
             <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="Margin" Value="8,0"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Foreground" Value="{DynamicResource SelectedTextBrush}"/>
         </Style>
 
         <!-- Flat progress bar: rounded fill on a dark track, no chrome/animation -->

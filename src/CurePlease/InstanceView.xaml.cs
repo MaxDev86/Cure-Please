@@ -244,8 +244,9 @@ namespace CurePlease
                     result.Detail.Length > 0 ? " [" + result.Detail + "]" : string.Empty);
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    ShowAction(ActionText.Finished(result), ActionText.Outcome(result), inProgress: false);
+                    // First, so the status refresh below already shows the addon's answer.
                     TrackCommandAcknowledgment(result);
+                    ShowAction(ActionText.Finished(result), ActionText.Outcome(result), inProgress: false);
                 }));
             };
 
@@ -365,7 +366,18 @@ namespace CurePlease
         public void NotifyAddonVersion(string version)
         {
             _addonVersion = version;
-            PostLog("Addon version " + version + " confirmed");
+            NotifyAddonAnswered("Addon version " + version + " confirmed");
+        }
+
+        /// <summary>The addon confirmed itself: logs it and shows it in the status bar right away.</summary>
+        public void NotifyAddonAnswered(string message)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _addonAnswered = true;
+                AppendLog(message);
+                UpdateStatus();
+            }));
         }
 
         private void TrackCommandAcknowledgment(CastResult result)
@@ -755,8 +767,9 @@ namespace CurePlease
         }
 
         /// <summary>
-        /// Pauses this healer if it is running; otherwise does nothing. Unlike the button, this
-        /// also works while the healer is zoning, so "Pause all" never skips one.
+        /// Pauses this healer if it is acting. Unlike the button, this also works while the client
+        /// is between zones. A healer already paused by zoning or death needs nothing more: only
+        /// Resume ends those pauses, never the game.
         /// </summary>
         public void PauseActions()
         {

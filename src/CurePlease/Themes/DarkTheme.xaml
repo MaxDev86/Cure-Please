@@ -65,6 +65,7 @@
 
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="PrimaryButtonBrush" Color="#FF2F6B4F" />
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="ResumeButtonBrush" Color="#FF7A5F2A" />
+    <SolidColorBrush PresentationOptions:Freeze="True" x:Key="WarningPanelBrush" Color="#FF2D2A20" />
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="BarTrackBrush" Color="{StaticResource SurfaceControlHoverColor}" />
 
     <!-- Every window sets this style itself: implicit styles do not reach Window subclasses. -->

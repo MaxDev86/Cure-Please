@@ -324,7 +324,7 @@ namespace CurePlease
             string message = "Addon handshake confirmed" + (name != null ? " (" + name + ")" : "");
             if (match != null)
             {
-                match.PostLog(message);
+                match.NotifyAddonAnswered(message);
             }
             else
             {
