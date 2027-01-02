@@ -41,8 +41,9 @@ namespace CurePlease
 
         /// <summary>Open Buffs popups by member name — one per member.</summary>
         private readonly Dictionary<string, PlayerBuffsPopup> _buffPopups = new Dictionary<string, PlayerBuffsPopup>(StringComparer.OrdinalIgnoreCase);
-        private const int UiLogLineLimit = 2000;
-        private int _logLineCount;
+        private readonly ActivityLog _activity = new ActivityLog();
+        private ScrollViewer _activityScroll;
+        private bool _activityAtEnd = true;
         private string _lastPlayerName = "";
         private readonly System.Windows.Threading.DispatcherTimer _previewTimer;
         private PlayerJobsWindow _jobsWindow;
@@ -157,6 +158,8 @@ namespace CurePlease
 
             _addon = addon;
             _globals = globals;
+            _activity.NewProblemsChanged += UpdateProblemCount;
+            ShowActivity(_globals.Current.ActivityFilter);
             _pids = pids;
 
             _casting = new CastingService(_state);
@@ -256,16 +259,20 @@ namespace CurePlease
                 UpdateSnapshot(snapshot);
             }));
 
+            string startedReason = null; // why the action in progress was chosen; engine thread only
             _engine.ActionStarted += action =>
             {
                 string text = ActionText.Started(action);
                 string reason = ActionText.Reason(action);
+                startedReason = reason;
                 Dispatcher.BeginInvoke(new Action(() => ShowAction(text, reason, inProgress: true)));
             };
 
             // File log gets the outcome detail the UI line omits (elapsed time).
             _engine.ActionExecuted += result =>
             {
+                string reason = startedReason;
+                startedReason = null;
                 _log.Information(
                     "Cast {Spell} -> {Target}: {Outcome} in {ElapsedMs:0} ms{Detail}",
                     result.SpellName, result.TargetName, result.Outcome, result.Elapsed.TotalMilliseconds,
@@ -274,6 +281,7 @@ namespace CurePlease
                 {
                     // First, so the status refresh below already shows the addon's answer.
                     TrackCommandAcknowledgment(result);
+                    _activity.AddAction(result, reason);
                     ShowAction(ActionText.Finished(result), ActionText.Outcome(result), inProgress: false);
                 }));
             };
@@ -1312,31 +1320,86 @@ namespace CurePlease
 
         private void AppendUiLog(string message)
         {
-            if (_logLineCount >= UiLogLineLimit)
-            {
-                LogBox.Text = TrimLogText(LogBox.Text, UiLogLineLimit / 2);
-                _logLineCount = UiLogLineLimit / 2;
-            }
-
-            LogBox.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + message + Environment.NewLine);
-            _logLineCount += 1 + (message?.Count(c => c == '\n') ?? 0);
-            LogBox.ScrollToEnd();
+            _activity.Add(message);
         }
 
-        internal static string TrimLogText(string text, int maximumLines)
+        // ----- activity log views -----
+
+        private void ActivityFilter_Checked(object sender, RoutedEventArgs e)
         {
-            if (string.IsNullOrEmpty(text) || maximumLines < 1)
+            // Also raised while the window is built, before the services are set.
+            if (_globals == null)
             {
-                return string.Empty;
+                return;
             }
 
-            string[] lines = text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
-            int lineCount = lines.Length > 0 && lines[lines.Length - 1].Length == 0
-                ? lines.Length - 1
-                : lines.Length;
-            return lineCount <= maximumLines
-                ? text
-                : string.Join(Environment.NewLine, lines.Skip(lineCount - maximumLines));
+            ActivityFilter filter = sender == ProblemsFilter ? ActivityFilter.Problems
+                : sender == EverythingFilter ? ActivityFilter.Everything
+                : ActivityFilter.Actions;
+            if (filter != _activity.Filter)
+            {
+                ShowActivity(filter);
+                _globals.Current.ActivityFilter = filter;
+                _globals.Save();
+            }
+        }
+
+        private void ShowActivity(ActivityFilter filter)
+        {
+            _activity.Filter = filter;
+            ActivityList.ItemsSource = _activity.Lines(filter);
+            NoActivityText.Text = filter == ActivityFilter.Problems ? "No problems so far." : "Nothing has happened yet.";
+            (filter == ActivityFilter.Problems ? ProblemsFilter
+                : filter == ActivityFilter.Everything ? EverythingFilter : ActionsFilter).IsChecked = true;
+            UpdateProblemCount();
+            _activityAtEnd = true;
+            _activityScroll?.ScrollToEnd();
+        }
+
+        private void UpdateProblemCount()
+        {
+            int count = _activity.NewProblems;
+            ProblemsFilter.Content = count == 0 ? "Problems" : "Problems (" + count + " new)";
+            ProblemsFilter.SetResourceReference(ForegroundProperty, count == 0 ? "TextSecondaryBrush" : "StatusWarningBrush");
+        }
+
+        /// <summary>Keeps the newest line in view, unless the user has scrolled up to read.</summary>
+        private void ActivityList_ScrollChanged(object sender, ScrollChangedEventArgs e)
+        {
+            _activityScroll = e.OriginalSource as ScrollViewer ?? _activityScroll;
+            if (_activityScroll == null)
+            {
+                return;
+            }
+
+            // A change in height means new lines or a resize; anything else is the user scrolling.
+            if (e.ExtentHeightChange == 0 && e.ViewportHeightChange == 0)
+            {
+                _activityAtEnd = _activityScroll.VerticalOffset >= _activityScroll.ScrollableHeight - 1;
+            }
+            else if (_activityAtEnd)
+            {
+                _activityScroll.ScrollToEnd();
+            }
+        }
+
+        private void CopyActivity_Executed(object sender, System.Windows.Input.ExecutedRoutedEventArgs e)
+        {
+            // In list order, not in the order they were selected.
+            IEnumerable<ActivityLine> lines = ActivityList.Items.Cast<ActivityLine>().Where(ActivityList.SelectedItems.Contains);
+            try
+            {
+                Clipboard.SetText(string.Join(Environment.NewLine, lines));
+            }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                // Another program is holding the clipboard; the user can copy again.
+            }
+        }
+
+        private void CopyActivity_CanExecute(object sender, System.Windows.Input.CanExecuteRoutedEventArgs e)
+        {
+            e.CanExecute = ActivityList.SelectedItems.Count > 0;
         }
     }
 }

@@ -7,6 +7,8 @@ directory next to the exe (`profiles\`); logs land in `<exe folder>\logs\`.
 Legend: **[UI]** visual/layout, **[MEM]** verifies memory reads against the in-game
 client, **[ENG]** engine behavior while Started, **[CFG]** settings persistence.
 
+Where a step quotes a log message, look under Everything in the activity log, or in the log file.
+
 ---
 
 ## Part 1 — Launch, Attach, Detach
@@ -75,6 +77,12 @@ client, **[ENG]** engine behavior while Started, **[CFG]** settings persistence.
 19. [ENG] With two characters equally hurt, neither of them watched, the high-priority one is
     healed first. As GEO the luopan and Entrust go to the chosen characters, and as WHM
     Devotion goes only to the chosen one. Untick each: the normal choice returns.
+20. [UI] Activity log: Actions shows one line per spell, ability, or item with the target's HP for
+    cures, and when healing starts, stops, or pauses. Everything shows the full messages. Pick
+    a view and restart the app: the same view is open.
+21. [UI] Move during a cast to interrupt it: the line turns amber in Actions, and Problems counts
+    it as new until you open that view. Scroll up in any view: new lines do not pull you back
+    down until you return to the bottom. Select lines and press Ctrl+C: they paste in order.
 
 ## Part 2 — Multi-Instance (tabs)
 
