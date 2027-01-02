@@ -23,7 +23,7 @@
                   ToolTip="Repair party-wide buff gaps only when a missing member is in range: 10 yalms for native -ra spells or 21 yalms for Accessioned single-target patches. Does not apply to songs."/>
         <TextBlock Text="Keep MP for cures and removals:" VerticalAlignment="Center" Margin="24,0,8,0"
                    ToolTip="Buffs that would drop MP below this percent wait. Refresh on yourself is exempt, and buffs may go lower while Convert is ready. Songs and Geomancy are unaffected. 0 disables it."/>
-        <local:PercentSlider Input="{x:Reference MpReserveBox}" AutomationProperties.Name="Keep MP for cures and removals"/>
+        <local:PercentSlider Input="{Binding ElementName=MpReserveBox}" AutomationProperties.Name="Keep MP for cures and removals"/>
         <TextBox x:Name="MpReserveBox" Text="{Binding Settings.Buffs.MpReservePercent, UpdateSourceTrigger=PropertyChanged}" Width="45" Margin="8,0,0,0"
                  ToolTip="Buffs that would drop MP below this percent wait. Refresh on yourself is exempt, and buffs may go lower while Convert is ready. Songs and Geomancy are unaffected. 0 disables it."/>
         <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0"/>

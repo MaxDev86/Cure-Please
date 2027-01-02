@@ -46,7 +46,7 @@
                 <TextBlock Text="Rapture conditions" FontWeight="Bold" Margin="0,0,0,4"/>
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                     <TextBlock Text="When target HP is at or below:" VerticalAlignment="Center" Width="240" TextWrapping="Wrap"/>
-                    <local:PercentSlider Input="{x:Reference RaptureHpBox}" AutomationProperties.Name="When target HP is at or below"/>
+                    <local:PercentSlider Input="{Binding ElementName=RaptureHpBox}" AutomationProperties.Name="When target HP is at or below"/>
                     <TextBox x:Name="RaptureHpBox" Text="{Binding RaptureCureHpBelowPercent, UpdateSourceTrigger=PropertyChanged}" Width="45" Margin="8,0,0,0"/>
                     <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0"/>
                 </StackPanel>

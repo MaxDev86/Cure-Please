@@ -18,27 +18,27 @@
                        TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="Party members:" VerticalAlignment="Center" Width="215" TextWrapping="Wrap"/>
-                <local:PercentSlider Input="{x:Reference PartyHpBox}" AutomationProperties.Name="Party members"/>
+                <local:PercentSlider Input="{Binding ElementName=PartyHpBox}" AutomationProperties.Name="Party members"/>
                 <TextBox x:Name="PartyHpBox" Text="{Binding Settings.Cures.CurePercentage, UpdateSourceTrigger=PropertyChanged}" Width="45" Margin="8,0,0,0"/>
                 <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="High-priority members:" VerticalAlignment="Center" Width="215" TextWrapping="Wrap"/>
-                <local:PercentSlider Input="{x:Reference PriorityHpBox}" AutomationProperties.Name="High-priority members"/>
+                <local:PercentSlider Input="{Binding ElementName=PriorityHpBox}" AutomationProperties.Name="High-priority members"/>
                 <TextBox x:Name="PriorityHpBox" Text="{Binding Settings.Cures.PriorityCurePercentage, UpdateSourceTrigger=PropertyChanged}" Width="45" Margin="8,0,0,0"/>
                 <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0"/>
             </StackPanel>
             <TextBlock Text="Choose them from the party list menu on the main window, or on the Priorities page." TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="215,0,0,2"/>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="Watched character:" VerticalAlignment="Center" Width="215" TextWrapping="Wrap"/>
-                <local:PercentSlider Input="{x:Reference WatchedHpBox}" AutomationProperties.Name="Watched character"/>
+                <local:PercentSlider Input="{Binding ElementName=WatchedHpBox}" AutomationProperties.Name="Watched character"/>
                 <TextBox x:Name="WatchedHpBox" Text="{Binding Settings.Cures.MonitoredCurePercentage, UpdateSourceTrigger=PropertyChanged}" Width="45" Margin="8,0,0,0"/>
                 <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="Emergency:" VerticalAlignment="Center" Width="215" TextWrapping="Wrap"
                           ToolTip="Emergency cures outrank all non-emergency actions and may use a claimed Accession or Perpetuance."/>
-                <local:PercentSlider Input="{x:Reference EmergencyHpBox}" AutomationProperties.Name="Emergency"/>
+                <local:PercentSlider Input="{Binding ElementName=EmergencyHpBox}" AutomationProperties.Name="Emergency"/>
                 <TextBox x:Name="EmergencyHpBox" Text="{Binding Settings.Cures.IntentEmergencyHpPercent, UpdateSourceTrigger=PropertyChanged}" Width="45" Margin="8,0,0,0"/>
                 <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0"/>
             </StackPanel>
@@ -54,7 +54,7 @@
                       IsChecked="{Binding Settings.Curaga.Enabled, UpdateSourceTrigger=PropertyChanged}"/>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="Members at or below:" VerticalAlignment="Center" Width="215" TextWrapping="Wrap"/>
-                <local:PercentSlider Input="{x:Reference CuragaHpBox}" AutomationProperties.Name="Members at or below"/>
+                <local:PercentSlider Input="{Binding ElementName=CuragaHpBox}" AutomationProperties.Name="Members at or below"/>
                 <TextBox x:Name="CuragaHpBox" Text="{Binding Settings.Curaga.CurePercentage, UpdateSourceTrigger=PropertyChanged}" Width="45" Margin="8,0,0,0"/>
                 <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0"/>
             </StackPanel>
@@ -100,7 +100,7 @@
                     <TextBlock Text="Cures and debuff removal" FontWeight="Bold" Margin="0,14,0,4"/>
                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                         <TextBlock Text="Erase waits when healer is at or below:" VerticalAlignment="Center" Width="270" TextWrapping="Wrap"/>
-                        <local:PercentSlider Input="{x:Reference PlSafetyHpBox}" AutomationProperties.Name="Erase waits when healer is at or below"/>
+                        <local:PercentSlider Input="{Binding ElementName=PlSafetyHpBox}" AutomationProperties.Name="Erase waits when healer is at or below"/>
                         <TextBox x:Name="PlSafetyHpBox" Text="{Binding Settings.Cures.PlSafetyHpPercent, UpdateSourceTrigger=PropertyChanged}" Width="45" Margin="8,0,0,0"/>
                         <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0"/>
                     </StackPanel>
@@ -108,7 +108,7 @@
                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                         <TextBlock Text="Minor debuffs wait for cures at or below:" VerticalAlignment="Center" Width="270" TextWrapping="Wrap"
                                   ToolTip="Doom, Petrification, Paralysis, Silence, Zombie and sleep wakes never wait."/>
-                        <local:PercentSlider Input="{x:Reference SeriousHpBox}" AutomationProperties.Name="Minor debuffs wait for cures at or below"/>
+                        <local:PercentSlider Input="{Binding ElementName=SeriousHpBox}" AutomationProperties.Name="Minor debuffs wait for cures at or below"/>
                         <TextBox x:Name="SeriousHpBox" Text="{Binding Settings.Cures.SeriousHpPercent, UpdateSourceTrigger=PropertyChanged}" Width="45" Margin="8,0,0,0"/>
                         <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0"/>
                     </StackPanel>
@@ -118,7 +118,7 @@
                         <CheckBox Content="Divine Seal before cures at or below:" VerticalAlignment="Center" Width="270"
                                   IsChecked="{Binding Settings.Cures.UseDivineSeal, UpdateSourceTrigger=PropertyChanged}"
                                   ToolTip="Skipped at or below the emergency level so the cure is not delayed. Set this above the emergency level to use Divine Seal before less severe cures."/>
-                        <local:PercentSlider Input="{x:Reference DivineSealHpBox}" AutomationProperties.Name="Divine Seal before cures at or below"/>
+                        <local:PercentSlider Input="{Binding ElementName=DivineSealHpBox}" AutomationProperties.Name="Divine Seal before cures at or below"/>
                         <TextBox x:Name="DivineSealHpBox" Text="{Binding Settings.Cures.DivineSealHpBelowPercent, UpdateSourceTrigger=PropertyChanged}" Width="45" Margin="8,0,0,0"/>
                         <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0"/>
                     </StackPanel>

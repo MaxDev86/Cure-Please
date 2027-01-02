@@ -20,7 +20,7 @@
         <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
             <CheckBox Content="Convert when MP is at or below:" VerticalAlignment="Center" Width="215"
                       IsChecked="{Binding UseConvert, UpdateSourceTrigger=PropertyChanged}"/>
-            <local:PercentSlider Input="{x:Reference ConvertMpBox}" AutomationProperties.Name="Convert when MP is at or below"/>
+            <local:PercentSlider Input="{Binding ElementName=ConvertMpBox}" AutomationProperties.Name="Convert when MP is at or below"/>
             <TextBox x:Name="ConvertMpBox" Text="{Binding ConvertMpBelowPercent, UpdateSourceTrigger=PropertyChanged}" Width="45" Margin="8,0,0,0"/>
             <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0"/>
         </StackPanel>
