@@ -65,6 +65,16 @@ client, **[ENG]** engine behavior while Started, **[CFG]** settings persistence.
 16. [CFG] While attached, change the port and save. The game chat shows the new port from the
     addon, and the status returns to "Addon connected". Restart the app and switch profiles:
     the same port is used everywhere.
+17. [UI] Member menu: right-click a party row, then press its "⋯" button. Both open the same
+    menu, and it stays open while HP changes. Your healer's row has no Follow. As GEO it also
+    offers the Geo and Entrust targets, as WHM the Devotion target; Entrust and Devotion are
+    missing for other parties.
+18. [CFG] Tick High priority for two characters and a target for each job choice. The row names
+    them after the job, and Settings (Priorities, Geomancy, White Mage) shows the same names.
+    Choosing another target moves it. Restart the app: the choices are still there.
+19. [ENG] With two characters equally hurt, neither of them watched, the high-priority one is
+    healed first. As GEO the luopan and Entrust go to the chosen characters, and as WHM
+    Devotion goes only to the chosen one. Untick each: the normal choice returns.
 
 ## Part 2 — Multi-Instance (tabs)
 

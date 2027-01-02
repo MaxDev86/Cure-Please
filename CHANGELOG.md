@@ -16,6 +16,9 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 - The party list is grouped by party, shows HP and MP as numbers and percentages, marks the
   watched and followed characters, and updates in place instead of being rebuilt twice a
   second. The TP and slot number columns are gone.
+- Each party row has a menu (right-click, or its "⋯" button) to set high priority, follow,
+  buffs, and the Geo, Entrust, and Devotion targets without typing names in Settings. The row
+  shows what a character is chosen for.
 - Healer tabs show the job and a colored status. "Pause all" appears with two or more healers
   and also works while one of them is zoning, as do the in-game `/pause` and `/stop`.
 - Each line in the log file names the healer it came from, so sessions with several healers
