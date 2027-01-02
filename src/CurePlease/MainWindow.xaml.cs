@@ -351,6 +351,10 @@ namespace CurePlease
             }
             else
             {
+                // Log only. CurePlease3 sends this unnamed reply right after its named one, so
+                // it does not say which character answered; marking every tab as connected
+                // would hide a missing addon. The old addon's replies lack the session token
+                // and never get here.
                 foreach (InstanceView view in views)
                 {
                     view.PostLog(message);
