@@ -116,13 +116,7 @@ namespace CurePlease
             if (_addonPort == 0)
             {
                 // One port for the whole app. Older versions kept it in the default profile.
-                _addonPort = _globals.Current.AddonPort ?? view.DesiredAddonPort;
-                if (_globals.Current.AddonPort == null)
-                {
-                    _globals.Current.AddonPort = _addonPort;
-                    _globals.Save();
-                }
-
+                _addonPort = _globals.EnsureAddonPort(view.DesiredAddonPort);
                 _addon.Start(_addonPort);
             }
 

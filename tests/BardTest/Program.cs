@@ -2391,6 +2391,27 @@ namespace BardTest
                         badGlobals.Load();
                         Check(badGlobals.Current.AddonPort == null && !badGlobals.Current.AutoSwitchProfiles,
                             "PORT8 an invalid saved port is ignored and other settings are kept");
+
+                        System.IO.File.WriteAllText(globalsPath, "{\"AddonPort\": 19770}");
+                        badGlobals.Load();
+                        int replaced = badGlobals.EnsureAddonPort(AddonListener.ChatPort);
+                        var reloaded = new GlobalSettingsService(globalsPath);
+                        reloaded.Load();
+                        Check(replaced == 19771 && reloaded.Current.AddonPort == 19771,
+                            "PORT9 the chat port saved by an older version is replaced by the default, and the change is stored");
+                        Check(reloaded.EnsureAddonPort(20000) == 19771
+                            && new GlobalSettingsService(globalsPath).EnsureAddonPort(20000) == 20000,
+                            "PORT10 a stored port wins over the profile's; a valid profile port is carried over");
+
+                        // A file where the folder should be makes every write fail.
+                        var blocked = new GlobalSettingsService(System.IO.Path.Combine(globalsPath, "global.json"));
+                        blocked.Current.AddonPort = 20000;
+                        int applied = 0;
+                        blocked.AddonPortSaved += () => applied++;
+                        bool first = blocked.SaveAddonPort(20001);
+                        bool second = blocked.SaveAddonPort(20001);
+                        Check(!first && !second && applied == 0 && blocked.Current.AddonPort == 20000,
+                            "PORT11 a port that cannot be stored is reported, not applied, and tried again on the next save");
                     }
                     finally
                     {
@@ -10443,6 +10464,32 @@ namespace BardTest
                         var uiSettings = new SettingsService();
                         var uiProfiles = new ProfileService(uiSettings, uiTemp);
                         var uiGlobals = new GlobalSettingsService(System.IO.Path.Combine(uiTemp, "global.json"));
+
+                        // A failed port save keeps the window open and says so.
+                        string notAFolder = System.IO.Path.Combine(uiTemp, "file");
+                        System.IO.File.WriteAllText(notAFolder, string.Empty);
+                        var lockedGlobals = new GlobalSettingsService(System.IO.Path.Combine(notAFolder, "global.json"));
+                        lockedGlobals.Current.AddonPort = 20000;
+                        const System.Reflection.BindingFlags hidden =
+                            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                        var portWindow = new SettingsWindow(new SettingsService(),
+                            new ProfileService(new SettingsService(), System.IO.Path.Combine(uiTemp, "port")), lockedGlobals);
+                        portWindow.Show();
+                        int freePort;
+                        using (var probe = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)))
+                        {
+                            freePort = ((System.Net.IPEndPoint)probe.Client.LocalEndPoint).Port;
+                        }
+
+                        ((GeneralEditModel)typeof(SettingsWindow).GetField("_generalModel", hidden).GetValue(portWindow)).AddonPort = freePort;
+                        typeof(SettingsWindow).GetMethod("Save_Click", hidden).Invoke(portWindow, new object[] { null, null });
+                        var portStatus = (System.Windows.Controls.TextBlock)typeof(SettingsWindow).GetField("StatusText", hidden).GetValue(portWindow);
+                        Check(portWindow.IsVisible && portStatus.Text.Contains("addon port was not")
+                            && lockedGlobals.Current.AddonPort == 20000,
+                            "PORT12 Settings stays open and says so when the port could not be stored");
+                        typeof(SettingsWindow).GetField("_closeConfirmed", hidden).SetValue(portWindow, true);
+                        portWindow.Close();
+
                         var settingsWindow = new SettingsWindow(uiSettings, uiProfiles, uiGlobals);
                         settingsWindow.Show();
                         typeof(SettingsWindow).GetMethod("SelectPage", System.Reflection.BindingFlags.NonPublic

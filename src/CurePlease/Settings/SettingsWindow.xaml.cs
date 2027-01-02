@@ -287,6 +287,9 @@ namespace CurePlease.Settings
             return false;
         }
 
+        private const string PortSaveFailed =
+            "The profile was saved, but the new addon port was not (global_settings.json is locked or not writable).";
+
         private void Save_Click(object sender, RoutedEventArgs e)
         {
             if (!ValidateEditor())
@@ -308,7 +311,12 @@ namespace CurePlease.Settings
                 return;
             }
 
-            _globals.SaveAddonPort(_clone.Addon.Port);
+            if (!_globals.SaveAddonPort(_clone.Addon.Port))
+            {
+                StatusText.Text = PortSaveFailed;
+                return;
+            }
+
             DialogResult = true;
             Close();
         }
@@ -460,9 +468,14 @@ namespace CurePlease.Settings
                 return;
             }
 
-            _globals.SaveAddonPort(_clone.Addon.Port);
-            _originalJson = SettingsService.SerializeForComparison(_clone);
             UpdateProfileLabel();
+            if (!_globals.SaveAddonPort(_clone.Addon.Port))
+            {
+                StatusText.Text = PortSaveFailed;
+                return;
+            }
+
+            _originalJson = SettingsService.SerializeForComparison(_clone);
             StatusText.Text = "Saved as " + name + " (now active)";
         }
 
