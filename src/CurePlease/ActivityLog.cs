@@ -127,7 +127,8 @@ namespace CurePlease
 
             // Errors
             On("^Tick error: (.+)", "Something went wrong: $1", Problems),
-            On("^(\\w+ feedback error: .+)", "$1", Problems),
+            // A module's name, which can be two words, then the step that failed.
+            On("^([A-Z][\\w ]* (module|dispatch|feedback|zone-reset|lifecycle-reset) error: .+)", "$1", Problems),
             On("^WARNING: (.+)", "$1", Actions, Problems),
             On("^((Attach|Import|Settings window|Profile load) failed\\b.*)", "$1", Actions, Problems),
         };

@@ -10046,6 +10046,15 @@ namespace BardTest
                         Say("WARNING: settings change could not be written", "Settings change could not be written",
                             "Settings change could not be written", "a warning");
 
+                        foreach (string error in new[]
+                        {
+                            "Geomancer cancellation feedback error: X: y", "Cures feedback error: X: y", "White Mage module error: X: y",
+                            "Red Mage dispatch error: X: y", "Bard zone-reset error: X: y", "PlayerBuffs lifecycle-reset error: X: y",
+                        })
+                        {
+                            Say(error, null, error, "a module error");
+                        }
+
                         var breakerLog = new ActivityLog();
                         foreach (string line in new[]
                         {
