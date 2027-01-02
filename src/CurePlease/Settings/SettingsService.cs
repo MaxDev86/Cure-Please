@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -229,6 +231,13 @@ namespace CurePlease.Settings
             settings.Sch.SublimationMpDeficit = Math.Min(settings.Sch.SublimationMpDeficit, 99999u);
             settings.Sch.RaptureMinimumHpLoss = Math.Min(settings.Sch.RaptureMinimumHpLoss, 999999u);
             settings.Whm.DevotionMpBelow = Math.Min(settings.Whm.DevotionMpBelow, 99999u);
+
+            // The modules compare these names exactly, so a stray space would switch the priority off.
+            settings.Priorities.HighPriorityMembers = (settings.Priorities.HighPriorityMembers ?? new List<string>())
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
 
             settings.Priorities.MonitoredWeight = Finite(settings.Priorities.MonitoredWeight, 2.0, 0, 10000);
             settings.Priorities.HighPriorityWeight = Finite(settings.Priorities.HighPriorityWeight, 1.5, 0, 10000);

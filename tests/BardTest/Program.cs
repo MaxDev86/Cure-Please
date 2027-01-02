@@ -10173,6 +10173,18 @@ namespace BardTest
                             && Header(menuTank, geoJob, MemberRole.GeoTarget, true).Contains("targets enemies"),
                             "MENU9 the menu says when a choice is not used with the current settings");
 
+                        var spaced = new CurePleaseSettings();
+                        spaced.Priorities.HighPriorityMembers = new List<string> { " tank ", null, " ", "Tank", "Ally" };
+                        var spacedService = new SettingsService();
+                        spacedService.Adopt(spaced);
+                        var noNames = new CurePleaseSettings();
+                        noNames.Priorities.HighPriorityMembers = null;
+                        var noNamesService = new SettingsService();
+                        noNamesService.Adopt(noNames);
+                        Check(spacedService.Current.Priorities.HighPriorityMembers.SequenceEqual(new[] { "tank", "Ally" })
+                            && noNamesService.Current.Priorities.HighPriorityMembers.Count == 0,
+                            "MENU11 stored names are cleaned up before use, so healing and the menu agree");
+
                         PartyRow rolesRow = Row(2, "Tank", 20), latestRow = Row(2, "Tank", 20);
                         latestRow.Roles = "High priority";
                         var rolesShown = new System.Collections.ObjectModel.ObservableCollection<PartyRow> { rolesRow };
