@@ -289,6 +289,7 @@ namespace CurePlease
                 {
                     // Detach clears the tab identity; zoning/logout keep it.
                     _lastPlayerName = "";
+                    _partyRows.Clear();
                     _actionsWithoutCommandAck = 0;
                     _commandAckWarningLogged = false;
                     _addonVersion = null;
@@ -851,6 +852,13 @@ namespace CurePlease
         {
             ExpireAction();
             UpdateAttachmentControls();
+            if (!_state.IsAttached)
+            {
+                // A snapshot queued before a detach must not bring the old party back.
+                _partyRows.Clear();
+                return;
+            }
+
             if (snapshot == null)
             {
                 if (_state.PlayerDataUnavailable && _state.State == ConnectionState.Connected)

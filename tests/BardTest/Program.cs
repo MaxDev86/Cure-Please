@@ -10052,7 +10052,11 @@ namespace BardTest
                         Check(shown.Count == 1 && shown[0].GroupName == "ALLIANCE PARTY 2"
                             && !ReferenceEquals(shown[0], tankRow),
                             "PROW4 a character who changes party moves to the other group");
+                        changedProperties.Clear();
+                        shown[0].PropertyChanged += (s, e) => changedProperties.Add(e.PropertyName);
                         shown[0].IsSelected = false;
+                        Check(changedProperties.SequenceEqual(new[] { "IsSelected" }),
+                            "PROW7 unticking a character updates the row at once");
                         PartyRow.Merge(shown, new[] { Row(2, "Tank", 21, party: 1) });
                         Check(!shown[0].IsSelected && !selections.IsEnabled("Tank"),
                             "PROW5 an unticked character stays unticked after the next snapshot");
