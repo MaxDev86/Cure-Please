@@ -42,7 +42,7 @@ namespace CurePlease.Settings
 
         private byte _comboMain;
         private byte _comboSub;
-        private readonly string _forcedPageKey;
+        private string _forcedPageKey;
         private readonly string _suggestedProfileName;
 
         /// <summary>Baseline JSON captured at open (and refreshed by Save As); Cancel/X prompts when the edited clone differs.</summary>
@@ -52,6 +52,12 @@ namespace CurePlease.Settings
 
         /// <summary>A section is being opened to show a problem, which is not the user's choice to remember.</summary>
         private bool _revealing;
+
+        /// <summary>Key of the page in PageHost.</summary>
+        private string _pageKey;
+
+        /// <summary>Pages the user left with a mistake on them, so it is still there on return and stops Save.</summary>
+        private readonly Dictionary<string, DependencyObject> _pagesWithErrors = new Dictionary<string, DependencyObject>();
 
         public SettingsWindow(SettingsService settings, ProfileService profiles, GlobalSettingsService globals,
             string initialPage = null, string suggestedProfileName = null, Func<BuffFilterPreset> buffFilterProvider = null,
@@ -151,6 +157,18 @@ namespace CurePlease.Settings
             }
         }
 
+        /// <summary>Selects a page to show a problem on it, even when the job filter hides it.</summary>
+        private void ShowPage(string pageKey)
+        {
+            SelectPage(pageKey);
+            if ((NavList.SelectedItem as ListBoxItem)?.Tag as string != pageKey)
+            {
+                _forcedPageKey = pageKey;
+                BuildNav();
+                SelectPage(pageKey);
+            }
+        }
+
         private void ComboFilterBox_Toggled(object sender, RoutedEventArgs e)
         {
             if (!IsInitialized)
@@ -177,47 +195,14 @@ namespace CurePlease.Settings
                 return;
             }
 
-            switch (pageKey)
+            // Only a page with a mistake is kept: its text never reached the settings.
+            if (_pageKey != null && HasValidationErrors(CurrentPage))
             {
-                case "Bard":
-                    PageHost.Content = new BardPage { DataContext = _bardModel };
-                    break;
-                case "Healing":
-                    PageHost.Content = new HealingPage { DataContext = _healingModel };
-                    break;
-                case "Priorities":
-                    PageHost.Content = new PrioritiesPage { DataContext = _prioritiesModel };
-                    break;
-                case "Debuff Removal":
-                    PageHost.Content = new DebuffsPage { DataContext = _debuffsModel };
-                    break;
-                case "PL Buff Upkeep":
-                    PageHost.Content = new BuffsPage
-                    {
-                        CurrentJobProvider = _buffFilterProvider,
-                        AttachmentProvider = _buffAttachmentProvider,
-                        DataContext = _buffsModel,
-                    };
-                    break;
-                case "PL Buff Priority":
-                    PageHost.Content = new BuffPriorityPage { DataContext = _buffPriorityModel };
-                    break;
-                case "Scholar":
-                    PageHost.Content = new ScholarPage { DataContext = _schModel };
-                    break;
-                case "White Mage":
-                    PageHost.Content = new WhiteMagePage { DataContext = _whmModel };
-                    break;
-                case "Red Mage":
-                    PageHost.Content = new RedMagePage { DataContext = _clone.Rdm };
-                    break;
-                case "Geomancy":
-                    PageHost.Content = new GeomancyPage { DataContext = _clone.Geo };
-                    break;
-                default:
-                    PageHost.Content = new GeneralPage { DataContext = _generalModel };
-                    break;
+                _pagesWithErrors[_pageKey] = CurrentPage;
             }
+
+            PageHost.Content = _pagesWithErrors.Remove(pageKey, out DependencyObject kept) ? kept : CreatePage(pageKey);
+            _pageKey = pageKey;
 
             PrepareAdvancedSections();
             if (pageKey == "General" && _generalModel.PortError != null)
@@ -234,6 +219,40 @@ namespace CurePlease.Settings
                 System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
+        private UserControl CreatePage(string pageKey)
+        {
+            switch (pageKey)
+            {
+                case "Bard":
+                    return new BardPage { DataContext = _bardModel };
+                case "Healing":
+                    return new HealingPage { DataContext = _healingModel };
+                case "Priorities":
+                    return new PrioritiesPage { DataContext = _prioritiesModel };
+                case "Debuff Removal":
+                    return new DebuffsPage { DataContext = _debuffsModel };
+                case "PL Buff Upkeep":
+                    return new BuffsPage
+                    {
+                        CurrentJobProvider = _buffFilterProvider,
+                        AttachmentProvider = _buffAttachmentProvider,
+                        DataContext = _buffsModel,
+                    };
+                case "PL Buff Priority":
+                    return new BuffPriorityPage { DataContext = _buffPriorityModel };
+                case "Scholar":
+                    return new ScholarPage { DataContext = _schModel };
+                case "White Mage":
+                    return new WhiteMagePage { DataContext = _whmModel };
+                case "Red Mage":
+                    return new RedMagePage { DataContext = _clone.Rdm };
+                case "Geomancy":
+                    return new GeomancyPage { DataContext = _clone.Geo };
+                default:
+                    return new GeneralPage { DataContext = _generalModel };
+            }
+        }
+
         /// <summary>The selected page. PageHost itself still shows the previous one until the next layout.</summary>
         private DependencyObject CurrentPage => PageHost.Content as DependencyObject;
 
@@ -244,6 +263,9 @@ namespace CurePlease.Settings
             {
                 if (element is Expander section)
                 {
+                    // A kept page comes through here again.
+                    section.Expanded -= AdvancedSection_Toggled;
+                    section.Collapsed -= AdvancedSection_Toggled;
                     section.IsExpanded = _globals.Current.ShowAdvancedSettings;
                     section.Expanded += AdvancedSection_Toggled;
                     section.Collapsed += AdvancedSection_Toggled;
@@ -332,8 +354,13 @@ namespace CurePlease.Settings
                 return false;
             }
 
-            if (HasValidationErrors(PageHost))
+            if (HasPageErrors())
             {
+                if (!HasValidationErrors(CurrentPage))
+                {
+                    ShowPage(_pagesWithErrors.Keys.First());
+                }
+
                 Reveal(NumericInput.Find(CurrentPage, Validation.GetHasError));
                 StatusText.Text = "Correct the highlighted numeric values before saving.";
                 return false;
@@ -341,13 +368,19 @@ namespace CurePlease.Settings
 
             if (_clone.Bard.RefreshMarginSeconds > _clone.Bard.BaseDurationSeconds)
             {
-                SelectPage("Bard");
+                ShowPage("Bard");
                 Reveal(FindSetting("Settings.RefreshMarginSeconds"));
                 StatusText.Text = "Bard refresh margin cannot exceed the song duration.";
                 return false;
             }
 
             return true;
+        }
+
+        /// <summary>True when this page, or one the user left, has a mistake on it.</summary>
+        private bool HasPageErrors()
+        {
+            return _pagesWithErrors.Count > 0 || HasValidationErrors(CurrentPage);
         }
 
         /// <summary>True when a field shows an error, including one inside a closed Advanced section.</summary>
@@ -465,12 +498,15 @@ namespace CurePlease.Settings
         {
             CommitEdits();
             return _generalModel.GracePeriodError != null
-                || HasValidationErrors(PageHost)
+                || HasPageErrors()
                 || SettingsService.SerializeForComparison(_clone) != _originalJson;
         }
 
         private void ReloadEditorFromProfile(string profileName)
         {
+            // Mistakes belong to the edits being replaced.
+            _pagesWithErrors.Clear();
+            _pageKey = null;
             _clone = _settings.Current.DeepClone();
             _generalModel = CreateGeneralModel();
             _bardModel = new BardEditModel(_clone.Bard);
@@ -652,7 +688,7 @@ namespace CurePlease.Settings
         private bool ConfirmDiscard()
         {
             CommitEdits();
-            if (!HasValidationErrors(PageHost)
+            if (!HasPageErrors()
                 && SettingsService.SerializeForComparison(_clone) == _originalJson)
             {
                 return true;

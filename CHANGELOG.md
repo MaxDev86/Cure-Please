@@ -34,7 +34,8 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 - Each page starts with the everyday options; the rest is in an "Advanced" section whose title
   says what is inside. Opening or closing it is remembered. No setting was removed.
 - HP and MP percentages have sliders; typing the number still works.
-- If a mistake in an Advanced section stops a save, the section opens and shows it. The
+- If a mistake stops a save, its page and Advanced section open to show it. Before, leaving a
+  page with a number out of range dropped that number without a word. The
   section on the General page also opens when the addon port is not available.
 - Fixed: the Rapture options on the Scholar page did nothing and were never saved.
 

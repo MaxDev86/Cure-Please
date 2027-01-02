@@ -10952,6 +10952,64 @@ namespace BardTest
                             "ADV9 a mistake in a closed section stops Save and opens the section, without remembering it as open");
                         serious.Text = "40";
 
+                        // A mistake on a page the user left.
+                        string PageShown(SettingsWindow opened) => (string)typeof(SettingsWindow).GetField("_pageKey", hidden).GetValue(opened);
+                        bool HasErrors(SettingsWindow opened) =>
+                            (bool)typeof(SettingsWindow).GetMethod("HasPageErrors", hidden).Invoke(opened, null);
+                        serious.Text = "101";
+                        ShowPage(advanced, "Scholar");
+                        BoxFor(ShowPage(advanced, "Scholar"), "RaptureReserveCharges").Text = "9";
+                        ShowPage(advanced, "White Mage");
+                        bool unsavedSeen = HasErrors(advanced);
+                        bool firstBlocked = !TrySave(advanced);
+                        string firstPage = PageShown(advanced);
+                        healing = ShowPage(advanced, "Healing");
+                        Check(unsavedSeen && firstBlocked && firstPage == "Healing" && SectionOf(healing).IsExpanded
+                            && BoxFor(healing, "Settings.Cures.SeriousHpPercent").Text == "101",
+                            "ADV17 a mistake on a page the user left stops Save, and that page opens with it still there");
+                        BoxFor(healing, "Settings.Cures.SeriousHpPercent").Text = "40";
+                        bool secondBlocked = !TrySave(advanced);
+                        string secondPage = PageShown(advanced);
+                        scholar = ShowPage(advanced, "Scholar");
+                        BoxFor(scholar, "RaptureReserveCharges").Text = "2";
+                        ShowPage(advanced, "White Mage");
+                        Check(secondBlocked && secondPage == "Scholar" && !HasErrors(advanced) && TrySave(advanced),
+                            "ADV18 each page with a mistake is shown in turn, and Save works once all are corrected");
+
+                        // The same, on a page the job filter has hidden since.
+                        typeof(SettingsWindow).GetField("_comboMain", hidden).SetValue(advanced, (byte)3);
+                        typeof(SettingsWindow).GetField("_comboSub", hidden).SetValue(advanced, (byte)5);
+                        BoxFor(ShowPage(advanced, "Scholar"), "RaptureReserveCharges").Text = "9";
+                        ShowPage(advanced, "General");
+                        var filterBox = (System.Windows.Controls.CheckBox)typeof(SettingsWindow).GetField("ComboFilterBox", hidden).GetValue(advanced);
+                        filterBox.IsChecked = true;
+                        Check(!TrySave(advanced) && PageShown(advanced) == "Scholar",
+                            "ADV19 a page hidden by the job filter is shown when its mistake stops Save");
+                        filterBox.IsChecked = false;
+
+                        // Loading another profile drops the mistakes with the other edits.
+                        typeof(SettingsWindow).GetMethod("ReloadEditorFromProfile", hidden).Invoke(advanced, new object[] { "other" });
+                        Check(!HasErrors(advanced) && BoxFor(ShowPage(advanced, "Scholar"), "RaptureReserveCharges").Text != "9",
+                            "ADV20 loading a profile forgets mistakes made before it");
+                        clone = (CurePleaseSettings)typeof(SettingsWindow).GetField("_clone", hidden).GetValue(advanced);
+
+                        // A table cell being edited.
+                        healing = ShowPage(advanced, "Healing");
+                        SectionOf(healing).IsExpanded = true;
+                        ShowPage(advanced, "Healing");
+                        var tiers = (System.Windows.Controls.DataGrid)NumericInput.Find(healing, element => element is System.Windows.Controls.DataGrid);
+                        tiers.CurrentCell = new System.Windows.Controls.DataGridCellInfo(tiers.Items[0], tiers.Columns[2]);
+                        tiers.BeginEdit();
+                        var cellBox = (System.Windows.Controls.TextBox)tiers.Columns[2].GetCellContent(tiers.Items[0]);
+                        cellBox.Text = "-5";
+                        ShowPage(advanced, "White Mage");
+                        bool cellBlocked = !TrySave(advanced) && PageShown(advanced) == "Healing";
+                        cellBox.Text = "1100";
+                        tiers.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Row, true);
+                        Check(cellBlocked && !HasErrors(advanced) && clone.Cures.Tiers[0].MinimumHpLoss == 1100,
+                            "ADV21 a mistake in a table is kept too, and can be corrected");
+                        SectionOf(healing).IsExpanded = false;
+
                         System.Windows.DependencyObject general = ShowPage(advanced, "General");
                         BoxFor(general, "GracePeriodText").Text = "x";
                         ShowPage(advanced, "Healing");

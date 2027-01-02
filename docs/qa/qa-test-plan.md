@@ -179,7 +179,8 @@ Open via "⋯" → "Character info…" (available only while connected).
    number: the slider follows. Arrow keys move the slider by 1. 101 or an empty field is
    marked and does not move the slider.
 9. [UI] Enter 101 in an Advanced field, close the section, and press Save: nothing is saved
-   and the section opens at the marked field.
+   and the section opens at the marked field. Again, but go to another page before Save: the
+   first page comes back with 101 still marked.
 
 ## Part 5 — Settings Pages (per-job logic)
 
