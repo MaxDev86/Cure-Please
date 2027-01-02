@@ -98,7 +98,11 @@ namespace CurePlease
         public bool IsSelected
         {
             get => _selections.IsEnabled(Name);
-            set => _selections.SetEnabled(Name, value);
+            set
+            {
+                _selections.SetEnabled(Name, value);
+                Raise(nameof(IsSelected)); // dims the row now, not at the next snapshot
+            }
         }
 
         public bool PartyOnlyTargetable { get => _partyOnlyTargetable; private set => Set(ref _partyOnlyTargetable, value); }

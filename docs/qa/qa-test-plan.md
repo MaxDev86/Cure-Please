@@ -55,8 +55,8 @@ client, **[ENG]** engine behavior while Started, **[CFG]** settings persistence.
     characters are tagged; numbers match the game; jobs without MP show "–". Scroll an
     alliance list and hover a button while HP changes: no jump to the top, no flicker. Have
     someone join, leave, and change party.
-14. [UI] Untick a character: their row dims, they receive no cures or buffs, and they stay
-    unticked as the list updates and after zoning. Detaching resets it.
+14. [UI] Untick a character: their row dims at once, they receive no cures or buffs, and they stay
+    unticked as the list updates and after zoning. Detaching resets it and empties the list.
 
 ## Part 2 — Multi-Instance (tabs)
 
