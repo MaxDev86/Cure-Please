@@ -33,7 +33,8 @@ outgoing text; monitored characters and incoming chat from other players are ign
 
 ## Building
 
-Requires the .NET 10 SDK. The app is x86-only because the FFXI client is 32-bit.
+Requires the .NET 10 SDK. The app is 64-bit only and running it requires the
+x64 .NET 10 Desktop Runtime. The FFXI client itself is 32-bit; FFXI.Memory handles that.
 
 ```
 dotnet build CurePlease.slnx
