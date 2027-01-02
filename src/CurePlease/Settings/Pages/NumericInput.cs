@@ -147,11 +147,48 @@ namespace CurePlease.Settings.Pages
                 }
             }
 
-            int children = VisualTreeHelper.GetChildrenCount(root);
-            for (int i = 0; i < children; i++)
+            foreach (DependencyObject child in Children(root))
             {
-                Apply(VisualTreeHelper.GetChild(root, i));
+                Apply(child);
             }
+        }
+
+        /// <summary>
+        /// The controls directly below this one, including those in a closed Advanced section or on
+        /// a page that is not laid out yet, which the visual tree alone leaves out.
+        /// </summary>
+        internal static IEnumerable<DependencyObject> Children(DependencyObject root)
+        {
+            int count = root is Expander ? 0 : VisualTreeHelper.GetChildrenCount(root);
+            if (count == 0 && root is ContentControl { Content: Visual content })
+            {
+                yield return content;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                yield return VisualTreeHelper.GetChild(root, i);
+            }
+        }
+
+        /// <summary>The first control below (or at) <paramref name="root"/> that matches; null when none does.</summary>
+        public static DependencyObject Find(DependencyObject root, Predicate<DependencyObject> match)
+        {
+            if (root == null || match(root))
+            {
+                return root;
+            }
+
+            foreach (DependencyObject child in Children(root))
+            {
+                DependencyObject found = Find(child, match);
+                if (found != null)
+                {
+                    return found;
+                }
+            }
+
+            return null;
         }
 
         private static Binding PrepareBinding(Binding original, out NumericValidationRule rule)

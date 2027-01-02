@@ -10789,6 +10789,263 @@ namespace BardTest
                         typeof(SettingsWindow).GetField("_closeConfirmed", System.Reflection.BindingFlags.NonPublic
                             | System.Reflection.BindingFlags.Instance).SetValue(settingsWindow, true);
                         settingsWindow.Close();
+
+                        // --- ADV: Advanced sections and percentage sliders ---
+                        string advancedPath = System.IO.Path.Combine(uiTemp, "advanced.json");
+                        var advancedGlobals = new GlobalSettingsService(advancedPath);
+                        int usedPort;
+                        using (var takenSocket = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)))
+                        {
+                            usedPort = ((System.Net.IPEndPoint)takenSocket.Client.LocalEndPoint).Port;
+                        }
+
+                        advancedGlobals.Current.AddonPort = usedPort;
+                        SettingsWindow OpenSettings(GlobalSettingsService globals)
+                        {
+                            var opened = new SettingsWindow(new SettingsService(),
+                                new ProfileService(new SettingsService(), System.IO.Path.Combine(uiTemp, "adv")), globals);
+                            opened.Show();
+                            return opened;
+                        }
+
+                        void CloseSettings(SettingsWindow opened)
+                        {
+                            typeof(SettingsWindow).GetField("_closeConfirmed", hidden).SetValue(opened, true);
+                            opened.Close();
+                        }
+
+                        System.Windows.DependencyObject ShowPage(SettingsWindow opened, string key)
+                        {
+                            typeof(SettingsWindow).GetMethod("SelectPage", hidden).Invoke(opened, new object[] { key });
+                            opened.Dispatcher.Invoke(new Action(() => { }), System.Windows.Threading.DispatcherPriority.Background);
+                            return (System.Windows.DependencyObject)((System.Windows.Controls.ContentControl)
+                                typeof(SettingsWindow).GetField("PageHost", hidden).GetValue(opened)).Content;
+                        }
+
+                        System.Windows.Controls.TextBox BoxFor(System.Windows.DependencyObject page, string path) =>
+                            (System.Windows.Controls.TextBox)NumericInput.Find(page, element => element is System.Windows.Controls.TextBox
+                                && System.Windows.Data.BindingOperations.GetBinding(element,
+                                    System.Windows.Controls.TextBox.TextProperty)?.Path?.Path == path);
+                        System.Windows.Controls.Expander SectionOf(System.Windows.DependencyObject page) =>
+                            (System.Windows.Controls.Expander)NumericInput.Find(page, element => element is System.Windows.Controls.Expander);
+                        PercentSlider SliderFor(System.Windows.DependencyObject page, System.Windows.Controls.TextBox box) =>
+                            (PercentSlider)NumericInput.Find(page, element => element is PercentSlider slider && slider.Input == box);
+                        bool TrySave(SettingsWindow opened) =>
+                            (bool)typeof(SettingsWindow).GetMethod("ValidateEditor", hidden).Invoke(opened, null);
+
+                        SettingsWindow advanced = OpenSettings(advancedGlobals);
+                        var sectionPages = new[] { "General", "Priorities", "Healing", "Debuff Removal", "Scholar", "Bard", "Geomancy" };
+                        Check(sectionPages.All(key => SectionOf(ShowPage(advanced, key))?.IsExpanded == false),
+                            "ADV1 Advanced sections start closed");
+
+                        System.Windows.DependencyObject healing = ShowPage(advanced, "Healing");
+                        var clone = (CurePleaseSettings)typeof(SettingsWindow).GetField("_clone", hidden).GetValue(advanced);
+                        System.Windows.Controls.TextBox partyBox = BoxFor(healing, "Settings.Cures.CurePercentage");
+                        PercentSlider partySlider = SliderFor(healing, partyBox);
+                        Check(partySlider != null && partySlider.Value == clone.Cures.CurePercentage && partySlider.Maximum == 100,
+                            "ADV2 a slider starts at the stored percentage");
+                        partySlider.Value = 64;
+                        Check(partyBox.Text == "64" && clone.Cures.CurePercentage == 64
+                            && System.Windows.Data.BindingOperations.GetBinding(partyBox, System.Windows.Controls.TextBox.TextProperty) != null,
+                            "ADV3 moving the slider changes the number and the setting");
+                        partyBox.Text = "71";
+                        Check(partySlider.Value == 71 && clone.Cures.CurePercentage == 71, "ADV4 typing a number moves the slider");
+                        partyBox.Text = "150";
+                        bool tooHigh = System.Windows.Controls.Validation.GetHasError(partyBox) && partySlider.Value == 71;
+                        partyBox.Text = "";
+                        Check(tooHigh && System.Windows.Controls.Validation.GetHasError(partyBox) && partySlider.Value == 71
+                            && clone.Cures.CurePercentage == 71,
+                            "ADV5 a number out of range or an empty field is an error, and neither moves the slider nor reaches the setting");
+                        partySlider.Value = 72;
+                        Check(!SettingsWindow.HasValidationErrors(healing) && clone.Cures.CurePercentage == 72,
+                            "ADV6 moving the slider clears the error");
+
+                        var percentBoxes = new Dictionary<string, string[]>
+                        {
+                            ["Healing"] = new[] { "Settings.Cures.CurePercentage", "Settings.Cures.PriorityCurePercentage",
+                                "Settings.Cures.MonitoredCurePercentage", "Settings.Cures.IntentEmergencyHpPercent",
+                                "Settings.Cures.PlSafetyHpPercent", "Settings.Cures.SeriousHpPercent",
+                                "Settings.Cures.DivineSealHpBelowPercent", "Settings.Curaga.CurePercentage" },
+                            ["Red Mage"] = new[] { "ConvertMpBelowPercent" },
+                            ["Scholar"] = new[] { "RaptureCureHpBelowPercent" },
+                            ["PL Buff Upkeep"] = new[] { "Settings.Buffs.MpReservePercent" },
+                        };
+                        var unmatched = new List<string>();
+                        foreach (KeyValuePair<string, string[]> entry in percentBoxes)
+                        {
+                            System.Windows.DependencyObject page = ShowPage(advanced, entry.Key);
+                            foreach (string path in entry.Value)
+                            {
+                                System.Windows.Controls.TextBox box = BoxFor(page, path);
+                                PercentSlider slider = box == null ? null : SliderFor(page, box);
+                                string shown = slider?.Value.ToString("0", CultureInfo.InvariantCulture);
+                                if (shown == null || shown != box.Text)
+                                {
+                                    unmatched.Add(path + ": " + (shown ?? "no slider") + "/" + box?.Text);
+                                }
+                            }
+                        }
+
+                        Check(unmatched.Count == 0, "ADV7 every percentage has a slider that shows its value "
+                            + string.Join(", ", unmatched));
+
+                        // The empty line for a new entry in a table has no data behind it.
+                        bool IsNewEntryLine(System.Windows.DependencyObject element)
+                        {
+                            while (element != null && !(element is System.Windows.Controls.DataGridRow))
+                            {
+                                element = System.Windows.Media.VisualTreeHelper.GetParent(element);
+                            }
+
+                            return element is System.Windows.Controls.DataGridRow row
+                                && ((System.Windows.Controls.DataGrid)System.Windows.Controls.ItemsControl.ItemsControlFromItemContainer(row))
+                                    .CanUserAddRows
+                                && !(row.Item is PianissimoTarget);
+                        }
+
+                        var unbound = new List<string>();
+                        foreach (string key in sectionPages.Concat(new[] { "PL Buff Upkeep", "PL Buff Priority", "White Mage", "Red Mage" }))
+                        {
+                            NumericInput.Find(ShowPage(advanced, key), element =>
+                            {
+                                System.Windows.LocalValueEnumerator values = element.GetLocalValueEnumerator();
+                                while (values.MoveNext())
+                                {
+                                    if (values.Current.Value is System.Windows.Data.BindingExpression
+                                        { Status: System.Windows.Data.BindingStatus.PathError } broken
+                                        && !IsNewEntryLine(element))
+                                    {
+                                        unbound.Add(key + ": " + broken.ParentBinding.Path?.Path);
+                                    }
+                                }
+
+                                return false;
+                            });
+                        }
+
+                        Check(unbound.Count == 0, "ADV15 every field on every page is connected to a setting "
+                            + string.Join(", ", unbound));
+                        System.Windows.DependencyObject scholar = ShowPage(advanced, "Scholar");
+                        BoxFor(scholar, "RaptureMinimumHpLoss").Text = "750";
+                        BoxFor(scholar, "RaptureReserveCharges").Text = "2";
+                        SliderFor(scholar, BoxFor(scholar, "RaptureCureHpBelowPercent")).Value = 45;
+                        foreach (string path in new[] { "UseRapture", "RaptureHarvestAtFullCharge" })
+                        {
+                            var raptureBox = (System.Windows.Controls.CheckBox)NumericInput.Find(scholar, element =>
+                                element is System.Windows.Controls.CheckBox && System.Windows.Data.BindingOperations.GetBinding(element,
+                                    System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty)?.Path?.Path == path);
+                            raptureBox.IsChecked = raptureBox.IsChecked != true;
+                        }
+
+                        var defaultScholar = new SchSettings();
+                        Check(clone.Sch.UseRapture != defaultScholar.UseRapture && clone.Sch.RaptureMinimumHpLoss == 750
+                            && clone.Sch.RaptureReserveCharges == 2 && clone.Sch.RaptureCureHpBelowPercent == 45
+                            && clone.Sch.RaptureHarvestAtFullCharge != defaultScholar.RaptureHarvestAtFullCharge,
+                            "ADV16 the Rapture options on the Scholar page change the settings");
+
+                        healing = ShowPage(advanced, "Healing");
+                        System.Windows.Controls.TextBox serious = BoxFor(healing, "Settings.Cures.SeriousHpPercent");
+                        Check(serious.ToolTip is string range && range.Contains("Allowed range"),
+                            "ADV8 fields in a closed section are validated too");
+                        serious.Text = "101";
+                        Check(!TrySave(advanced) && SectionOf(healing).IsExpanded && !advancedGlobals.Current.ShowAdvancedSettings,
+                            "ADV9 a mistake in a closed section stops Save and opens the section, without remembering it as open");
+                        serious.Text = "40";
+
+                        // A mistake on a page the user left.
+                        string PageShown(SettingsWindow opened) => (string)typeof(SettingsWindow).GetField("_pageKey", hidden).GetValue(opened);
+                        bool HasErrors(SettingsWindow opened) =>
+                            (bool)typeof(SettingsWindow).GetMethod("HasPageErrors", hidden).Invoke(opened, null);
+                        serious.Text = "101";
+                        ShowPage(advanced, "Scholar");
+                        BoxFor(ShowPage(advanced, "Scholar"), "RaptureReserveCharges").Text = "9";
+                        ShowPage(advanced, "White Mage");
+                        bool unsavedSeen = HasErrors(advanced);
+                        bool firstBlocked = !TrySave(advanced);
+                        string firstPage = PageShown(advanced);
+                        healing = ShowPage(advanced, "Healing");
+                        Check(unsavedSeen && firstBlocked && firstPage == "Healing" && SectionOf(healing).IsExpanded
+                            && BoxFor(healing, "Settings.Cures.SeriousHpPercent").Text == "101",
+                            "ADV17 a mistake on a page the user left stops Save, and that page opens with it still there");
+                        BoxFor(healing, "Settings.Cures.SeriousHpPercent").Text = "40";
+                        bool secondBlocked = !TrySave(advanced);
+                        string secondPage = PageShown(advanced);
+                        scholar = ShowPage(advanced, "Scholar");
+                        BoxFor(scholar, "RaptureReserveCharges").Text = "2";
+                        ShowPage(advanced, "White Mage");
+                        Check(secondBlocked && secondPage == "Scholar" && !HasErrors(advanced) && TrySave(advanced),
+                            "ADV18 each page with a mistake is shown in turn, and Save works once all are corrected");
+
+                        // The same, on a page the job filter has hidden since.
+                        typeof(SettingsWindow).GetField("_comboMain", hidden).SetValue(advanced, (byte)3);
+                        typeof(SettingsWindow).GetField("_comboSub", hidden).SetValue(advanced, (byte)5);
+                        BoxFor(ShowPage(advanced, "Scholar"), "RaptureReserveCharges").Text = "9";
+                        ShowPage(advanced, "General");
+                        var filterBox = (System.Windows.Controls.CheckBox)typeof(SettingsWindow).GetField("ComboFilterBox", hidden).GetValue(advanced);
+                        filterBox.IsChecked = true;
+                        Check(!TrySave(advanced) && PageShown(advanced) == "Scholar",
+                            "ADV19 a page hidden by the job filter is shown when its mistake stops Save");
+                        filterBox.IsChecked = false;
+
+                        // Loading another profile drops the mistakes with the other edits.
+                        typeof(SettingsWindow).GetMethod("ReloadEditorFromProfile", hidden).Invoke(advanced, new object[] { "other" });
+                        Check(!HasErrors(advanced) && BoxFor(ShowPage(advanced, "Scholar"), "RaptureReserveCharges").Text != "9",
+                            "ADV20 loading a profile forgets mistakes made before it");
+                        clone = (CurePleaseSettings)typeof(SettingsWindow).GetField("_clone", hidden).GetValue(advanced);
+
+                        // A table cell being edited.
+                        healing = ShowPage(advanced, "Healing");
+                        SectionOf(healing).IsExpanded = true;
+                        ShowPage(advanced, "Healing");
+                        var tiers = (System.Windows.Controls.DataGrid)NumericInput.Find(healing, element => element is System.Windows.Controls.DataGrid);
+                        tiers.CurrentCell = new System.Windows.Controls.DataGridCellInfo(tiers.Items[0], tiers.Columns[2]);
+                        tiers.BeginEdit();
+                        var cellBox = (System.Windows.Controls.TextBox)tiers.Columns[2].GetCellContent(tiers.Items[0]);
+                        cellBox.Text = "-5";
+                        ShowPage(advanced, "White Mage");
+                        bool cellBlocked = !TrySave(advanced) && PageShown(advanced) == "Healing";
+                        cellBox.Text = "1100";
+                        tiers.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Row, true);
+                        Check(cellBlocked && !HasErrors(advanced) && clone.Cures.Tiers[0].MinimumHpLoss == 1100,
+                            "ADV21 a mistake in a table is kept too, and can be corrected");
+                        SectionOf(healing).IsExpanded = false;
+
+                        System.Windows.DependencyObject general = ShowPage(advanced, "General");
+                        BoxFor(general, "GracePeriodText").Text = "x";
+                        ShowPage(advanced, "Healing");
+                        bool graceSaved = TrySave(advanced);
+                        general = ShowPage(advanced, "General");
+                        Check(!graceSaved && SectionOf(general).IsExpanded, "ADV10 a bad delay is shown from another page");
+                        BoxFor(general, "GracePeriodText").Text = "2.6";
+
+                        clone.Bard.RefreshMarginSeconds = clone.Bard.BaseDurationSeconds + 1;
+                        bool marginSaved = TrySave(advanced);
+                        Check(!marginSaved && SectionOf(ShowPage(advanced, "Bard")).IsExpanded, "ADV11 a bad song margin is shown");
+                        clone.Bard.RefreshMarginSeconds = 30;
+
+                        SectionOf(ShowPage(advanced, "Healing")).IsExpanded = true;
+                        var reopenedGlobals = new GlobalSettingsService(advancedPath);
+                        reopenedGlobals.Load();
+                        Check(reopenedGlobals.Current.ShowAdvancedSettings
+                            && SectionOf(ShowPage(advanced, "Geomancy")).IsExpanded,
+                            "ADV12 a section the user opens stays open on other pages and after a restart");
+                        SectionOf(ShowPage(advanced, "Geomancy")).IsExpanded = false;
+                        reopenedGlobals.Load();
+                        Check(!reopenedGlobals.Current.ShowAdvancedSettings
+                            && !SectionOf(ShowPage(advanced, "Healing")).IsExpanded,
+                            "ADV13 closing it is remembered too");
+                        CloseSettings(advanced);
+
+                        using (var occupied = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)))
+                        {
+                            var takenGlobals = new GlobalSettingsService(System.IO.Path.Combine(uiTemp, "taken.json"));
+                            takenGlobals.Current.AddonPort = ((System.Net.IPEndPoint)occupied.Client.LocalEndPoint).Port;
+                            SettingsWindow taken = OpenSettings(takenGlobals);
+                            Check(SectionOf(ShowPage(taken, "General")).IsExpanded && !takenGlobals.Current.ShowAdvancedSettings,
+                                "ADV14 a port that is not available is visible as soon as General opens");
+                            CloseSettings(taken);
+                        }
+
                         System.IO.Directory.Delete(uiTemp, true);
                     }
                     catch (Exception ex)

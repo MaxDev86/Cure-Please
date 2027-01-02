@@ -24,6 +24,12 @@ namespace CurePlease.Settings
         public bool FilterJobPagesByCombo { get; set; }
 
         /// <summary>
+        /// Settings window: open the Advanced section of every page. OFF by default; the section
+        /// header names what is inside. Follows the section the user opened or closed last.
+        /// </summary>
+        public bool ShowAdvancedSettings { get; set; }
+
+        /// <summary>
         /// Auto-switch profiles when the character/job context changes (legacy
         /// behavior, default ON). When OFF, a manually picked profile is fully
         /// sticky — important for users with several variants of the same combo

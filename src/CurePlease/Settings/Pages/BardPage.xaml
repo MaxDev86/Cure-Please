@@ -43,32 +43,6 @@
                 </StackPanel>
             </Grid>
 
-            <!-- Dummy songs -->
-            <TextBlock Text="Dummy songs" FontWeight="Bold" Margin="0,14,0,4"/>
-            <TextBlock Text="Placeholder songs for instrument-granted slots. Your GearSwap lua must sing these WITHOUT the duration midcast set (equipping the multi-song instrument) — that is what guarantees real songs overwrite them."
-                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <ListBox x:Name="DummySongsList" ItemsSource="{Binding DummySongs}" Height="70"/>
-                <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                    <ComboBox x:Name="DummySongPicker" Width="180" IsEditable="True"
-                              ItemsSource="{Binding Source={x:Static local:BardEditModel.KnownPartySongs}}"/>
-                    <Button Content="Add" Click="AddDummySong_Click" Margin="0,4,0,0"/>
-                    <Button Content="Remove" Click="RemoveDummySong_Click" Margin="0,4,0,0"/>
-                </StackPanel>
-            </Grid>
-            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                <TextBlock Text="Dummy placement on rebuild:" VerticalAlignment="Center" Width="170"/>
-                <ComboBox SelectedItem="{Binding Settings.DummyPlacement, UpdateSourceTrigger=PropertyChanged}"
-                          ItemsSource="{Binding Source={x:Static local:BardEditModel.DummyPlacements}}" Width="100"
-                          ToolTip="Middle starts with two real songs. First starts with dummies; a five-song rebuild needs five dummies and delays NiTro until the real-song pass."/>
-                <TextBlock Text="Middle = after the first two real songs; First = before everything."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
-            </StackPanel>
-
             <!-- Instruments -->
             <TextBlock Text="Owned instruments" FontWeight="Bold" Margin="0,14,0,4"/>
             <TextBlock Text="Declares the exact instruments GearSwap can use, setting song slots and Honor March / Aria of Passion access. Empty = currently equipped instrument only (no inventory scan). Loughnashade 119's Sortie-only Aria is not supported; use 119 II/III for Aria. Cure-Please never equips gear."
@@ -143,27 +117,58 @@
                 </StackPanel>
             </Grid>
 
-            <!-- Timing -->
-            <TextBlock Text="Timing" FontWeight="Bold" Margin="0,14,0,4"/>
-            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                <TextBlock Text="Song duration (s):" VerticalAlignment="Center" Width="170"/>
-                <TextBox Text="{Binding Settings.BaseDurationSeconds, UpdateSourceTrigger=PropertyChanged}" Width="70"
-                         ToolTip="Fallback for recipients without exact timers. Troubadour doubles all song estimates; Soul Voice affects duration only for Hymnus, Mazurka, and Scherzo."/>
-                <TextBlock Text="Fallback before Troubadour and eligible Soul Voice duration modifiers; exact PL expiry wins."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"/>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                <TextBlock Text="Refresh margin (s):" VerticalAlignment="Center" Width="170"/>
-                <TextBox Text="{Binding Settings.RefreshMarginSeconds, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
-                <TextBlock Text="Re-sing when exact or estimated remaining time drops below this."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                <TextBlock Text="Song range (yalms):" VerticalAlignment="Center" Width="170"/>
-                <TextBox Text="{Binding Settings.SongRangeYalms, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
-                <TextBlock Text="Members beyond this are not waited on (9.9 with Horn)."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
-            </StackPanel>
+
+            <Expander Header="Advanced: dummy songs and timing" Margin="0,18,0,0">
+                <StackPanel>
+                    <!-- Dummy songs -->
+                    <TextBlock Text="Dummy songs" FontWeight="Bold" Margin="0,0,0,4"/>
+                    <TextBlock Text="Placeholder songs for instrument-granted slots. Your GearSwap lua must sing these WITHOUT the duration midcast set (equipping the multi-song instrument) — that is what guarantees real songs overwrite them."
+                               TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <ListBox x:Name="DummySongsList" ItemsSource="{Binding DummySongs}" Height="70"/>
+                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                            <ComboBox x:Name="DummySongPicker" Width="180" IsEditable="True"
+                                      ItemsSource="{Binding Source={x:Static local:BardEditModel.KnownPartySongs}}"/>
+                            <Button Content="Add" Click="AddDummySong_Click" Margin="0,4,0,0"/>
+                            <Button Content="Remove" Click="RemoveDummySong_Click" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <TextBlock Text="Dummy placement on rebuild:" VerticalAlignment="Center" Width="170"/>
+                        <ComboBox SelectedItem="{Binding Settings.DummyPlacement, UpdateSourceTrigger=PropertyChanged}"
+                                  ItemsSource="{Binding Source={x:Static local:BardEditModel.DummyPlacements}}" Width="100"
+                                  ToolTip="Middle starts with two real songs. First starts with dummies; a five-song rebuild needs five dummies and delays NiTro until the real-song pass."/>
+                        <TextBlock Text="Middle = after the first two real songs; First = before everything."
+                                   VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
+                    </StackPanel>
+
+                    <!-- Timing -->
+                    <TextBlock Text="Timing" FontWeight="Bold" Margin="0,14,0,4"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBlock Text="Song duration (s):" VerticalAlignment="Center" Width="170"/>
+                        <TextBox Text="{Binding Settings.BaseDurationSeconds, UpdateSourceTrigger=PropertyChanged}" Width="70"
+                                 ToolTip="Fallback for recipients without exact timers. Troubadour doubles all song estimates; Soul Voice affects duration only for Hymnus, Mazurka, and Scherzo."/>
+                        <TextBlock Text="Fallback before Troubadour and eligible Soul Voice duration modifiers; exact PL expiry wins."
+                                   VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBlock Text="Refresh margin (s):" VerticalAlignment="Center" Width="170"/>
+                        <TextBox Text="{Binding Settings.RefreshMarginSeconds, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
+                        <TextBlock Text="Re-sing when exact or estimated remaining time drops below this."
+                                   VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBlock Text="Song range (yalms):" VerticalAlignment="Center" Width="170"/>
+                        <TextBox Text="{Binding Settings.SongRangeYalms, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
+                        <TextBlock Text="Members beyond this are not waited on (9.9 with Horn)."
+                                   VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Expander>
 
         </StackPanel>
     </ScrollViewer>

@@ -172,6 +172,15 @@ Open via "⋯" → "Character info…" (available only while connected).
    targets. Save, reload, and confirm the imported values persist.
 6. [UI] Settings window opens large enough that no grid is clipped
    (PL Buff Upkeep table fully visible without resizing).
+7. [UI] General, Priorities, Healing, Debuff Removal, Scholar, Bard, and Geomancy have an
+   "Advanced" section, closed at first. Open one: it is open on the other pages too, and
+   still is after restarting Cure Please. Close it: the same.
+8. [UI] Move an HP slider: the number follows, and is kept after Save and reopening. Type a
+   number: the slider follows. Arrow keys move the slider by 1. 101 or an empty field is
+   marked and does not move the slider.
+9. [UI] Enter 101 in an Advanced field, close the section, and press Save: nothing is saved
+   and the section opens at the marked field. Again, but go to another page before Save: the
+   first page comes back with 101 still marked.
 
 ## Part 5 — Settings Pages (per-job logic)
 
@@ -201,6 +210,10 @@ Open via "⋯" → "Character info…" (available only while connected).
   Dark Arts on; clearing the Arts clears the addendum. All combinations behave.
 - [UI] Rapture options: enable, HP% threshold, minimum HP loss, harvest-at-full-
   charge. Notes mention sub-job access requires a mastered job.
+- [CFG] Turn Rapture on, change each of its options, save, and reopen: all are kept (before,
+  they were never saved).
+- [ENG] With Rapture on and its conditions met, it is used before a big cure and the reserve
+  charges are kept.
 
 ### 5d. Red Mage
 - [UI] Composure carries the "main job only" note.

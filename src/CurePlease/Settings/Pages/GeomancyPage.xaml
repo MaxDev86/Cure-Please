@@ -51,19 +51,6 @@
                            VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" MaxWidth="380"/>
             </StackPanel>
 
-            <!-- Luopan management -->
-            <TextBlock Text="Luopan management" FontWeight="Bold" Margin="0,14,0,4"/>
-            <CheckBox Content="Blaze of Glory before placing (luopan gets halved HP)"
-                      IsChecked="{Binding UseBlazeOfGlory, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0"/>
-            <CheckBox Content="Ecliptic Attrition on a healthy luopan (stronger effect, drains faster)"
-                      IsChecked="{Binding UseEclipticAttrition, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0"/>
-            <CheckBox Content="Dematerialize on a healthy luopan (luopan avoids damage)"
-                      IsChecked="{Binding UseDematerialize, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0"/>
-            <CheckBox Content="Life Cycle when the luopan is weak (5–30% HP, you are at 90%+)"
-                      IsChecked="{Binding UseLifeCycle, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0"/>
-            <CheckBox Content="Full Circle a luopan that ended up 10+ yalms from the fight, then re-drop it"
-                      IsChecked="{Binding UseFullCircle, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0"/>
-
             <!-- Entrust -->
             <TextBlock Text="Entrust" FontWeight="Bold" Margin="0,14,0,4"/>
             <TextBlock Text="Entrust makes the next Indicolure single-target on the chosen character; it fires exactly once per Entrust."
@@ -82,39 +69,6 @@
                            VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
             </StackPanel>
 
-            <!-- Enmity assist -->
-            <TextBlock Text="Enmity for offensive luopons" FontWeight="Bold" Margin="0,14,0,4"/>
-            <TextBlock Text="An offensive luopon's debuff only lands on enemies you have hate with. The named player's target identifies the enemy — do NOT rely on the monitored character here, PL and monitored are often the same character (use the tank's name). The spell runs once per enemy and once per fresh bubble, before the placement cast."
-                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
-            <CheckBox Content="Establish hate for offensive luopons"
-                      IsChecked="{Binding EnmityAssist, UpdateSourceTrigger=PropertyChanged}"/>
-            <TextBlock Text="Player whose target is the enemy (the tank or DD; also receives the spell in party mode):"
-                       Margin="0,4,0,0"/>
-            <TextBox Text="{Binding EnmityPlayerName, UpdateSourceTrigger=PropertyChanged}"
-                     Width="160" HorizontalAlignment="Left" Margin="0,2,0,0"/>
-            <CheckBox Content="Cast the hate spell on the enemy itself instead of on that player"
-                      IsChecked="{Binding EnmityCastOnEnemy, UpdateSourceTrigger=PropertyChanged}"
-                      Click="EnmityFilterChanged" Margin="0,4,0,0"/>
-            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                <TextBlock Text="Sub job filter:" VerticalAlignment="Center" Width="170"/>
-                <ComboBox ItemsSource="{Binding Source={x:Static core2:EnmitySpellCatalog.JobNames}}"
-                          SelectedIndex="{Binding EnmitySubJobId, UpdateSourceTrigger=PropertyChanged}"
-                          SelectionChanged="EnmityFilterChanged" Width="90"/>
-                <TextBlock Text="&quot;Any&quot; lists every sub-job-obtainable spell."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                <TextBlock Text="Hate spell:" VerticalAlignment="Center" Width="170"/>
-                <ComboBox x:Name="EnmitySpellCombo" IsEditable="True"
-                          SelectionChanged="EnmitySpellChanged" Width="160"/>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                <TextBlock Text="Re-probe every (seconds):" VerticalAlignment="Center" Width="170"/>
-                <TextBox Text="{Binding EnmityRefreshSeconds, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
-                <TextBlock Text="0 = once per enemy only (plus once per fresh bubble)."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
-            </StackPanel>
-
             <!-- Radial Arcana -->
             <TextBlock Text="Radial Arcana" FontWeight="Bold" Margin="0,14,0,4"/>
             <TextBlock Text="Consumes the luopan to restore MP (the luopan must be up and within 9 yalms)."
@@ -125,6 +79,56 @@
                 <TextBox Text="{Binding RadialArcanaMpBelow, UpdateSourceTrigger=PropertyChanged}" Width="70" Margin="8,0,0,0"
                          ToolTip="Absolute MP, not a percentage. Consumes the luopan, which must be active and within 9 yalms."/>
             </StackPanel>
+
+            <Expander Header="Advanced: luopan abilities and establishing hate" Margin="0,18,0,0">
+                <StackPanel>
+                    <!-- Luopan management -->
+                    <TextBlock Text="Luopan management" FontWeight="Bold" Margin="0,0,0,4"/>
+                    <CheckBox Content="Blaze of Glory before placing (luopan gets halved HP)"
+                              IsChecked="{Binding UseBlazeOfGlory, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0"/>
+                    <CheckBox Content="Ecliptic Attrition on a healthy luopan (stronger effect, drains faster)"
+                              IsChecked="{Binding UseEclipticAttrition, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0"/>
+                    <CheckBox Content="Dematerialize on a healthy luopan (luopan avoids damage)"
+                              IsChecked="{Binding UseDematerialize, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0"/>
+                    <CheckBox Content="Life Cycle when the luopan is weak (5–30% HP, you are at 90%+)"
+                              IsChecked="{Binding UseLifeCycle, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0"/>
+                    <CheckBox Content="Full Circle a luopan that ended up 10+ yalms from the fight, then re-drop it"
+                              IsChecked="{Binding UseFullCircle, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0"/>
+
+                    <!-- Enmity assist -->
+                    <TextBlock Text="Enmity for offensive luopons" FontWeight="Bold" Margin="0,14,0,4"/>
+                    <TextBlock Text="An offensive luopon's debuff only lands on enemies you have hate with. The named player's target identifies the enemy — do NOT rely on the monitored character here, PL and monitored are often the same character (use the tank's name). The spell runs once per enemy and once per fresh bubble, before the placement cast."
+                               TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
+                    <CheckBox Content="Establish hate for offensive luopons"
+                              IsChecked="{Binding EnmityAssist, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBlock Text="Player whose target is the enemy (the tank or DD; also receives the spell in party mode):"
+                               Margin="0,4,0,0"/>
+                    <TextBox Text="{Binding EnmityPlayerName, UpdateSourceTrigger=PropertyChanged}"
+                             Width="160" HorizontalAlignment="Left" Margin="0,2,0,0"/>
+                    <CheckBox Content="Cast the hate spell on the enemy itself instead of on that player"
+                              IsChecked="{Binding EnmityCastOnEnemy, UpdateSourceTrigger=PropertyChanged}"
+                              Click="EnmityFilterChanged" Margin="0,4,0,0"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBlock Text="Sub job filter:" VerticalAlignment="Center" Width="170"/>
+                        <ComboBox ItemsSource="{Binding Source={x:Static core2:EnmitySpellCatalog.JobNames}}"
+                                  SelectedIndex="{Binding EnmitySubJobId, UpdateSourceTrigger=PropertyChanged}"
+                                  SelectionChanged="EnmityFilterChanged" Width="90"/>
+                        <TextBlock Text="&quot;Any&quot; lists every sub-job-obtainable spell."
+                                   VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBlock Text="Hate spell:" VerticalAlignment="Center" Width="170"/>
+                        <ComboBox x:Name="EnmitySpellCombo" IsEditable="True"
+                                  SelectionChanged="EnmitySpellChanged" Width="160"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBlock Text="Re-probe every (seconds):" VerticalAlignment="Center" Width="170"/>
+                        <TextBox Text="{Binding EnmityRefreshSeconds, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
+                        <TextBlock Text="0 = once per enemy only (plus once per fresh bubble)."
+                                   VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Expander>
 
         </StackPanel>
     </ScrollViewer>

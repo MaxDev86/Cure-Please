@@ -4,7 +4,6 @@ Planned work, roughly in priority order. Cross entries out (move to CHANGELOG.md
 when done. Nothing here is committed to a timeline.
 
 ## Main window redesign (next steps)
-- Simpler settings: everyday options first, the rest under "Advanced", sliders for HP values.
 - Always on top, and a compact view.
 
 ## Before release (testing)

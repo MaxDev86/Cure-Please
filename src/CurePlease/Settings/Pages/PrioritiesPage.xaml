@@ -5,40 +5,47 @@
         <StackPanel Margin="12">
 
             <TextBlock Text="Priorities" FontWeight="Bold" FontSize="14"/>
-            <TextBlock Text="Every engine tick scores every action it could take right now and performs the highest-scoring one. Emergency cures at or below the Healing page's emergency-HP threshold are the exception: they go before every non-emergency action. These numbers tune ordinary scoring — raise a score to make that kind of action win more often. Defaults put urgent work (debuffs, cures) far above upkeep (songs, buffs, stances)."
-                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
 
             <!-- Member priority -->
-            <TextBlock Text="Member priority" FontWeight="Bold" Margin="0,8,0,0"/>
-            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                <TextBlock Text="Monitored character multiplier:" VerticalAlignment="Center" Width="220"/>
-                <TextBox Text="{Binding Settings.MonitoredWeight, UpdateSourceTrigger=PropertyChanged}" Width="50"
-                         ToolTip="Score multiplier for monitored-character cures and debuff removals. When both apply, monitored values replace high-priority values; they do not stack."/>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                <TextBlock Text="High-priority member multiplier:" VerticalAlignment="Center" Width="220"/>
-                <TextBox Text="{Binding Settings.HighPriorityWeight, UpdateSourceTrigger=PropertyChanged}" Width="50"
-                         ToolTip="Cure-score multiplier for the names below. The monitored character uses its own multiplier instead."/>
-            </StackPanel>
-            <TextBlock Text="High-priority members, one name per line. They become cure candidates at the higher threshold on the Healing page and their cures are multiplied by the weight above."
-                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,10,0,2"/>
+            <TextBlock Text="High-priority members" FontWeight="Bold" Margin="0,8,0,0"/>
+            <TextBlock Text="One name per line. They are cured at the high-priority level set on the Healing page, and ahead of other members. You can also choose them from the party list menu on the main window."
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,4"/>
             <TextBox Text="{Binding HighPriorityNames}" AcceptsReturn="True" MinHeight="66"
                      VerticalScrollBarVisibility="Auto"
                      ToolTip="Case-insensitive character names, one per line. These members use the high-priority cure threshold and cure-score multiplier."/>
 
-            <!-- Action scores -->
-            <TextBlock Text="Action scores" FontWeight="Bold" Margin="0,16,0,0"/>
-            <TextBlock Text="Base score per action kind. Prep job abilities (Accession, Blaze of Glory, Nightingale...) score a little above their kind's base so they fire just before the action they enable."
-                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
-            <DataGrid ItemsSource="{Binding Weights}" AutoGenerateColumns="False" IsReadOnly="False"
-                      CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column"
-                      Height="240" Margin="0,4,0,0">
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="Action" Binding="{Binding Name}" IsReadOnly="True" Width="150"/>
-                    <DataGridTextColumn Header="Score" Binding="{Binding Score, UpdateSourceTrigger=PropertyChanged}" Width="60"/>
-                    <DataGridTextColumn Header="How it's used" Binding="{Binding Note}" IsReadOnly="True" Width="*"/>
-                </DataGrid.Columns>
-            </DataGrid>
+            <Expander Header="Advanced: multipliers and action scores" Margin="0,18,0,0">
+                <StackPanel>
+                    <TextBlock Text="Cure Please scores every action it could take right now and performs the highest-scoring one. Emergency cures at or below the emergency level on the Healing page are the exception: they go before every non-emergency action. These numbers tune ordinary scoring — raise a score to make that kind of action win more often. Defaults put urgent work (debuffs, cures) far above upkeep (songs, buffs, stances)."
+                               TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
+
+                    <TextBlock Text="Multipliers" FontWeight="Bold" Margin="0,8,0,0"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBlock Text="Watched character multiplier:" VerticalAlignment="Center" Width="220"/>
+                        <TextBox Text="{Binding Settings.MonitoredWeight, UpdateSourceTrigger=PropertyChanged}" Width="50"
+                                 ToolTip="Score multiplier for watched-character cures and debuff removals. When both apply, watched values replace high-priority values; they do not stack."/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                        <TextBlock Text="High-priority member multiplier:" VerticalAlignment="Center" Width="220"/>
+                        <TextBox Text="{Binding Settings.HighPriorityWeight, UpdateSourceTrigger=PropertyChanged}" Width="50"
+                                 ToolTip="Cure-score multiplier for the names above. The watched character uses its own multiplier instead."/>
+                    </StackPanel>
+
+                    <!-- Action scores -->
+                    <TextBlock Text="Action scores" FontWeight="Bold" Margin="0,16,0,0"/>
+                    <TextBlock Text="Base score per action kind. Prep job abilities (Accession, Blaze of Glory, Nightingale...) score a little above their kind's base so they fire just before the action they enable."
+                               TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                    <DataGrid ItemsSource="{Binding Weights}" AutoGenerateColumns="False" IsReadOnly="False"
+                              CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column"
+                              Height="240" Margin="0,4,0,0">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Action" Binding="{Binding Name}" IsReadOnly="True" Width="150"/>
+                            <DataGridTextColumn Header="Score" Binding="{Binding Score, UpdateSourceTrigger=PropertyChanged}" Width="60"/>
+                            <DataGridTextColumn Header="How it's used" Binding="{Binding Note}" IsReadOnly="True" Width="*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </Expander>
 
         </StackPanel>
     </ScrollViewer>
