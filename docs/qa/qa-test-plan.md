@@ -203,6 +203,12 @@ Open via "⋯" → "Character info…" (available only while connected).
 - [UI] Only one Afflatus (Solace XOR Misery) selectable — picking one clears
   the other. Both carry the "main job only" note.
 - [UI] Devotion shows the merit/main-job note. Divine Seal configurable.
+- [ENG] As WHM with Solace selected, let it wear off on its own after 2 hours while healing is
+  started and not paused: it is used again within seconds. Repeat with Light Arts as SCH and
+  Composure as RDM. Cancelling the buff by hand is a quick first check, but does not replace this.
+- [ENG] Pause, then cancel Solace by hand. After 30 seconds Problems says once that it is missing
+  because the app is paused. Press Resume: it is used again. Repeat with the White Mage page
+  turned off: the line names that page.
 
 ### 5c. Scholar
 - [UI] Light Arts and Dark Arts are mutually exclusive.
