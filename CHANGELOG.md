@@ -15,6 +15,10 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
   the addon are unchanged.
 
 ### Priority fixes
+- The default grace period after a spell is now 2.6 seconds instead of 0.4. Live logs showed
+  the game refusing spells and job abilities for about 2.5 seconds after a spell, and each
+  refused spell lost about 2.7 seconds. Profiles still on the old default are upgraded when
+  loaded; other values are kept.
 - Convert now works at its default threshold. A swap into emergency HP is allowed from
   healthy HP when the PL is still, a self-cure is ready, and the new minimum HP (50)
   is left. Convert goes before everything except emergency cures and Doom removal.

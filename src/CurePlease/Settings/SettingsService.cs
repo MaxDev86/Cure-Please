@@ -192,9 +192,21 @@ namespace CurePlease.Settings
                 settings.Bard.LegacySongGracePeriodSeconds = double.NaN;
             }
 
+            if (settings.Version < 2)
+            {
+                // 0.4 was the default in version 1 and is too short for the game to accept
+                // the next action. Any other value was chosen by the user and is kept.
+                if (settings.General.CastGracePeriodSeconds == 0.4)
+                {
+                    settings.General.CastGracePeriodSeconds = GeneralSettings.DefaultCastGracePeriodSeconds;
+                }
+
+                settings.Version = 2;
+            }
+
             double grace = settings.General.CastGracePeriodSeconds;
             settings.General.CastGracePeriodSeconds = Math.Round(
-                Finite(grace < 0 ? double.NaN : grace, 0.4, 0, 60), 2);
+                Finite(grace < 0 ? double.NaN : grace, GeneralSettings.DefaultCastGracePeriodSeconds, 0, 60), 2);
 
             settings.Cures.CurePercentage = Percent(settings.Cures.CurePercentage);
             settings.Cures.PriorityCurePercentage = Percent(settings.Cures.PriorityCurePercentage);
@@ -253,7 +265,7 @@ namespace CurePlease.Settings
             settings.Addon.StaleSeconds = Math.Clamp(settings.Addon.StaleSeconds, 1, 300);
             settings.Debuffs.GroupRemovalMinCount = Math.Clamp(settings.Debuffs.GroupRemovalMinCount, 0, 6);
 
-            // Future: if (settings.Version < 2) { ... settings.Version = 2; }
+            // Future: if (settings.Version < 3) { ... settings.Version = 3; }
         }
 
         private static byte Percent(byte value)
