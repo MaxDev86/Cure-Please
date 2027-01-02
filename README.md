@@ -42,6 +42,8 @@ dotnet build CurePlease.slnx
 
 FFXI.Memory is referenced as a project and is expected to be cloned alongside this
 repository (e.g. `D:\Code\repos\Cure-Please` next to `D:\Code\repos\FFXI.Memory`).
+Use its `main` branch at commit `a356ba0` or later: older versions are 32-bit only and do
+not work with the 64-bit app.
 
 ## License
 
