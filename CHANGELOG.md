@@ -18,6 +18,8 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
   second. The TP and slot number columns are gone.
 - Healer tabs show the job and a colored status. "Pause all" appears with two or more healers
   and also works while one of them is zoning, as do the in-game `/pause` and `/stop`.
+- Each line in the log file names the healer it came from, so sessions with several healers
+  can be told apart.
 - Character info, automatic profile switching, and the Cure Please 2 import moved into the
   "⋯" menu. The job mastery line is now only in Character Info.
 

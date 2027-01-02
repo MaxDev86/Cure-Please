@@ -69,8 +69,11 @@ namespace CurePlease
         private bool _actionInProgress;
         private DateTime _actionFinishedUtc;
 
-        /// <summary>File logger tagged with this instance's character (once known).</summary>
-        private Serilog.ILogger _log = Serilog.Log.ForContext("Instance", "(new)");
+        /// <summary>The tab's name until a character is connected.</summary>
+        private readonly string _label;
+
+        /// <summary>File logger tagged with this instance's character, or its label before one is known.</summary>
+        private Serilog.ILogger _log;
 
         /// <summary>Window-title text for this instance; the shell shows it when this tab is active.</summary>
         public string CurrentTitle { get; private set; } = "CurePlease3";
@@ -114,8 +117,10 @@ namespace CurePlease
         /// <summary>The active profile switched (shell checks for cross-tab collisions).</summary>
         public event Action ProfileChanged;
 
-        public InstanceView(AddonListener addon, GlobalSettingsService globals, PidRegistry pids)
+        public InstanceView(AddonListener addon, GlobalSettingsService globals, PidRegistry pids, string label = "Healer")
         {
+            _label = label;
+            TagLog();
             InitializeComponent();
 
             var rows = new ListCollectionView(_partyRows);
@@ -260,7 +265,7 @@ namespace CurePlease
                     _addonVersion = null;
                     _addonAnswered = false;
                     JobText = string.Empty;
-                    _log = Serilog.Log.ForContext("Instance", "(new)");
+                    TagLog();
                     CharacterChanged?.Invoke(null);
                     SetTitle("CurePlease3");
                 }
@@ -311,6 +316,12 @@ namespace CurePlease
             _previewTimer.Start();
 
             RefreshProcessLists();
+        }
+
+        private void TagLog()
+        {
+            _log = Serilog.Log.ForContext("Instance", CharacterName ?? _label);
+            _state.Logger = _log;
         }
 
         // ----- shell-facing API -----
@@ -816,7 +827,7 @@ namespace CurePlease
             if (characterChanged)
             {
                 _lastPlayerName = pl.Name ?? "";
-                _log = Serilog.Log.ForContext("Instance", CharacterName ?? "(new)");
+                TagLog();
                 CharacterChanged?.Invoke(CharacterName);
             }
 

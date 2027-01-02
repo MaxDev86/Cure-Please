@@ -2339,6 +2339,25 @@ namespace BardTest
                 }
             }
 
+            // --- LOGTAG: with two healers, every file-log line names its tab ---
+            {
+                string directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cp3-log-" + Guid.NewGuid().ToString("N"));
+                using (Serilog.Core.Logger logger = App.CreateLogger(System.IO.Path.Combine(directory, "test-.log")))
+                {
+                    var first = new GameStateService { Logger = logger.ForContext("Instance", "First") };
+                    var second = new GameStateService { Logger = logger.ForContext("Instance", "Second") };
+                    first.Logger.Information("from one");
+                    second.Logger.Information("from two");
+                    logger.Information("from the app");
+                }
+
+                string[] lines = System.IO.File.ReadAllLines(System.IO.Directory.GetFiles(directory).Single());
+                System.IO.Directory.Delete(directory, recursive: true);
+                Check(lines.Length == 3 && lines[0].EndsWith("[INF] [First] from one")
+                    && lines[1].EndsWith("[INF] [Second] from two") && lines[2].EndsWith("[INF] [App] from the app"),
+                    "LOGTAG log lines name the healer tab they came from: " + string.Join(" | ", lines));
+            }
+
             // --- STATUS: the status bar and tab wording ---
             {
                 HealerStatus Status(ConnectionState connection = ConnectionState.Connected, bool healer = true,

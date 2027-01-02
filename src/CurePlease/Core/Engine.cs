@@ -285,7 +285,7 @@ namespace CurePlease.Core
                 catch (Exception ex)
                 {
                     RaiseLog(module.Name + " zone-reset error: " + ex.GetType().Name + ": " + ex.Message);
-                    Serilog.Log.Error(ex, "Module {Module} OnZoneChanged failed", module.Name);
+                    _state.Logger.Error(ex, "Module {Module} OnZoneChanged failed", module.Name);
                 }
             }
 
@@ -312,7 +312,7 @@ namespace CurePlease.Core
                 catch (Exception ex)
                 {
                     RaiseLog(module.Name + " lifecycle-reset error: " + ex.GetType().Name + ": " + ex.Message);
-                    Serilog.Log.Error(ex, "Module {Module} lifecycle reset failed for {Reason}", module.Name, reason);
+                    _state.Logger.Error(ex, "Module {Module} lifecycle reset failed for {Reason}", module.Name, reason);
                 }
             }
         }
@@ -466,7 +466,7 @@ namespace CurePlease.Core
                     {
                         // One bad tick must never kill the loop (legacy: unhandled = crash).
                         RaiseLog("Tick error: " + ex.GetType().Name + ": " + ex.Message);
-                        Serilog.Log.Error(ex, "Engine tick failed");
+                        _state.Logger.Error(ex, "Engine tick failed");
                     }
 
                     CurePleaseSettings settings = _settings.Current;
@@ -644,7 +644,7 @@ namespace CurePlease.Core
                 catch (Exception ex)
                 {
                     RaiseLog(module.Name + " module error: " + ex.GetType().Name + ": " + ex.Message);
-                    Serilog.Log.Error(ex, "Module {Module} AddCandidates failed", module.Name);
+                    _state.Logger.Error(ex, "Module {Module} AddCandidates failed", module.Name);
                 }
             }
 
@@ -759,7 +759,7 @@ namespace CurePlease.Core
                 catch (Exception ex)
                 {
                     RaiseLog(module.Name + " dispatch error: " + ex.GetType().Name + ": " + ex.Message);
-                    Serilog.Log.Error(ex, "Module {Module} OnActionDispatched failed", module.Name);
+                    _state.Logger.Error(ex, "Module {Module} OnActionDispatched failed", module.Name);
                 }
             }
 
@@ -810,7 +810,7 @@ namespace CurePlease.Core
                 catch (Exception ex)
                 {
                     RaiseLog(module.Name + " feedback error: " + ex.GetType().Name + ": " + ex.Message);
-                    Serilog.Log.Error(ex, "Module {Module} OnActionExecuted failed", module.Name);
+                    _state.Logger.Error(ex, "Module {Module} OnActionExecuted failed", module.Name);
                 }
             }
 
@@ -1040,7 +1040,7 @@ namespace CurePlease.Core
                 catch (Exception ex)
                 {
                     RaiseLog(module.Name + " cancellation feedback error: " + ex.GetType().Name + ": " + ex.Message);
-                    Serilog.Log.Error(ex, "Module {Module} cancellation feedback failed", module.Name);
+                    _state.Logger.Error(ex, "Module {Module} cancellation feedback failed", module.Name);
                 }
             }
         }

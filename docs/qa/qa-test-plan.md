@@ -433,7 +433,8 @@ Setup: party with at least one damaged member; PL attached and started.
    trails at the configured distance, recovers from obstacles; Stop releases.
 2. [UI] Main window title shows `CurePlease3 - <name> <job>` per active tab.
 3. [CFG] Version reads 3.0.0.
-4. [UI] Logs are written to `<exe folder>\logs\` (not AppData).
+4. [UI] Logs are written to `<exe folder>\logs\` (not AppData). With two healers running,
+   every line names its character, or "Healer 1"/"Healer 2" before one is connected.
 
 ## Part 8 — Regression / Stability
 

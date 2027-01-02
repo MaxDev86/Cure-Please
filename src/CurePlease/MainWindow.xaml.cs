@@ -67,7 +67,7 @@ namespace CurePlease
         private void AddTab()
         {
             string label = "Healer " + _nextTabNumber++;
-            var view = new InstanceView(_addon, _globals, _pids);
+            var view = new InstanceView(_addon, _globals, _pids, label);
 
             // Only the first instance is permanent; later tabs close themselves.
             var header = new InstanceTabHeader(canClose: _views.Count > 0);
