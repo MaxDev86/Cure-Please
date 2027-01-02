@@ -251,6 +251,33 @@ namespace CurePlease.Core
             }
         }
 
+        /// <summary>The port being listened on; 0 when stopped or when the port could not be opened.</summary>
+        public int BoundPort { get; private set; }
+
+        /// <summary>Fixed port the addon sends its chat feed to; never available for events.</summary>
+        public const int ChatPort = 19770;
+
+        /// <summary>True when <see cref="Start"/> could open this port right now.</summary>
+        public static bool IsPortFree(int port)
+        {
+            try
+            {
+                using (Bind(port))
+                {
+                    return true;
+                }
+            }
+            catch (SocketException)
+            {
+                return false;
+            }
+        }
+
+        private static UdpClient Bind(int port)
+        {
+            return new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
+        }
+
         public void Start(int port)
         {
             Stop();
@@ -259,7 +286,7 @@ namespace CurePlease.Core
             UdpClient udp;
             try
             {
-                udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
+                udp = Bind(port);
             }
             catch (Exception ex)
             {
@@ -270,6 +297,7 @@ namespace CurePlease.Core
 
             _cts = cts;
             _udp = udp;
+            BoundPort = port;
             _loop = Task.Run(() => ReceiveLoop(udp, cts.Token));
         }
 
@@ -280,6 +308,7 @@ namespace CurePlease.Core
             _cts = null;
             _udp = null;
             _loop = null;
+            BoundPort = 0;
 
             try
             {

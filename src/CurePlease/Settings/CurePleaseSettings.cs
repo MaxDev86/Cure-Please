@@ -703,7 +703,10 @@ namespace CurePlease.Settings
     {
         public bool Enabled { get; set; } = true;
 
-        /// <summary>UDP port the addon sends to (CurePlease3 default 19771; legacy addon uses 19769).</summary>
+        /// <summary>
+        /// UDP port the addon sends to (default 19771). The app uses the shared
+        /// <see cref="GlobalSettings.AddonPort"/>; this copy only seeds it on the first start.
+        /// </summary>
         public int Port { get; set; } = 19771;
 
         /// <summary>Buff data older than this is treated as stale and ignored.</summary>

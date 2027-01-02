@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using CurePlease.Core;
 
 namespace CurePlease.Settings
 {
@@ -30,6 +31,12 @@ namespace CurePlease.Settings
         /// variant); a would-have-switched notice is logged instead.
         /// </summary>
         public bool AutoSwitchProfiles { get; set; } = true;
+
+        /// <summary>
+        /// UDP port the addon reports to, shared by every tab. Null until the first start,
+        /// which takes it from the default profile, where older versions kept it.
+        /// </summary>
+        public int? AddonPort { get; set; }
     }
 
     /// <summary>
@@ -46,6 +53,9 @@ namespace CurePlease.Settings
 
         private readonly string _path;
 
+        /// <summary>The port in use was never written to the file, so the next save must try again.</summary>
+        private bool _portUnsaved;
+
         public GlobalSettingsService(string path = null)
         {
             _path = path ?? DefaultPath;
@@ -54,6 +64,54 @@ namespace CurePlease.Settings
         public static string DefaultPath => Path.Combine(AppContext.BaseDirectory, "global_settings.json");
 
         public GlobalSettings Current { get; private set; } = new GlobalSettings();
+
+        /// <summary>The settings window saved; the app should be listening on <see cref="GlobalSettings.AddonPort"/>.</summary>
+        public event Action AddonPortSaved;
+
+        /// <summary>False for a port outside the allowed range and for the addon's fixed chat port.</summary>
+        public static bool IsValidAddonPort(int port)
+        {
+            return port >= 1024 && port <= 65535 && port != AddonListener.ChatPort;
+        }
+
+        /// <summary>
+        /// The port to start with. When none is stored, takes the one older versions kept in the
+        /// profile, or the default if that one is not valid, and stores it.
+        /// </summary>
+        public int EnsureAddonPort(int profilePort)
+        {
+            if (Current.AddonPort == null)
+            {
+                Current.AddonPort = IsValidAddonPort(profilePort) ? profilePort : new AddonSettings().Port;
+                _portUnsaved = !Save();
+            }
+
+            return Current.AddonPort.Value;
+        }
+
+        /// <summary>
+        /// Stores the port and asks the app to use it. The app is also asked for an unchanged
+        /// port, to retry one that was taken. Returns false when the file could not be written; a
+        /// changed port is then not used.
+        /// </summary>
+        public bool SaveAddonPort(int port)
+        {
+            int? previous = Current.AddonPort;
+            bool stored = true;
+            if (previous != port || _portUnsaved)
+            {
+                Current.AddonPort = port;
+                stored = Save();
+                if (!stored && previous != port)
+                {
+                    Current.AddonPort = previous;
+                    return false;
+                }
+            }
+
+            AddonPortSaved?.Invoke();
+            return stored;
+        }
 
         /// <summary>Loads the file; missing or unreadable files fall back to defaults.</summary>
         public void Load()
@@ -64,6 +122,11 @@ namespace CurePlease.Settings
                 {
                     Current = JsonSerializer.Deserialize<GlobalSettings>(File.ReadAllText(_path), JsonOptions)
                               ?? new GlobalSettings();
+                    if (Current.AddonPort is int port && !IsValidAddonPort(port))
+                    {
+                        Serilog.Log.Warning("Ignoring invalid addon port {Port} in {Path}", port, _path);
+                        Current.AddonPort = null;
+                    }
                 }
             }
             catch (Exception ex)
@@ -73,8 +136,8 @@ namespace CurePlease.Settings
             }
         }
 
-        /// <summary>Write-then-rename so a crash mid-write cannot corrupt the file.</summary>
-        public void Save()
+        /// <summary>Write-then-rename so a crash mid-write cannot corrupt the file. False when it could not be written.</summary>
+        public bool Save()
         {
             try
             {
@@ -82,11 +145,14 @@ namespace CurePlease.Settings
                 string temp = _path + ".tmp";
                 File.WriteAllText(temp, JsonSerializer.Serialize(Current, JsonOptions));
                 File.Move(temp, _path, true);
+                _portUnsaved = false;
+                return true;
             }
             catch (Exception ex)
             {
                 // A UI preference failing to persist must never break the app.
                 Serilog.Log.Warning(ex, "Global settings save failed for {Path}", _path);
+                return false;
             }
         }
     }

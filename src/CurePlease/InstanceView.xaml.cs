@@ -84,14 +84,42 @@ namespace CurePlease
         /// <summary>Active profile name (for the shell's cross-tab collision check).</summary>
         public string ActiveProfileName => _profiles?.ActiveName;
 
-        /// <summary>The addon UDP port this instance's profile asks for.</summary>
+        /// <summary>The port stored in this profile; only used to set the app-wide port on the first start.</summary>
         public int DesiredAddonPort => _settings.Current.Addon.Port;
 
         /// <summary>
-        /// The port the shared addon listener is actually bound to (set by the shell).
-        /// The in-game addon must push to the shared listener, not to a per-profile port.
+        /// The port shared by all tabs (set by the shell). The in-game addon must push to the
+        /// shared listener.
         /// </summary>
-        public int SharedAddonPort { get; set; }
+        public int SharedAddonPort { get; private set; }
+
+        /// <summary>Uses a new shared port and, when attached, tells the in-game addon about it.</summary>
+        public void UseAddonPort(int port)
+        {
+            bool changed = SharedAddonPort != 0 && _state.IsAttached;
+            SharedAddonPort = port;
+            if (changed)
+            {
+                _addonVersion = null;
+                _addonAnswered = false;
+                if (_state.State == ConnectionState.Connected)
+                {
+                    SendAddonSettings();
+                    _state.SendCommand("//cp3 verify");
+                }
+                else
+                {
+                    _addonLoadPending = true; // sent once the character is back in game
+                }
+            }
+
+            UpdateStatus();
+        }
+
+        private void SendAddonSettings()
+        {
+            _state.SendCommand("//cp3 settings 127.0.0.1 " + SharedAddonPort + " " + _addon.SessionToken);
+        }
 
         /// <summary>What this healer is doing, in plain words.</summary>
         public HealerStatus Status { get; private set; } = HealerStatus.Describe(
@@ -284,10 +312,9 @@ namespace CurePlease
                     if (_addonLoadPending)
                     {
                         _addonLoadPending = false;
-                        int port = SharedAddonPort > 0 ? SharedAddonPort : DesiredAddonPort;
                         _state.SendCommand("//lua load CurePlease3");
-                        _state.SendCommand("//cp3 settings 127.0.0.1 " + port + " " + _addon.SessionToken);
-                        AppendLog("Sent addon load (CurePlease3, port " + port + ", authenticated session)");
+                        SendAddonSettings();
+                        AppendLog("Sent addon load (CurePlease3, port " + SharedAddonPort + ", authenticated session)");
                     }
 
                     // Ask the addon to confirm itself (harmless when not loaded).
@@ -677,7 +704,7 @@ namespace CurePlease
             {
                 var window = new SettingsWindow(_settings, _profiles, _globals,
                     suggestedProfileName: SuggestProfileName(), buffFilterProvider: SuggestBuffFilter,
-                    buffAttachmentProvider: () => _state.IsAttached)
+                    buffAttachmentProvider: () => _state.IsAttached, activeAddonPort: () => _addon.BoundPort)
                 { Owner = Window.GetWindow(this) };
 
                 // Profile ops inside the dialog (Save As/Duplicate/Delete) change the active
@@ -938,7 +965,8 @@ namespace CurePlease
                 try
                 {
                     var window = new SettingsWindow(_settings, _profiles, _globals, "PL Buff Upkeep",
-                        SuggestProfileName(), SuggestBuffFilter, () => _state.IsAttached) { Owner = Window.GetWindow(this) };
+                        SuggestProfileName(), SuggestBuffFilter, () => _state.IsAttached,
+                        () => _addon.BoundPort) { Owner = Window.GetWindow(this) };
                     window.ShowDialog();
                 }
                 catch (Exception ex)
@@ -1161,11 +1189,23 @@ namespace CurePlease
                 monitoredAttached ? "Connected" : "Not connected");
 
             bool addonKnown = _addonVersion != null || _addonAnswered;
-            AddonStatusPanel.Visibility = plAttached ? Visibility.Visible : Visibility.Collapsed;
-            SetConnection(AddonStatusDot, AddonStatusText,
-                addonKnown && !_commandAckWarningLogged ? StatusLevel.Good : StatusLevel.Waiting,
-                _commandAckWarningLogged ? "Addon not answering" : addonKnown ? "Addon connected" : "Waiting for the addon");
-            AddonStatusPanel.ToolTip = _addonVersion != null ? "CurePlease3 addon " + _addonVersion : "The CurePlease3 Windower addon";
+            bool portFailed = SharedAddonPort != 0 && _addon.BoundPort == 0;
+            AddonStatusPanel.Visibility = plAttached || portFailed ? Visibility.Visible : Visibility.Collapsed;
+            if (portFailed)
+            {
+                SetConnection(AddonStatusDot, AddonStatusText, StatusLevel.Problem,
+                    "Addon port " + SharedAddonPort + " is not available");
+                AddonStatusPanel.ToolTip = "Another program, or another copy of Cure Please, is probably using this port, "
+                    + "so the addon cannot report to the app. Close it and press Save in Settings, "
+                    + "or choose another port under Settings → General.";
+            }
+            else
+            {
+                SetConnection(AddonStatusDot, AddonStatusText,
+                    addonKnown && !_commandAckWarningLogged ? StatusLevel.Good : StatusLevel.Waiting,
+                    _commandAckWarningLogged ? "Addon not answering" : addonKnown ? "Addon connected" : "Waiting for the addon");
+                AddonStatusPanel.ToolTip = _addonVersion != null ? "CurePlease3 addon " + _addonVersion : "The CurePlease3 Windower addon";
+            }
 
             if (!status.Equals(Status))
             {

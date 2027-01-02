@@ -54,6 +54,7 @@ namespace CurePlease
             _addon.Command += OnAddonCommand;
             _addon.Handshake += OnAddonHandshake;
             _addon.Error += OnAddonError;
+            _globals.AddonPortSaved += OnAddonPortSaved;
 
             AddTab();
             _addTab = new TabItem { Header = "＋", FontSize = 15, ToolTip = "Add another healer" };
@@ -114,18 +115,34 @@ namespace CurePlease
 
             if (_addonPort == 0)
             {
-                // The first tab's profile picks the shared listener port.
-                _addonPort = view.DesiredAddonPort;
+                // One port for the whole app. Older versions kept it in the default profile.
+                _addonPort = _globals.EnsureAddonPort(view.DesiredAddonPort);
                 _addon.Start(_addonPort);
             }
-            else if (view.DesiredAddonPort != _addonPort)
+
+            view.UseAddonPort(_addonPort);
+            CheckProfileCollisions();
+        }
+
+        /// <summary>Moves the shared listener to the saved port, or retries it when it was taken, and tells every tab.</summary>
+        private void OnAddonPortSaved()
+        {
+            int port = _globals.Current.AddonPort ?? _addonPort;
+            if (port == _addon.BoundPort)
             {
-                view.PostLog("Note: this profile asks for addon port " + view.DesiredAddonPort
-                    + ", but the shared listener is bound to " + _addonPort + " — using " + _addonPort + ".");
+                return;
             }
 
-            view.SharedAddonPort = _addonPort;
-            CheckProfileCollisions();
+            _addonPort = port;
+            _addon.Start(port);
+            foreach (InstanceView view in SnapshotViews())
+            {
+                view.UseAddonPort(port);
+                if (_addon.BoundPort != 0)
+                {
+                    view.PostLog("Addon port is now " + port);
+                }
+            }
         }
 
         /// <summary>"Pause all" appears once there are two healers and is enabled while any is acting.</summary>

@@ -2339,6 +2339,117 @@ namespace BardTest
                 }
             }
 
+            // --- PORT: the addon port is checked before it is accepted ---
+            {
+                using (var blocker = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)))
+                using (var listener = new AddonListener())
+                {
+                    int taken = ((System.Net.IPEndPoint)blocker.Client.LocalEndPoint).Port;
+                    string error = null;
+                    listener.Error += message => error = message;
+                    listener.Start(taken);
+                    Check(listener.BoundPort == 0 && error != null && !AddonListener.IsPortFree(taken),
+                        "PORT1 a taken port is reported and leaves the listener stopped");
+
+                    var settings = new CurePleaseSettings();
+                    settings.Addon.Port = taken;
+                    var model = new GeneralEditModel(settings);
+                    Check(model.PortError != null && model.PortHint == null && model.ValidatePort(),
+                        "PORT2 a conflict on the saved port is shown but does not stop other settings from being saved");
+
+                    int free;
+                    using (var probe = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)))
+                    {
+                        free = ((System.Net.IPEndPoint)probe.Client.LocalEndPoint).Port;
+                    }
+
+                    model.AddonPort = free;
+                    Check(model.PortError == null && model.PortHint != null && model.ValidatePort()
+                        && settings.Addon.Port == free, "PORT3 a free port is accepted");
+
+                    settings.Addon.Port = free;
+                    var changed = new GeneralEditModel(settings) { AddonPort = taken };
+                    Check(changed.PortError.Contains(taken.ToString()) && !changed.ValidatePort(),
+                        "PORT4 changing to a taken port is refused");
+                    changed.AddonPort = AddonListener.ChatPort;
+                    Check(changed.PortError.Contains("chat") && !changed.ValidatePort(),
+                        "PORT5 the addon's chat port is refused");
+
+                    settings.Addon.Port = free;
+                    listener.Start(free);
+                    var own = new GeneralEditModel(settings, () => listener.BoundPort);
+                    Check(listener.BoundPort == free && own.PortError == null && own.PortHint == null,
+                        "PORT6 the port this app already listens on is not a conflict");
+                    listener.Stop();
+                    Check(listener.BoundPort == 0 && AddonListener.IsPortFree(free), "PORT7 stopping releases the port");
+
+                    string globalsPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), System.IO.Path.GetRandomFileName());
+                    try
+                    {
+                        System.IO.File.WriteAllText(globalsPath, "{\"AddonPort\": 99999, \"AutoSwitchProfiles\": false}");
+                        var badGlobals = new GlobalSettingsService(globalsPath);
+                        badGlobals.Load();
+                        Check(badGlobals.Current.AddonPort == null && !badGlobals.Current.AutoSwitchProfiles,
+                            "PORT8 an invalid saved port is ignored and other settings are kept");
+
+                        System.IO.File.WriteAllText(globalsPath, "{\"AddonPort\": 19770}");
+                        badGlobals.Load();
+                        int replaced = badGlobals.EnsureAddonPort(AddonListener.ChatPort);
+                        var reloaded = new GlobalSettingsService(globalsPath);
+                        reloaded.Load();
+                        Check(replaced == 19771 && reloaded.Current.AddonPort == 19771,
+                            "PORT9 the chat port saved by an older version is replaced by the default, and the change is stored");
+                        Check(reloaded.EnsureAddonPort(20000) == 19771
+                            && new GlobalSettingsService(globalsPath).EnsureAddonPort(20000) == 20000,
+                            "PORT10 a stored port wins over the profile's; a valid profile port is carried over");
+
+                        // A file where the folder should be makes every write fail.
+                        var blocked = new GlobalSettingsService(System.IO.Path.Combine(globalsPath, "global.json"));
+                        blocked.Current.AddonPort = 20000;
+                        int applied = 0;
+                        blocked.AddonPortSaved += () => applied++;
+                        bool first = blocked.SaveAddonPort(20001);
+                        bool second = blocked.SaveAddonPort(20001);
+                        Check(!first && !second && applied == 0 && blocked.Current.AddonPort == 20000,
+                            "PORT11 a port that cannot be stored is reported, not applied, and tried again on the next save");
+
+                        string laterFolder = globalsPath + "_later";
+                        string laterPath = System.IO.Path.Combine(laterFolder, "global.json");
+                        try
+                        {
+                            System.IO.File.WriteAllText(laterFolder, string.Empty);
+                            var migrated = new GlobalSettingsService(laterPath);
+                            int retried = 0;
+                            migrated.AddonPortSaved += () => retried++;
+                            int startPort = migrated.EnsureAddonPort(20000);
+                            bool stillBlocked = migrated.SaveAddonPort(20000);
+                            System.IO.File.Delete(laterFolder);
+                            bool storedLater = migrated.SaveAddonPort(20000);
+                            var afterRestart = new GlobalSettingsService(laterPath);
+                            afterRestart.Load();
+                            Check(startPort == 20000 && !stillBlocked && storedLater && retried == 2
+                                && afterRestart.Current.AddonPort == 20000,
+                                "PORT13 a first-start port that could not be stored is reported and stored by a later save");
+                        }
+                        finally
+                        {
+                            if (System.IO.Directory.Exists(laterFolder))
+                            {
+                                System.IO.Directory.Delete(laterFolder, true);
+                            }
+                            else
+                            {
+                                System.IO.File.Delete(laterFolder);
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        System.IO.File.Delete(globalsPath);
+                    }
+                }
+            }
+
             // --- LOGTAG: with two healers, every file-log line names its tab ---
             {
                 string directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cp3-log-" + Guid.NewGuid().ToString("N"));
@@ -10383,6 +10494,32 @@ namespace BardTest
                         var uiSettings = new SettingsService();
                         var uiProfiles = new ProfileService(uiSettings, uiTemp);
                         var uiGlobals = new GlobalSettingsService(System.IO.Path.Combine(uiTemp, "global.json"));
+
+                        // A failed port save keeps the window open and says so.
+                        string notAFolder = System.IO.Path.Combine(uiTemp, "file");
+                        System.IO.File.WriteAllText(notAFolder, string.Empty);
+                        var lockedGlobals = new GlobalSettingsService(System.IO.Path.Combine(notAFolder, "global.json"));
+                        lockedGlobals.Current.AddonPort = 20000;
+                        const System.Reflection.BindingFlags hidden =
+                            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                        var portWindow = new SettingsWindow(new SettingsService(),
+                            new ProfileService(new SettingsService(), System.IO.Path.Combine(uiTemp, "port")), lockedGlobals);
+                        portWindow.Show();
+                        int freePort;
+                        using (var probe = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)))
+                        {
+                            freePort = ((System.Net.IPEndPoint)probe.Client.LocalEndPoint).Port;
+                        }
+
+                        ((GeneralEditModel)typeof(SettingsWindow).GetField("_generalModel", hidden).GetValue(portWindow)).AddonPort = freePort;
+                        typeof(SettingsWindow).GetMethod("Save_Click", hidden).Invoke(portWindow, new object[] { null, null });
+                        var portStatus = (System.Windows.Controls.TextBlock)typeof(SettingsWindow).GetField("StatusText", hidden).GetValue(portWindow);
+                        Check(portWindow.IsVisible && portStatus.Text.Contains("addon port was not")
+                            && lockedGlobals.Current.AddonPort == 20000,
+                            "PORT12 Settings stays open and says so when the port could not be stored");
+                        typeof(SettingsWindow).GetField("_closeConfirmed", hidden).SetValue(portWindow, true);
+                        portWindow.Close();
+
                         var settingsWindow = new SettingsWindow(uiSettings, uiProfiles, uiGlobals);
                         settingsWindow.Show();
                         typeof(SettingsWindow).GetMethod("SelectPage", System.Reflection.BindingFlags.NonPublic
