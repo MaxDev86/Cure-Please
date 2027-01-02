@@ -13,11 +13,12 @@ namespace CurePlease
     /// </summary>
     public sealed class PercentBarBrushConverter : IValueConverter
     {
-        private static readonly Brush HpHigh = Freeze(0x66, 0xBB, 0x6A);
-        private static readonly Brush HpMid = Freeze(0xFF, 0xEE, 0x58);
-        private static readonly Brush HpLow = Freeze(0xFF, 0xA7, 0x26);
-        private static readonly Brush HpCritical = Freeze(0xEF, 0x53, 0x50);
-        private static readonly Brush Mp = Freeze(0x64, 0xB5, 0xF6);
+        // Muted so the white numbers on top stay readable.
+        private static readonly Brush HpHigh = Freeze(0x59, 0x88, 0x75);
+        private static readonly Brush HpMid = Freeze(0x93, 0x82, 0x5E);
+        private static readonly Brush HpLow = Freeze(0x98, 0x6E, 0x4F);
+        private static readonly Brush HpCritical = Freeze(0xA0, 0x5A, 0x5E);
+        private static readonly Brush Mp = Freeze(0x51, 0x72, 0x9A);
 
         private static Brush Freeze(byte r, byte g, byte b)
         {

@@ -16,19 +16,29 @@ public partial class App : Application
     /// <summary>Logs live next to the exe (not %appdata%) so a session's log is found where the app is.</summary>
     public static string LogDirectory { get; } = Path.Combine(AppContext.BaseDirectory, "logs");
 
+    /// <summary>
+    /// Every line names the healer tab it came from: the character, or the tab's label before
+    /// one is connected. Lines that belong to no tab say "App".
+    /// </summary>
+    public static Serilog.Core.Logger CreateLogger(string path)
+    {
+        return new LoggerConfiguration()
+            .MinimumLevel.Debug()
+            .Enrich.WithProperty("Instance", "App") // only where a tab's logger has not set it
+            .WriteTo.File(
+                path,
+                rollingInterval: RollingInterval.Day,
+                retainedFileCountLimit: 14,
+                shared: true,
+                outputTemplate: "{Timestamp:HH:mm:ss.fff} [{Level:u3}] [{Instance}] {Message:lj}{NewLine}{Exception}")
+            .CreateLogger();
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         Directory.CreateDirectory(LogDirectory);
 
-        Log.Logger = new LoggerConfiguration()
-            .MinimumLevel.Debug()
-            .WriteTo.File(
-                Path.Combine(LogDirectory, "cureplease-.log"),
-                rollingInterval: RollingInterval.Day,
-                retainedFileCountLimit: 14,
-                shared: true,
-                outputTemplate: "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {Message:lj}{NewLine}{Exception}")
-            .CreateLogger();
+        Log.Logger = CreateLogger(Path.Combine(LogDirectory, "cureplease-.log"));
 
         Log.Information("CurePlease {Version} starting", typeof(App).Assembly.GetName().Version);
 
@@ -47,6 +57,8 @@ public partial class App : Application
             Log.Error(args.Exception, "Unobserved task exception");
             args.SetObserved();
         };
+
+        DarkTitleBar.ApplyToAllWindows();
 
         base.OnStartup(e);
     }

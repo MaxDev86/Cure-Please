@@ -218,6 +218,9 @@ namespace CurePlease.Core
         /// <summary>Diagnostic log line for the UI (loop started, action chosen, errors).</summary>
         public event Action<string> Log;
 
+        /// <summary>Raised just before an action is sent to the game (for the status bar).</summary>
+        public event Action<ActionCandidate> ActionStarted;
+
         /// <summary>Raised after every executed action with its outcome.</summary>
         public event Action<CastResult> ActionExecuted;
 
@@ -282,7 +285,7 @@ namespace CurePlease.Core
                 catch (Exception ex)
                 {
                     RaiseLog(module.Name + " zone-reset error: " + ex.GetType().Name + ": " + ex.Message);
-                    Serilog.Log.Error(ex, "Module {Module} OnZoneChanged failed", module.Name);
+                    _state.Logger.Error(ex, "Module {Module} OnZoneChanged failed", module.Name);
                 }
             }
 
@@ -309,7 +312,7 @@ namespace CurePlease.Core
                 catch (Exception ex)
                 {
                     RaiseLog(module.Name + " lifecycle-reset error: " + ex.GetType().Name + ": " + ex.Message);
-                    Serilog.Log.Error(ex, "Module {Module} lifecycle reset failed for {Reason}", module.Name, reason);
+                    _state.Logger.Error(ex, "Module {Module} lifecycle reset failed for {Reason}", module.Name, reason);
                 }
             }
         }
@@ -463,7 +466,7 @@ namespace CurePlease.Core
                     {
                         // One bad tick must never kill the loop (legacy: unhandled = crash).
                         RaiseLog("Tick error: " + ex.GetType().Name + ": " + ex.Message);
-                        Serilog.Log.Error(ex, "Engine tick failed");
+                        _state.Logger.Error(ex, "Engine tick failed");
                     }
 
                     CurePleaseSettings settings = _settings.Current;
@@ -641,7 +644,7 @@ namespace CurePlease.Core
                 catch (Exception ex)
                 {
                     RaiseLog(module.Name + " module error: " + ex.GetType().Name + ": " + ex.Message);
-                    Serilog.Log.Error(ex, "Module {Module} AddCandidates failed", module.Name);
+                    _state.Logger.Error(ex, "Module {Module} AddCandidates failed", module.Name);
                 }
             }
 
@@ -756,13 +759,14 @@ namespace CurePlease.Core
                 catch (Exception ex)
                 {
                     RaiseLog(module.Name + " dispatch error: " + ex.GetType().Name + ": " + ex.Message);
-                    Serilog.Log.Error(ex, "Module {Module} OnActionDispatched failed", module.Name);
+                    _state.Logger.Error(ex, "Module {Module} OnActionDispatched failed", module.Name);
                 }
             }
 
             // Movement interrupts casts — stand still before the command goes out.
             Follow.SuspendForAction();
 
+            ActionStarted?.Invoke(best);
             CastResult result = best.Category == ActionCategory.Item
                 ? await _casting.UseItemAsync(best.ActionName, best.TargetName, ct).ConfigureAwait(false)
                 : best.IsJobAbility
@@ -806,7 +810,7 @@ namespace CurePlease.Core
                 catch (Exception ex)
                 {
                     RaiseLog(module.Name + " feedback error: " + ex.GetType().Name + ": " + ex.Message);
-                    Serilog.Log.Error(ex, "Module {Module} OnActionExecuted failed", module.Name);
+                    _state.Logger.Error(ex, "Module {Module} OnActionExecuted failed", module.Name);
                 }
             }
 
@@ -1036,7 +1040,7 @@ namespace CurePlease.Core
                 catch (Exception ex)
                 {
                     RaiseLog(module.Name + " cancellation feedback error: " + ex.GetType().Name + ": " + ex.Message);
-                    Serilog.Log.Error(ex, "Module {Module} cancellation feedback failed", module.Name);
+                    _state.Logger.Error(ex, "Module {Module} cancellation feedback failed", module.Name);
                 }
             }
         }

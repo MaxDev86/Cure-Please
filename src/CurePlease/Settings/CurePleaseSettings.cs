@@ -67,7 +67,7 @@ namespace CurePlease.Settings
 
         /// <summary>
         /// Character to auto-follow; empty disables following (legacy autoFollowName).
-        /// Set here or by right-clicking a party member on the main window.
+        /// Set here or with the Follow button beside a party member on the main window.
         /// </summary>
         public string FollowTargetName { get; set; } = string.Empty;
 

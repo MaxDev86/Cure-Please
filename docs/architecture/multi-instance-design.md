@@ -7,10 +7,12 @@ profile-collision warning fires when two tabs hold the same profile file;
 `EliteAPI` implements `IDisposable` and `GameStateService.Detach()` disposes
 deterministically. PL and monitored processes have independent attachment rows;
 monitored switching is synchronized with snapshots and does not detach the PL.
+Each tab header shows the character, job, and a colored status; "Pause all" in the tab strip
+pauses every running tab and is shown only with two or more.
 The large right-hand action button follows legacy Start/Pause/Resume behavior and
 requires both attachments; either detach or a monitored switch stops the engine,
 and Start always clears saved/zone pauses. A draggable splitter resizes the party
-grid and log. PL-only `/start`, `/stop`, and `/pause` commands arrive as name-keyed
+list and log. PL-only `/start`, `/stop`, and `/pause` commands arrive as name-keyed
 addon messages and are routed to the matching tab; other characters are ignored.
 An out-of-party PL uses the monitored client's party roster for display and named
 cures; an opt-in Accession path targets a member to reach their party, while native

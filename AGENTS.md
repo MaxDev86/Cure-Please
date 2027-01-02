@@ -32,6 +32,8 @@ dotnet publish src/CurePlease/CurePlease.csproj -p:PublishProfile=Debug    # or 
 | Path | Contents |
 |---|---|
 | `src/CurePlease/InstanceView.xaml.cs` | Wires up one tab: state, casting, settings, engine, modules |
+| `src/CurePlease/Themes/DarkTheme.xaml` | The only theme. Use its brushes through `DynamicResource`, not fixed colors |
+| `src/CurePlease/HealerStatus.cs`, `ActionText.cs`, `PartyRow.cs` | Status wording and party rows for the main window |
 | `src/CurePlease/Core/Engine.cs` | Decision loop: one snapshot per tick, modules offer scored actions |
 | `src/CurePlease/Core/PlActionPriority.cs` | Picks the winning action, including the emergency and Convert tiers |
 | `src/CurePlease/Core/Modules/` | Cures, Curaga, debuffs, buffs, and job logic |

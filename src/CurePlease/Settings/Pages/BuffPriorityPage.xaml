@@ -12,10 +12,10 @@
         <TextBlock Text="PL Buff Priority" FontWeight="Bold" FontSize="14"/>
         <TextBlock Grid.Row="1" Margin="0,4,0,4"
                    Text="Drag enabled PL buffs and selected job abilities into casting order. Higher rows go first without overriding higher-priority party actions or required preparation sequences."
-                   TextWrapping="Wrap" Foreground="Gray"/>
+                   TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}"/>
         <TextBlock Grid.Row="2" Margin="0,0,0,8"
                    Text="Enable buffs on PL Buff Upkeep and abilities on their settings pages. One-spell preparation buffs, unavailable off-job abilities, and all sub-job 1-hour abilities are hidden."
-                   TextWrapping="Wrap" Foreground="Gray"/>
+                   TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}"/>
 
         <DataGrid x:Name="PriorityGrid" Grid.Row="3" ItemsSource="{Binding Rows}"
                   AutoGenerateColumns="False" IsReadOnly="True" CanUserSortColumns="False"

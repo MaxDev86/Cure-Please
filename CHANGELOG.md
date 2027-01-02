@@ -9,6 +9,20 @@ this file carries the narrative. See TODO.md for what is planned but not done.
 Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 .NET 10, driven by FFXI.Memory.
 
+### Main window
+- New dark look for every window, and a redesigned main window. A status bar says what the
+  healer is doing and why, or what to do next; the Start/Pause/Resume button is larger and
+  turns amber while paused.
+- The party list is grouped by party, shows HP and MP as numbers and percentages, marks the
+  watched and followed characters, and updates in place instead of being rebuilt twice a
+  second. The TP and slot number columns are gone.
+- Healer tabs show the job and a colored status. "Pause all" appears with two or more healers
+  and also works while one of them is zoning, as do the in-game `/pause` and `/stop`.
+- Each line in the log file names the healer it came from, so sessions with several healers
+  can be told apart.
+- Character info, automatic profile switching, and the Cure Please 2 import moved into the
+  "⋯" menu. The job mastery line is now only in Character Info.
+
 ### Platform
 - The app is now 64-bit only. It requires the x64 .NET 10 Desktop Runtime instead of the x86
   one, and a version of FFXI.Memory that supports 64-bit programs. Settings, profiles, and

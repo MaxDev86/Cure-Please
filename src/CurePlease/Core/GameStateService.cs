@@ -176,6 +176,15 @@ namespace CurePlease.Core
         /// <summary>Raised whenever <see cref="State"/> changes.</summary>
         public event Action<ConnectionState> StateChanged;
 
+        private Serilog.ILogger _logger;
+
+        /// <summary>File logger of the tab that owns this attachment, so its lines name the character.</summary>
+        public Serilog.ILogger Logger
+        {
+            get => _logger ?? Serilog.Log.Logger;
+            set => _logger = value;
+        }
+
         /// <summary>Last error that drove the state to <see cref="ConnectionState.Lost"/>, if any.</summary>
         public string LastError { get; private set; }
 
@@ -379,7 +388,7 @@ namespace CurePlease.Core
 
             if (_monitoredProcessId != 0 && ProcessGone(_monitoredProcessId))
             {
-                Serilog.Log.Information("Monitored game process {ProcessId} exited; continuing without it", _monitoredProcessId);
+                Logger.Information("Monitored game process {ProcessId} exited; continuing without it", _monitoredProcessId);
                 DetachMonitored();
             }
 
@@ -708,7 +717,7 @@ namespace CurePlease.Core
                 }
 
                 LastError = "Send failed: " + error;
-                Serilog.Log.Warning("Command was not queued: {Command}; {Error}", command, error);
+                Logger.Warning("Command was not queued: {Command}; {Error}", command, error);
                 return false;
             }
             catch (Exception ex)
@@ -716,7 +725,7 @@ namespace CurePlease.Core
                 // A dead/unresponsive client must not crash the caller — mark the
                 // connection lost so the engine stops firing into a corpse.
                 error = ex.Message;
-                Serilog.Log.Warning(ex, "SendString failed: {Command}", command);
+                Logger.Warning(ex, "SendString failed: {Command}", command);
                 LastError = "Send failed: " + ex.Message;
                 SetState(ConnectionState.Lost);
                 return false;
@@ -1097,7 +1106,7 @@ namespace CurePlease.Core
             }
             catch (Exception ex)
             {
-                Serilog.Log.Warning(ex, "SetAutoFollowInfo failed");
+                Logger.Warning(ex, "SetAutoFollowInfo failed");
                 return false;
             }
         }
@@ -1119,7 +1128,7 @@ namespace CurePlease.Core
             }
             catch (Exception ex)
             {
-                Serilog.Log.Warning(ex, "SetAutoFollowCoords failed");
+                Logger.Warning(ex, "SetAutoFollowCoords failed");
                 return false;
             }
         }
@@ -1139,7 +1148,7 @@ namespace CurePlease.Core
             }
             catch (Exception ex)
             {
-                Serilog.Log.Warning(ex, "SetAutoFollow({On}) failed", on);
+                Logger.Warning(ex, "SetAutoFollow({On}) failed", on);
                 return false;
             }
         }
@@ -1158,7 +1167,7 @@ namespace CurePlease.Core
             }
             catch (Exception ex)
             {
-                Serilog.Log.Warning(ex, "Reading the current target failed");
+                Logger.Warning(ex, "Reading the current target failed");
                 return 0;
             }
         }
@@ -1177,7 +1186,7 @@ namespace CurePlease.Core
             }
             catch (Exception ex)
             {
-                Serilog.Log.Warning(ex, "SetTarget({Index}) failed", entityIndex);
+                Logger.Warning(ex, "SetTarget({Index}) failed", entityIndex);
                 return false;
             }
         }
@@ -1881,7 +1890,7 @@ namespace CurePlease.Core
                 : string.Empty;
             string message = "Secondary job/level memory read failed; action check skipped ("
                 + reason + "; " + raw + DescribePartySelf() + ")";
-            Serilog.Log.Warning("{Message}", message);
+            Logger.Warning("{Message}", message);
             PlayerDataDiagnostic?.Invoke(message);
         }
 
@@ -1896,14 +1905,14 @@ namespace CurePlease.Core
             _lastSecondarySnapshotReadDiagnosticUtc = now;
             string message = source + " read failed; PL connection remains active ("
                 + ex.GetType().Name + ": " + ex.Message + ")";
-            Serilog.Log.Warning(ex, "{Message}", message);
+            Logger.Warning(ex, "{Message}", message);
             try
             {
                 PlayerDataDiagnostic?.Invoke(message);
             }
             catch (Exception diagnosticEx)
             {
-                Serilog.Log.Warning(diagnosticEx, "Secondary snapshot diagnostic subscriber failed");
+                Logger.Warning(diagnosticEx, "Secondary snapshot diagnostic subscriber failed");
             }
         }
 
@@ -1923,7 +1932,7 @@ namespace CurePlease.Core
                 : string.Empty;
             string message = "Player data temporarily unreadable; holding new actions ("
                 + reason + "; " + raw + DescribePartySelf() + ")";
-            Serilog.Log.Warning("{Message}", message);
+            Logger.Warning("{Message}", message);
             PlayerDataDiagnostic?.Invoke(message);
         }
 
@@ -1953,7 +1962,7 @@ namespace CurePlease.Core
             ResetPlayerDataAvailability();
             string message = "Player data readable again; decisions resumed (job="
                 + player.MainJob + "/" + player.MainJobLevel + "+" + player.SubJob + "/" + player.SubJobLevel + ")";
-            Serilog.Log.Information("{Message}", message);
+            Logger.Information("{Message}", message);
             PlayerDataDiagnostic?.Invoke(message);
         }
 

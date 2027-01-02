@@ -4,184 +4,319 @@
              xmlns:local="clr-namespace:CurePlease">
     <UserControl.Resources>
         <local:PercentBarBrushConverter x:Key="BarBrush"/>
+        <BooleanToVisibilityConverter x:Key="VisibleWhenTrue"/>
 
-        <!-- Flat progress bar: rounded fill on a light track, no chrome/animation -->
+        <Style x:Key="Caption" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+        </Style>
+        <Style x:Key="Panel" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SurfacePanelBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="6"/>
+        </Style>
+        <Style x:Key="Tag" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource AccentSelectedBrush}"/>
+            <Setter Property="CornerRadius" Value="7"/>
+            <Setter Property="Padding" Value="7,0,7,1"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextElement.FontSize" Value="10.5"/>
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource AccentPrimaryBrush}"/>
+        </Style>
+        <Style x:Key="BarText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Margin" Value="8,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{DynamicResource SelectedTextBrush}"/>
+        </Style>
+
+        <!-- Flat progress bar: rounded fill on a dark track, no chrome/animation -->
         <Style x:Key="FlatBar" TargetType="ProgressBar">
             <Setter Property="Minimum" Value="0"/>
             <Setter Property="Maximum" Value="100"/>
-            <Setter Property="Height" Value="15"/>
-            <Setter Property="Background" Value="#FFF0F0F0"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="Background" Value="{DynamicResource BarTrackBrush}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ProgressBar">
-                        <Border Background="{TemplateBinding Background}" CornerRadius="2" SnapsToDevicePixels="True">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="4" SnapsToDevicePixels="True">
                             <Grid x:Name="PART_Track">
                                 <Rectangle x:Name="PART_Indicator" HorizontalAlignment="Left"
-                                           Fill="{TemplateBinding Foreground}" RadiusX="2" RadiusY="2"/>
+                                           Fill="{TemplateBinding Foreground}" RadiusX="4" RadiusY="4"/>
                             </Grid>
                         </Border>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- The party rows and their group headers share these column widths. -->
+        <DataTemplate x:Key="PartyRowTemplate">
+            <Border x:Name="RowBorder" Height="38" BorderThickness="0,0,0,1" Background="Transparent"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="34"/>
+                        <ColumnDefinition Width="210"/>
+                        <ColumnDefinition Width="1.2*"/>
+                        <ColumnDefinition Width="1*"/>
+                        <ColumnDefinition Width="1.2*"/>
+                        <ColumnDefinition Width="128"/>
+                    </Grid.ColumnDefinitions>
+                    <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                              ToolTip="Heal and support this character. Untick to ignore them for this session."/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13"/>
+                            <Border Style="{StaticResource Tag}"
+                                    Visibility="{Binding IsWatched, Converter={StaticResource VisibleWhenTrue}}">
+                                <TextBlock Text="Watched"/>
+                            </Border>
+                            <Border Style="{StaticResource Tag}"
+                                    Visibility="{Binding IsFollowTarget, Converter={StaticResource VisibleWhenTrue}}">
+                                <TextBlock Text="Following"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="{Binding JobDisplay}" FontSize="10.5"
+                                   Foreground="{DynamicResource TextMutedBrush}"/>
+                    </StackPanel>
+                    <Grid Grid.Column="2" VerticalAlignment="Center" Margin="0,0,18,0">
+                        <ProgressBar Style="{StaticResource FlatBar}" Value="{Binding HPP, Mode=OneWay}"
+                                     Foreground="{Binding HPP, Converter={StaticResource BarBrush}}"/>
+                        <TextBlock Text="{Binding HpText}" Style="{StaticResource BarText}"/>
+                        <TextBlock Text="{Binding HPP, StringFormat={}{0}%}" Style="{StaticResource BarText}"
+                                   HorizontalAlignment="Right" FontWeight="SemiBold"/>
+                    </Grid>
+                    <Grid x:Name="MpBar" Grid.Column="3" VerticalAlignment="Center" Margin="0,0,18,0">
+                        <ProgressBar Style="{StaticResource FlatBar}" Value="{Binding MPP, Mode=OneWay}"
+                                     Foreground="{Binding MPP, Converter={StaticResource BarBrush}, ConverterParameter=mp}"/>
+                        <TextBlock Text="{Binding MpText}" Style="{StaticResource BarText}"/>
+                        <TextBlock Text="{Binding MPP, StringFormat={}{0}%}" Style="{StaticResource BarText}"
+                                   HorizontalAlignment="Right" FontWeight="SemiBold"/>
+                    </Grid>
+                    <TextBlock x:Name="NoMpText" Grid.Column="3" Text="–" Margin="8,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextMutedBrush}" Visibility="Collapsed"/>
+                    <TextBlock Grid.Column="4" Text="{Binding BuffSummary}" ToolTip="{Binding BuffSummary}"
+                               VerticalAlignment="Center" Margin="0,0,8,0" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center"
+                                HorizontalAlignment="Right" Margin="0,0,8,0">
+                        <Button Content="Buffs…" Style="{DynamicResource QuietButtonStyle}"
+                                Click="PlayerBuffsButton_Click" ToolTip="{Binding BuffButtonTooltip}"/>
+                        <Button Content="{Binding FollowLabel}" Style="{DynamicResource QuietButtonStyle}" Width="52"
+                                Click="FollowButton_Click" ToolTip="{Binding FollowTooltip}"
+                                Visibility="{Binding CanFollow, Converter={StaticResource VisibleWhenTrue}}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsSelf}" Value="True">
+                    <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource SurfaceControlBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasMp}" Value="False">
+                    <Setter TargetName="MpBar" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="NoMpText" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsSelected}" Value="False">
+                    <Setter TargetName="RowBorder" Property="Opacity" Value="0.5"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <Style x:Key="PartyGroupStyle" TargetType="GroupItem">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GroupItem">
+                        <StackPanel>
+                            <Border Height="26" Background="{DynamicResource SurfaceHeaderBrush}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="34"/>
+                                        <ColumnDefinition Width="210"/>
+                                        <ColumnDefinition Width="1.2*"/>
+                                        <ColumnDefinition Width="1*"/>
+                                        <ColumnDefinition Width="1.2*"/>
+                                        <ColumnDefinition Width="128"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.ColumnSpan="2" Margin="12,0" Text="{Binding Name}"
+                                               FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock x:Name="HpLabel" Grid.Column="2" Text="HP" Style="{StaticResource Caption}"/>
+                                    <TextBlock x:Name="MpLabel" Grid.Column="3" Text="MP" Style="{StaticResource Caption}"/>
+                                    <TextBlock x:Name="BuffsLabel" Grid.Column="4" Text="Buffs kept on them"
+                                               Style="{StaticResource Caption}"/>
+                                </Grid>
+                            </Border>
+                            <ItemsPresenter/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <!-- Column labels only on the first group. -->
+                            <Trigger Property="ItemsControl.AlternationIndex" Value="1">
+                                <Setter TargetName="HpLabel" Property="Visibility" Value="Hidden"/>
+                                <Setter TargetName="MpLabel" Property="Visibility" Value="Hidden"/>
+                                <Setter TargetName="BuffsLabel" Property="Visibility" Value="Hidden"/>
+                            </Trigger>
+                            <Trigger Property="ItemsControl.AlternationIndex" Value="2">
+                                <Setter TargetName="HpLabel" Property="Visibility" Value="Hidden"/>
+                                <Setter TargetName="MpLabel" Property="Visibility" Value="Hidden"/>
+                                <Setter TargetName="BuffsLabel" Property="Visibility" Value="Hidden"/>
+                            </Trigger>
+                            <Trigger Property="ItemsControl.AlternationIndex" Value="3">
+                                <Setter TargetName="HpLabel" Property="Visibility" Value="Hidden"/>
+                                <Setter TargetName="MpLabel" Property="Visibility" Value="Hidden"/>
+                                <Setter TargetName="BuffsLabel" Property="Visibility" Value="Hidden"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
-    <Grid Margin="8">
+
+    <Grid Margin="14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*" MinHeight="140"/>
+            <RowDefinition Height="*" MinHeight="120"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="180" MinHeight="70"/>
         </Grid.RowDefinitions>
 
-        <!-- Independent attachments on the left; the tall action button stays on the right. -->
-        <Grid Grid.Row="0" Margin="0,0,0,6">
+        <!-- Who heals, who is watched, which profile; the main action on the right -->
+        <Grid Grid.Row="0">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.3*"/>
+                <ColumnDefinition Width="18"/>
+                <ColumnDefinition Width="1.3*"/>
+                <ColumnDefinition Width="18"/>
+                <ColumnDefinition Width="1*"/>
+                <ColumnDefinition Width="18"/>
                 <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="240"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="280"/>
             </Grid.ColumnDefinitions>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
 
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="PL:" VerticalAlignment="Center"/>
-            <ComboBox x:Name="PlPidBox" Grid.Row="0" Grid.Column="1" Margin="6,0,12,0"
-                      IsSynchronizedWithCurrentItem="False" DropDownOpened="PidCombo_DropDownOpened"
-                      ToolTip="The character Cure-Please controls. All spells, abilities, items, and follow commands come from this client."/>
-            <Button x:Name="AttachButton" Grid.Row="0" Grid.Column="2" Content="Attach" Width="80"
-                    Click="AttachButton_Click"
-                    ToolTip="Attach or detach the PL. Detaching stops the engine and disconnects the monitored character too."/>
-            <TextBlock x:Name="StatusText" Grid.Row="0" Grid.Column="3" Text="Detached"
-                       VerticalAlignment="Center" Margin="12,0,0,0" FontWeight="Bold"/>
+            <DockPanel Grid.Column="0">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                    <TextBlock Text="Healer (controlled)" Style="{StaticResource Caption}"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Ellipse x:Name="StatusDot" Width="7" Height="7" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="StatusText" Style="{StaticResource Caption}"/>
+                    </StackPanel>
+                </DockPanel>
+                <Button x:Name="AttachButton" DockPanel.Dock="Right" Content="Attach" Width="64" Padding="4" Margin="6,0,0,0"
+                        Click="AttachButton_Click"
+                        ToolTip="Connect to this character, or disconnect. Detaching stops healing and disconnects the watched character too."/>
+                <ComboBox x:Name="PlPidBox" IsSynchronizedWithCurrentItem="False"
+                          DropDownOpened="PidCombo_DropDownOpened"
+                          ToolTip="The character Cure Please controls. All spells, abilities, items, and follow commands come from this client."/>
+            </DockPanel>
 
-            <TextBlock Grid.Row="1" Grid.Column="0" Text="Monitored:" VerticalAlignment="Center" Margin="0,4,0,0"/>
-            <ComboBox x:Name="MonitoredPidBox" Grid.Row="1" Grid.Column="1" Margin="6,4,12,0"
-                      IsSynchronizedWithCurrentItem="False" DropDownOpened="PidCombo_DropDownOpened"
-                      SelectionChanged="MonitoredPidBox_SelectionChanged"
-                      ToolTip="The character Cure-Please watches for party and character information. This client is not controlled."/>
-            <Button x:Name="MonitoredAttachButton" Grid.Row="1" Grid.Column="2" Content="Attach" Width="80"
-                    Margin="0,4,0,0" Click="MonitoredAttachButton_Click" IsEnabled="False"
-                    ToolTip="Attach, switch, or detach the monitored character. Switching or detaching stops the engine until both characters are attached."/>
-            <TextBlock x:Name="MonitoredStatusText" Grid.Row="1" Grid.Column="3" Text="Detached"
-                       VerticalAlignment="Center" Margin="12,4,0,0" Foreground="Gray"/>
+            <DockPanel Grid.Column="2">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                    <TextBlock Text="Watching" Style="{StaticResource Caption}"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Ellipse x:Name="MonitoredStatusDot" Width="7" Height="7" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="MonitoredStatusText" Style="{StaticResource Caption}"/>
+                    </StackPanel>
+                </DockPanel>
+                <Button x:Name="MonitoredAttachButton" DockPanel.Dock="Right" Content="Attach" Width="64" Padding="4"
+                        Margin="6,0,0,0" Click="MonitoredAttachButton_Click" IsEnabled="False"
+                        ToolTip="Watch this character, switch to another, or stop watching. Switching or detaching stops healing until both characters are attached."/>
+                <ComboBox x:Name="MonitoredPidBox" IsSynchronizedWithCurrentItem="False"
+                          DropDownOpened="PidCombo_DropDownOpened" SelectionChanged="MonitoredPidBox_SelectionChanged"
+                          ToolTip="The character whose party and status Cure Please watches. This client is not controlled."/>
+            </DockPanel>
 
-            <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="5" Orientation="Horizontal" Margin="0,8,0,0">
-                <Button x:Name="ImportButton" Content="Import legacy…" Width="100" Margin="0,0,8,0" Click="ImportButton_Click"
-                        ToolTip="Import a legacy XML file and save it immediately to the active profile, creating the default profile if needed."/>
-                <Button Content="Settings…" Width="80" Margin="0,0,8,0" Click="SettingsButton_Click"/>
+            <DockPanel Grid.Column="4">
+                <TextBlock DockPanel.Dock="Top" Text="Profile" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+                <ComboBox x:Name="ActiveProfileBox" IsEditable="True" IsReadOnly="True"
+                          IsSynchronizedWithCurrentItem="False" DropDownOpened="ActiveProfileBox_DropDownOpened"
+                          SelectionChanged="ActiveProfileBox_SelectionChanged"
+                          ToolTip="Pick a profile. It stays until your job or character changes, or for good when automatic switching is off (⋯ menu)."/>
+            </DockPanel>
+
+            <StackPanel Grid.Column="6" Orientation="Horizontal">
+                <Button x:Name="MoreButton" Content="⋯" FontSize="16" Width="38" Padding="0" Click="MoreButton_Click"
+                        ToolTip="Character info, profile switching, and import">
+                    <Button.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem x:Name="JobInfoItem" Header="Character info…" Click="JobInfoButton_Click" IsEnabled="False"
+                                      ToolTip="Live status, all jobs, spells, and abilities. Available while connected."/>
+                            <MenuItem x:Name="AutoSwitchBox" Header="Switch profile when my job or character changes"
+                                      IsCheckable="True" Checked="AutoSwitchBox_Toggled" Unchecked="AutoSwitchBox_Toggled"
+                                      ToolTip="Off: the profile you picked stays active, and the log mentions when another would match."/>
+                            <MenuItem x:Name="ImportButton" Header="Import settings from Cure Please 2…" Click="ImportButton_Click"
+                                      ToolTip="Import an old XML settings file and save it to the active profile."/>
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
+                <Button Content="⚙  Settings" Padding="12,0" Margin="8,0,0,0" Click="SettingsButton_Click"/>
+                <Button x:Name="StartButton" Content="Start" Width="140" MinHeight="46" Margin="10,0,0,0"
+                        Style="{DynamicResource PrimaryButtonStyle}" ToolTipService.ShowOnDisabled="True"
+                        Click="StartButton_Click" IsEnabled="False"/>
             </StackPanel>
-            <Button x:Name="StartButton" Grid.Row="0" Grid.RowSpan="3" Grid.Column="5"
-                    Content="Start" MinHeight="72" Margin="16,0,0,0" FontSize="16" FontWeight="SemiBold"
-                    Click="StartButton_Click" IsEnabled="False"/>
         </Grid>
 
-        <!-- Active profile + auto-switch preference (global, not per-profile) -->
-        <StackPanel Orientation="Horizontal" Grid.Row="1" Margin="0,0,0,4">
-            <TextBlock Text="Profile:" VerticalAlignment="Center" Foreground="Gray"/>
-            <ComboBox x:Name="ActiveProfileBox" Width="200" Margin="4,0,12,0"
-                      IsEditable="True" IsReadOnly="True" IsSynchronizedWithCurrentItem="False"
-                      DropDownOpened="ActiveProfileBox_DropDownOpened"
-                      SelectionChanged="ActiveProfileBox_SelectionChanged"
-                      ToolTip="Pick a profile manually. It sticks until a job/character change (or forever when auto-switch is off)."/>
-            <CheckBox x:Name="AutoSwitchBox" Content="Auto-switch on job/character change"
-                      VerticalAlignment="Center" Checked="AutoSwitchBox_Toggled" Unchecked="AutoSwitchBox_Toggled"
-                      ToolTip="Off = the manually picked profile stays active across job/character changes (a notice is logged instead)."/>
-        </StackPanel>
+        <!-- What is happening right now -->
+        <Border Grid.Row="1" Style="{StaticResource Panel}" Margin="0,12,0,10" Padding="14,9">
+            <DockPanel>
+                <StackPanel x:Name="AddonStatusPanel" DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0"
+                            Background="Transparent">
+                    <Ellipse x:Name="AddonStatusDot" Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="AddonStatusText" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                </StackPanel>
+                <TextBlock x:Name="StateText" FontSize="11" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                <TextBlock FontSize="14" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                    <Run x:Name="ActionRun" FontWeight="SemiBold"/><Run x:Name="ReasonRun" Foreground="{DynamicResource TextMutedBrush}"/>
+                </TextBlock>
+            </DockPanel>
+        </Border>
 
-        <!-- Player state: compact job line only — full status lives in Character Info -->
-        <StackPanel Orientation="Horizontal" Grid.Row="2" Margin="0,0,0,6">
-            <TextBlock x:Name="JobStatsText" Text="" FontFamily="Consolas" FontWeight="Bold"
-                       VerticalAlignment="Center"/>
-            <Button x:Name="JobInfoButton" Content="Character Info…" Padding="6,0" Margin="8,0,0,0"
-                    VerticalAlignment="Center" Click="JobInfoButton_Click" Visibility="Collapsed"
-                    ToolTip="Live status, all jobs, spells, and abilities"/>
-        </StackPanel>
+        <!-- Party/alliance list -->
+        <Border Grid.Row="2" Style="{StaticResource Panel}" Padding="1">
+            <Grid>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <ItemsControl x:Name="PartyList" Focusable="False"
+                                  ItemTemplate="{StaticResource PartyRowTemplate}">
+                        <ItemsControl.GroupStyle>
+                            <GroupStyle AlternationCount="4" ContainerStyle="{StaticResource PartyGroupStyle}"/>
+                        </ItemsControl.GroupStyle>
+                    </ItemsControl>
+                </ScrollViewer>
+                <TextBlock Text="Your party appears here once your healer is connected."
+                           HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasItems, ElementName=PartyList}" Value="False">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+        </Border>
 
-        <!-- Party/alliance list: slots 0-5 own party, 6-11 / 12-17 alliance parties -->
-        <DataGrid x:Name="PartyGrid" Grid.Row="3" AutoGenerateColumns="False" IsReadOnly="True"
-                  HeadersVisibility="Column" Margin="0,0,0,6" CanUserAddRows="False">
-            <DataGrid.RowStyle>
-                <Style TargetType="DataGridRow">
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsSelf}" Value="True">
-                            <Setter Property="FontWeight" Value="Bold"/>
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </DataGrid.RowStyle>
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="Pt" Binding="{Binding PartyDisplay}" Width="30"/>
-                <DataGridTextColumn Header="#" Binding="{Binding MemberNumber}" Width="30"/>
-                <DataGridTemplateColumn Header="On" Width="34">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                      HorizontalAlignment="Center" VerticalAlignment="Center"
-                                      ToolTip="Enable cures, buffs, debuff removal, and other supported actions for this character"/>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="120"/>
-                <DataGridTemplateColumn Header="HP" Width="135">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <Grid Margin="2,1">
-                                <ProgressBar Style="{StaticResource FlatBar}" Value="{Binding HPP, Mode=OneWay}"
-                                             Foreground="{Binding HPP, Converter={StaticResource BarBrush}}"/>
-                                <TextBlock Text="{Binding HpText}" HorizontalAlignment="Center"
-                                           VerticalAlignment="Center" FontSize="10" Foreground="#FF202020"/>
-                            </Grid>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="MP" Width="135">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <Grid Margin="2,1">
-                                <ProgressBar Style="{StaticResource FlatBar}" Value="{Binding MPP, Mode=OneWay}"
-                                             Foreground="{Binding MPP, Converter={StaticResource BarBrush}, ConverterParameter=mp}"/>
-                                <TextBlock Text="{Binding MpText}" HorizontalAlignment="Center"
-                                           VerticalAlignment="Center" FontSize="10" Foreground="#FF202020"/>
-                            </Grid>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-                <DataGridTextColumn Header="TP" Binding="{Binding CurrentTP}" Width="60"/>
-                <DataGridTextColumn Header="Job" Binding="{Binding JobDisplay}" Width="90"/>
-                <DataGridTextColumn Header="Buffs" Binding="{Binding BuffSummary}" Width="*"/>
-                <DataGridTemplateColumn Header="" Width="60">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <Button Content="Buffs…" Padding="6,0" Click="PlayerBuffsButton_Click"
-                                    ToolTip="{Binding BuffButtonTooltip}"/>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="" Width="64">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <Button Content="{Binding FollowLabel}" Padding="6,0" Click="FollowButton_Click"
-                                    IsEnabled="{Binding CanFollow}" ToolTip="{Binding FollowTooltip}"/>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-            </DataGrid.Columns>
-        </DataGrid>
-
-        <GridSplitter Grid.Row="4" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+        <GridSplitter Grid.Row="3" Height="10" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                       ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" ShowsPreview="True"
-                      Background="#FFE0E0E0" Cursor="SizeNS"
-                      ToolTip="Drag to resize the character grid and log"/>
+                      Background="Transparent" Cursor="SizeNS"
+                      ToolTip="Drag to resize the party list and activity log"/>
 
         <!-- Engine log -->
-        <TextBox x:Name="LogBox" Grid.Row="5" IsReadOnly="True" VerticalScrollBarVisibility="Auto"
-                 FontFamily="Consolas" FontSize="11" TextWrapping="NoWrap"/>
+        <Border Grid.Row="4" Style="{StaticResource Panel}" Padding="4,8,2,4">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="Activity" FontWeight="SemiBold" FontSize="12.5" Margin="8,0,0,4"/>
+                <TextBox x:Name="LogBox" IsReadOnly="True" VerticalScrollBarVisibility="Auto"
+                         HorizontalScrollBarVisibility="Auto" BorderThickness="0"
+                         FontFamily="Consolas" FontSize="11" TextWrapping="NoWrap"/>
+            </DockPanel>
+        </Border>
     </Grid>
 </UserControl>
