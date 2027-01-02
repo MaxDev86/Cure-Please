@@ -28,6 +28,7 @@ namespace CurePlease
         private string _jobDisplay;
         private string _buffSummary;
         private string _buffButtonTooltip;
+        private string _roles = string.Empty;
 
         public PartyRow(
             PartyMemberState m,
@@ -119,6 +120,22 @@ namespace CurePlease
         public string BuffSummary { get => _buffSummary; private set => Set(ref _buffSummary, value); }
         public string BuffButtonTooltip { get => _buffButtonTooltip; private set => Set(ref _buffButtonTooltip, value); }
 
+        /// <summary>What this character is chosen for (see <see cref="MemberMenu"/>); empty when nothing.</summary>
+        public string Roles
+        {
+            get => _roles;
+            set
+            {
+                if (Set(ref _roles, value))
+                {
+                    Raise(nameof(RolesSuffix));
+                }
+            }
+        }
+
+        /// <summary>The roles as shown after the job.</summary>
+        public string RolesSuffix => Roles.Length > 0 ? "  ·  " + Roles : string.Empty;
+
         public bool IsSelf
         {
             get => _isSelf;
@@ -203,6 +220,7 @@ namespace CurePlease
             JobDisplay = other.JobDisplay;
             BuffSummary = other.BuffSummary;
             BuffButtonTooltip = other.BuffButtonTooltip;
+            Roles = other.Roles;
 
             // Selections live outside the row and can be reset by a new attachment.
             Raise(nameof(IsSelected));

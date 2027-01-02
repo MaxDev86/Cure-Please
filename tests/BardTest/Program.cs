@@ -10114,6 +10114,100 @@ namespace BardTest
                         Check(!Row(5, "Archer", 1, job: 11, mp: 0).HasMp && Row(6, "Mage", 1, job: 4, mp: 0).HasMp,
                             "PROW6 a job without MP is told apart from a mage with no MP left");
 
+                        // --- MENU: per-member choices edit the same settings as the settings pages ---
+                        const byte whmJob = 3, rdmJob = 5, geoJob = 21;
+                        var menuSettings = new CurePleaseSettings();
+                        PartyRow healerRow = Row(1, "Healer", 10), menuTank = Row(2, "Tank", 20),
+                            menuAlly = Row(3, "Ally", 30), outsider = Row(4, "Outsider", 40, party: 1);
+                        string Roles(PartyRow row, byte job) => string.Join(",",
+                            MemberMenu.Items(row, menuSettings, job, false).Select(i => i.Role));
+                        Check(Roles(menuTank, rdmJob) == "HighPriority,Follow"
+                            && Roles(menuTank, geoJob) == "HighPriority,Follow,GeoTarget,EntrustTarget"
+                            && Roles(menuTank, whmJob) == "HighPriority,Follow,DevotionTarget",
+                            "MENU1 job choices appear only for a healer on that job");
+                        Check(Roles(healerRow, geoJob) == "HighPriority,GeoTarget" && Roles(healerRow, whmJob) == "HighPriority"
+                            && Roles(outsider, geoJob) == "HighPriority,Follow,GeoTarget" && Roles(outsider, whmJob) == "HighPriority,Follow",
+                            "MENU2 the healer cannot follow, Entrust, or Devote to itself, and other parties get no party-only choices");
+
+                        menuSettings.Priorities.HighPriorityMembers.Add(" tank ");
+                        menuSettings.Priorities.HighPriorityMembers.Add("Elsewhere");
+                        Check(MemberMenu.Has(menuSettings, MemberRole.HighPriority, menuTank)
+                            && !MemberMenu.Has(menuSettings, MemberRole.HighPriority, menuAlly), "MENU3 names match whatever their case");
+                        MemberMenu.Set(menuSettings, MemberRole.HighPriority, menuAlly, true);
+                        MemberMenu.Set(menuSettings, MemberRole.HighPriority, menuAlly, true);
+                        MemberMenu.Set(menuSettings, MemberRole.HighPriority, menuTank, false);
+                        Check(menuSettings.Priorities.HighPriorityMembers.SequenceEqual(new[] { "Elsewhere", "Ally" }),
+                            "MENU4 high priority can be several characters, without duplicates, and leaves the others alone");
+
+                        foreach (MemberRole role in new[] { MemberRole.Follow, MemberRole.GeoTarget, MemberRole.EntrustTarget, MemberRole.DevotionTarget })
+                        {
+                            MemberMenu.Set(menuSettings, role, menuTank, true);
+                            MemberMenu.Set(menuSettings, role, menuAlly, true);
+                            MemberMenu.Set(menuSettings, role, menuTank, false);
+                            Check(MemberMenu.Has(menuSettings, role, menuAlly) && !MemberMenu.Has(menuSettings, role, menuTank),
+                                "MENU5 " + role + " moves to the new character, and unticking another does not clear it");
+                        }
+
+                        Check(menuSettings.General.FollowTargetName == "Ally" && menuSettings.Geo.LuopanTarget == "Ally"
+                            && menuSettings.Geo.EntrustTarget == "Ally" && menuSettings.Whm.DevotionTarget == "Ally",
+                            "MENU6 each choice is written to the setting its module reads");
+                        Check(MemberMenu.Describe(menuAlly, menuSettings, geoJob) == "High priority · Geo · Entrust"
+                            && MemberMenu.Describe(menuAlly, menuSettings, whmJob) == "High priority · Devotion"
+                            && MemberMenu.Describe(menuTank, menuSettings, geoJob).Length == 0,
+                            "MENU7 the row names the roles that matter on the current job");
+                        MemberMenu.Set(menuSettings, MemberRole.GeoTarget, healerRow, true);
+                        Check(menuSettings.Geo.LuopanTarget == "<me>" && MemberMenu.Has(menuSettings, MemberRole.GeoTarget, healerRow),
+                            "MENU8 a Geo spell can be placed on the healer itself");
+                        string Header(PartyRow row, byte job, MemberRole role, bool offensive = false) =>
+                            MemberMenu.Items(row, menuSettings, job, offensive).First(i => i.Role == role).Header;
+                        bool saidOff = Header(menuTank, geoJob, MemberRole.EntrustTarget).Contains("off")
+                            && Header(menuTank, geoJob, MemberRole.GeoTarget).Contains("off")
+                            && Header(menuTank, whmJob, MemberRole.DevotionTarget).Contains("off");
+                        menuSettings.Geo.Enabled = menuSettings.Geo.LuopanEnabled = menuSettings.Geo.UseEntrust = true;
+                        menuSettings.Geo.EntrustSpell = "Indi-Fury";
+                        menuSettings.Geo.GeoSpell = "Geo-Fury";
+                        menuSettings.Whm.Enabled = menuSettings.Whm.UseDevotion = true;
+                        Check(saidOff && Header(menuTank, geoJob, MemberRole.EntrustTarget) == "Entrust target"
+                            && Header(menuTank, geoJob, MemberRole.GeoTarget) == "Geo spell target"
+                            && Header(menuTank, whmJob, MemberRole.DevotionTarget) == "Devotion target"
+                            && Header(menuTank, geoJob, MemberRole.GeoTarget, true).Contains("targets enemies"),
+                            "MENU9 the menu says when a choice is not used with the current settings");
+
+                        var spaced = new CurePleaseSettings();
+                        spaced.Priorities.HighPriorityMembers = new List<string> { " tank ", null, " ", "Tank", "Ally" };
+                        var spacedService = new SettingsService();
+                        spacedService.Adopt(spaced);
+                        var noNames = new CurePleaseSettings();
+                        noNames.Priorities.HighPriorityMembers = null;
+                        var noNamesService = new SettingsService();
+                        noNamesService.Adopt(noNames);
+                        Check(spacedService.Current.Priorities.HighPriorityMembers.SequenceEqual(new[] { "tank", "Ally" })
+                            && noNamesService.Current.Priorities.HighPriorityMembers.Count == 0,
+                            "MENU11 stored names are cleaned up before use, so healing and the menu agree");
+
+                        var spacedTargets = new CurePleaseSettings();
+                        spacedTargets.General.FollowTargetName = " Tank ";
+                        spacedTargets.Geo.LuopanTarget = " <me> ";
+                        spacedTargets.Geo.EntrustTarget = "Ally ";
+                        spacedTargets.Geo.EnmityPlayerName = " Tank";
+                        spacedTargets.Whm.DevotionTarget = null;
+                        var targetsService = new SettingsService();
+                        targetsService.Adopt(spacedTargets);
+                        CurePleaseSettings cleaned = targetsService.Current;
+                        var followedRow = new PartyRow(new PartyMemberState { Active = true, ServerId = 2, Name = "Tank", MainJob = 7 },
+                            "Healer", new PlayerBuffAssignments(), selections, cleaned.General.FollowTargetName, "", false);
+                        Check(followedRow.IsFollowTarget && MemberMenu.Has(cleaned, MemberRole.Follow, followedRow)
+                            && cleaned.Geo.LuopanTarget == "<me>" && cleaned.Geo.EntrustTarget == "Ally"
+                            && cleaned.Geo.EnmityPlayerName == "Tank" && cleaned.Whm.DevotionTarget == "",
+                            "MENU12 stored target names are cleaned up, so the row, its menu, and the healer agree");
+
+                        PartyRow rolesRow = Row(2, "Tank", 20), latestRow = Row(2, "Tank", 20);
+                        latestRow.Roles = "High priority";
+                        var rolesShown = new System.Collections.ObjectModel.ObservableCollection<PartyRow> { rolesRow };
+                        PartyRow.Merge(rolesShown, new[] { latestRow });
+                        Check(ReferenceEquals(rolesShown[0], rolesRow) && rolesRow.RolesSuffix.Contains("High priority"),
+                            "MENU10 roles are kept up to date on the row already shown");
+
                         // --- THEME: loads, and never decides how a grid behaves ---
                         var theme = new System.Windows.ResourceDictionary
                         {

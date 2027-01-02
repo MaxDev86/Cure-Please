@@ -56,7 +56,12 @@
         <!-- The party rows and their group headers share these column widths. -->
         <DataTemplate x:Key="PartyRowTemplate">
             <Border x:Name="RowBorder" Height="38" BorderThickness="0,0,0,1" Background="Transparent"
-                    BorderBrush="{DynamicResource BorderSubtleBrush}">
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    ContextMenuOpening="MemberRow_ContextMenuOpening">
+                <!-- Filled when it opens: the choices depend on the character and the healer's job. -->
+                <Border.ContextMenu>
+                    <ContextMenu/>
+                </Border.ContextMenu>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="34"/>
@@ -64,7 +69,7 @@
                         <ColumnDefinition Width="1.2*"/>
                         <ColumnDefinition Width="1*"/>
                         <ColumnDefinition Width="1.2*"/>
-                        <ColumnDefinition Width="128"/>
+                        <ColumnDefinition Width="160"/>
                     </Grid.ColumnDefinitions>
                     <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                               HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -81,8 +86,11 @@
                                 <TextBlock Text="Following"/>
                             </Border>
                         </StackPanel>
-                        <TextBlock Text="{Binding JobDisplay}" FontSize="10.5"
-                                   Foreground="{DynamicResource TextMutedBrush}"/>
+                        <TextBlock FontSize="10.5" TextTrimming="CharacterEllipsis" ToolTip="{Binding Roles}"
+                                   Foreground="{DynamicResource TextMutedBrush}">
+                            <Run Text="{Binding JobDisplay, Mode=OneWay}"/><Run
+                                Text="{Binding RolesSuffix, Mode=OneWay}" Foreground="{DynamicResource AccentPrimaryBrush}"/>
+                        </TextBlock>
                     </StackPanel>
                     <Grid Grid.Column="2" VerticalAlignment="Center" Margin="0,0,18,0">
                         <ProgressBar Style="{StaticResource FlatBar}" Value="{Binding HPP, Mode=OneWay}"
@@ -110,6 +118,9 @@
                         <Button Content="{Binding FollowLabel}" Style="{DynamicResource QuietButtonStyle}" Width="52"
                                 Click="FollowButton_Click" ToolTip="{Binding FollowTooltip}"
                                 Visibility="{Binding CanFollow, Converter={StaticResource VisibleWhenTrue}}"/>
+                        <Button Content="⋯" Style="{DynamicResource QuietButtonStyle}" Width="28"
+                                Click="MemberMenuButton_Click" AutomationProperties.Name="More choices"
+                                ToolTip="More choices for this character (or right-click the row)"/>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -140,7 +151,7 @@
                                         <ColumnDefinition Width="1.2*"/>
                                         <ColumnDefinition Width="1*"/>
                                         <ColumnDefinition Width="1.2*"/>
-                                        <ColumnDefinition Width="128"/>
+                                        <ColumnDefinition Width="160"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.ColumnSpan="2" Margin="12,0" Text="{Binding Name}"
                                                FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"

@@ -897,7 +897,9 @@ namespace CurePlease
             }
 
             string followTarget = _settings.Current.General.FollowTargetName ?? string.Empty;
-            PartyRow.Merge(_partyRows, BuildPartyRows(snapshot, _playerBuffs, _partySelections, followTarget));
+            List<PartyRow> rows = BuildPartyRows(snapshot, _playerBuffs, _partySelections, followTarget);
+            ShowRoles(rows);
+            PartyRow.Merge(_partyRows, rows);
         }
 
         private static List<PartyRow> BuildPartyRows(GameSnapshot snapshot, PlayerBuffAssignments assignments,
@@ -955,11 +957,14 @@ namespace CurePlease
         /// </summary>
         private void PlayerBuffsButton_Click(object sender, RoutedEventArgs e)
         {
-            if (!((sender as FrameworkElement)?.DataContext is PartyRow row))
+            if (ButtonRow(sender) is PartyRow row)
             {
-                return;
+                OpenBuffs(row);
             }
+        }
 
+        private void OpenBuffs(PartyRow row)
+        {
             if (row.IsSelf)
             {
                 try
@@ -1010,13 +1015,89 @@ namespace CurePlease
                 return;
             }
 
-            string current = _settings.Current.General.FollowTargetName;
-            bool clearing = current.Length > 0 && row.Name.Equals(current, StringComparison.OrdinalIgnoreCase);
+            SetRole(row, MemberRole.Follow, !MemberMenu.Has(_settings.Current, MemberRole.Follow, row));
+        }
+
+        // ----- member menu (right-click or "⋯" on a party row) -----
+
+        private void MemberRow_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+        {
+            var element = (FrameworkElement)sender;
+            if (!(element.DataContext is PartyRow row))
+            {
+                e.Handled = true;
+                return;
+            }
+
+            FillMemberMenu(element.ContextMenu, row);
+            element.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+        }
+
+        private void MemberMenuButton_Click(object sender, RoutedEventArgs e)
+        {
+            var button = (Button)sender;
+            DependencyObject parent = button;
+            while (parent != null && (parent as FrameworkElement)?.ContextMenu == null)
+            {
+                parent = System.Windows.Media.VisualTreeHelper.GetParent(parent);
+            }
+
+            if (!(parent is FrameworkElement element) || !(button.DataContext is PartyRow row))
+            {
+                return;
+            }
+
+            // The row's own menu, so right-clicking this button opens the same one.
+            FillMemberMenu(element.ContextMenu, row);
+            element.ContextMenu.PlacementTarget = button;
+            element.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            element.ContextMenu.IsOpen = true;
+        }
+
+        private void FillMemberMenu(ContextMenu menu, PartyRow row)
+        {
+            menu.Items.Clear();
+            menu.Items.Add(new MenuItem { Header = row.Name, IsEnabled = false, FontWeight = FontWeights.SemiBold });
+
+            string geoSpell = _settings.Current.Geo.GeoSpell;
+            bool geoTargetsEnemies = ((_state.FindSpell(geoSpell)?.ValidTargets ?? 0) & 32) != 0;
+            foreach (MemberMenuItem choice in MemberMenu.Items(row, _settings.Current, _lastMainJob, geoTargetsEnemies))
+            {
+                var item = new MenuItem
+                {
+                    Header = choice.Header,
+                    ToolTip = choice.ToolTip,
+                    IsCheckable = true,
+                    IsChecked = choice.IsChecked,
+                };
+                MemberRole role = choice.Role;
+                item.Click += (s, e) => SetRole(row, role, item.IsChecked);
+                menu.Items.Add(item);
+            }
+
+            menu.Items.Add(new Separator());
+            var buffs = new MenuItem { Header = "Choose buffs…", ToolTip = row.BuffButtonTooltip };
+            buffs.Click += (s, e) => OpenBuffs(row);
+            menu.Items.Add(buffs);
+        }
+
+        /// <summary>Gives or removes a member's role and saves it in the active profile.</summary>
+        private void SetRole(PartyRow row, MemberRole role, bool on)
+        {
             CurePleaseSettings updated = _settings.Current.DeepClone();
-            updated.General.FollowTargetName = clearing ? string.Empty : row.Name;
+            MemberMenu.Set(updated, role, row, on);
             _settings.Adopt(updated);
             PersistQuietly();
-            AppendLog(clearing ? "Follow target cleared" : "Follow target: " + row.Name);
+            ShowRoles(_partyRows);
+            AppendLog(MemberMenu.LogText(role, row, on));
+        }
+
+        private void ShowRoles(IEnumerable<PartyRow> rows)
+        {
+            foreach (PartyRow row in rows)
+            {
+                row.Roles = MemberMenu.Describe(row, _settings.Current, _lastMainJob);
+            }
         }
 
         /// <summary>Saves the active profile after a quick settings change; warns in the log on failure.</summary>

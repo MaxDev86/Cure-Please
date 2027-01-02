@@ -4,8 +4,6 @@ Planned work, roughly in priority order. Cross entries out (move to CHANGELOG.md
 when done. Nothing here is committed to a timeline.
 
 ## Main window redesign (next steps)
-- Member menu on each party row: high priority, follow, buffs, and the Entrust, Geo, and
-  Devotion targets.
 - Readable activity log with Actions / Problems / Everything filters; the log file keeps the
   full detail.
 - Simpler settings: everyday options first, the rest under "Advanced", sliders for HP values.
