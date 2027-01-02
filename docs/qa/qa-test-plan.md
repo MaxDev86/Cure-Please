@@ -26,7 +26,7 @@ Where a step quotes a log message, look under Everything in the activity log, or
 3. [MEM] On PL attach, the game client receives `lua load CurePlease3` — confirm the
    addon greeting in the FFXI chat log.
 4. [ENG] Press Start, then Pause: no new actions fire, but HP/buff displays keep
-   updating, the button turns amber and reads Resume, and the status bar and tab show
+   updating, the button turns orange and reads Resume, and the status bar and tab show
    Paused. Press Resume to resume actions. The shared button is disabled whenever
    either attachment is lost; detaching either character stops the engine.
 5. [MEM] Detach: addon receives `lua unload CurePlease3` (chat confirms unload),
@@ -50,9 +50,9 @@ Where a step quotes a log message, look under Everything in the activity log, or
 11. [UI] While running, the status bar names each action as it is sent ("Casting Cure V →
     Name", with HP% for cures and "emergency" when it applies), then its result for about four
     seconds, then "Watching the party". A cast cancelled by a detach must not stay there.
-12. [UI] Addon status at the right of the status bar: amber "Waiting for the addon" after
+12. [UI] Addon status at the right of the status bar: orange "Waiting for the addon" after
     attaching, then green "Addon connected". Unload the addon in game: after ten actions it
-    turns amber, "Addon not answering".
+    turns orange, "Addon not answering".
 13. [UI] Party list: groups for your party and each alliance party; the watched and followed
     characters are tagged; numbers match the game; jobs without MP show "–". Scroll an
     alliance list and hover a button while HP changes: no jump to the top, no flicker. Have
@@ -80,7 +80,7 @@ Where a step quotes a log message, look under Everything in the activity log, or
 20. [UI] Activity log: Actions shows one line per spell, ability, or item with the target's HP for
     cures, and when healing starts, stops, or pauses. Everything shows the full messages. Pick
     a view and restart the app: the same view is open.
-21. [UI] Move during a cast to interrupt it: the line turns amber in Actions, and Problems counts
+21. [UI] Move during a cast to interrupt it: the line turns orange in Actions, and Problems counts
     it as new until you open that view. Scroll up in any view: new lines do not pull you back
     down until you return to the bottom. Select lines and press Ctrl+C: they paste in order.
 
@@ -88,7 +88,7 @@ Where a step quotes a log message, look under Everything in the activity log, or
 
 1. [UI] With two+ clients logged in: the `+` button next to the tab adds a new
    instance tab. Attach each tab to a different character. Each header shows the name, job,
-   and status: green running, amber stopped/paused/waiting, red lost connection.
+   and status: green running, orange stopped/paused/waiting, red lost connection.
 2. [ENG] Each tab runs its own engine: start tab A only — only character A acts.
 3. [MEM] Both tabs share the single UDP listener; each addon talks to its own
    instance (verify per-tab addon load/unload chat messages on attach/detach).
