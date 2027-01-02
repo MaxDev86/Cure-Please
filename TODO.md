@@ -20,9 +20,9 @@ when done. Nothing here is committed to a timeline.
 
 ## Code health (from the 2026-11-18 review, docs/research/Claude-Sonnet5_5-Review-November18.md)
 - Enable nullable reference types incrementally (#nullable enable per folder).
-- Add a test project: engine scoring, settings migration, legacy importer are
-  testable as-is; abstract GameStateService/CastingService behind interfaces so
-  the engine can run without a game process.
+- Rework the unit tests to use xUnit or similar. `tests/BardTest` is one console program
+  of over 10,000 lines covering every module; split it by module into a real test project
+  that runs with `dotnet test`, keeping every existing check.
 - README: document the requireAdministrator requirement (memory access), the
   addon UDP protocol, and build steps.
 - Settings: surface corrupt-file loads in the UI (the .bad backup exists, the
@@ -36,4 +36,4 @@ when done. Nothing here is committed to a timeline.
 - Data catalogs (BuffCatalog, AbilityCatalog, ZoneNames) as embedded JSON.
 - Weapon skills / merits tabs in Character Info — deferred; needed for the
   EasyFarm rewrite, not for Cure-Please itself.
-- CI workflow (build + test) once tests exist.
+- CI workflow (build + test) once the tests run with `dotnet test`.
