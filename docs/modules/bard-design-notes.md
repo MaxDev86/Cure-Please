@@ -48,7 +48,7 @@ is out of scope (the player gears the character; the bot sings).
   follows the same packet-driven principle: 1.2 s after issuing a command and
   its configurable 4 s default after a completed song. It does not wait for a
   cast-bar idle state. Cure-Please retains its engine queue and a configurable
-  General grace period after every completed spell (default 0.4 s)
+  General grace period after every completed spell (default 2.6 s)
   instead of copying those fixed delays.
 - Exact local buff expiry timestamps come primarily from the client's 192-byte
   memory block: 32 u16 ids followed by 32 u32 timestamps on the 60 Hz Vana'diel

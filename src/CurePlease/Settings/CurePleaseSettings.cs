@@ -12,7 +12,7 @@ namespace CurePlease.Settings
     /// </summary>
     public sealed class CurePleaseSettings
     {
-        public const int CurrentVersion = 1;
+        public const int CurrentVersion = 2;
 
         public int Version { get; set; } = CurrentVersion;
 
@@ -40,8 +40,14 @@ namespace CurePlease.Settings
         /// <summary>Engine tick interval in milliseconds (legacy: 500).</summary>
         public int TickIntervalMs { get; set; } = 500;
 
+        /// <summary>
+        /// Default delay after a completed spell. The game refuses spells and job abilities
+        /// for about 2.5 seconds after a spell finishes, and a refusal costs longer than waiting.
+        /// </summary>
+        public const double DefaultCastGracePeriodSeconds = 2.6;
+
         /// <summary>Delay after any completed spell before the engine can choose its next action.</summary>
-        public double CastGracePeriodSeconds { get; set; } = 0.4;
+        public double CastGracePeriodSeconds { get; set; } = DefaultCastGracePeriodSeconds;
 
         /// <summary>Pause all actions (legacy pause button).</summary>
         public bool PauseActions { get; set; }

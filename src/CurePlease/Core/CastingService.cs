@@ -78,6 +78,8 @@ namespace CurePlease.Core
         private static readonly TimeSpan NoStartTimeout = TimeSpan.FromSeconds(4);
         private static readonly TimeSpan CompletionPacketAllowance = TimeSpan.FromSeconds(3);
         private static readonly TimeSpan FailureRecovery = TimeSpan.FromMilliseconds(2200);
+
+        /// <summary>Used only when the caller gives no delay. The engine passes General.CastGracePeriodSeconds.</summary>
         private static readonly TimeSpan SettleDelay = TimeSpan.FromMilliseconds(400);
 
         /// <summary>

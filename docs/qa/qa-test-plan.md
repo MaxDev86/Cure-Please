@@ -140,6 +140,10 @@ Open via "Character Info…" (visible only while attached).
   that zero disables it and that it defers Erase only when a direct PL cure is available.
 - [CFG] Healing's "Minor debuffs wait for cures" threshold defaults to 50%, accepts only
   0–100, persists after Save/Reload, and zero disables it.
+- [CFG] The grace period defaults to 2.6 seconds. A profile from before this change that
+  still has the old 0.4-second default loads as 2.6; any other value is kept. In game, cast
+  several spells in a row and confirm few or none are refused with "Unable to cast spells at
+  this time", and that Convert right after a spell goes off.
 
 ### 5b. White Mage
 - [UI] Only one Afflatus (Solace XOR Misery) selectable — picking one clears

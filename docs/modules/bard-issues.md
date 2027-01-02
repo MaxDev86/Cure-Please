@@ -166,7 +166,7 @@ Both [Nightingale](https://www.bg-wiki.com/ffxi/Nightingale) and [Troubadour](ht
 At default settings, the required eight-song sequence has approximately:
 
 - 2.5 seconds per job ability.
-- 0.4 seconds configured grace after each completed song.
+- 2.6 seconds configured grace after each completed song.
 - A 0.5-second default engine interval.
 - Actual casting and packet-processing time.
 

@@ -3950,7 +3950,7 @@ namespace BardTest
                 Check(numericSaved && normalized.Curaga.RequiredMembers == 1,
                     "EH3c Curaga member count is clamped on save");
                 Check(numericSaved && normalized.General.TickIntervalMs == 50 && normalized.General.FollowDistance == 1
-                      && normalized.General.CastGracePeriodSeconds == 0.4 && normalized.Addon.Port == 65535
+                      && normalized.General.CastGracePeriodSeconds == 2.6 && normalized.Addon.Port == 65535
                       && normalized.Addon.StaleSeconds == 1,
                     "EH3d engine, grace, and addon limits normalize safely");
                 Check(numericSaved && normalized.Cures.CurePercentage == 100 && normalized.Cures.PriorityCurePercentage == 100
@@ -9086,8 +9086,8 @@ namespace BardTest
             {
                 var settings = new CurePleaseSettings();
                 var model = new CurePlease.Settings.Pages.GeneralEditModel(settings);
-                Check(settings.General.CastGracePeriodSeconds == 0.4 && model.GracePeriodText == "0.4",
-                    "GP1 grace period defaults to 0.4 seconds");
+                Check(settings.General.CastGracePeriodSeconds == 2.6 && model.GracePeriodText == "2.6",
+                    "GP1 grace period defaults to 2.6 seconds");
                 Check(CurePlease.Settings.Pages.GeneralEditModel.TryParseGracePeriod(" 2.75 ", out double parsed)
                       && parsed == 2.75
                       && CurePlease.Settings.Pages.GeneralEditModel.TryParseGracePeriod("0", out parsed)
@@ -9119,7 +9119,7 @@ namespace BardTest
                 var invalid = new CurePleaseSettings();
                 invalid.General.CastGracePeriodSeconds = -5;
                 persistence.Adopt(invalid);
-                Check(persistence.Current.General.CastGracePeriodSeconds == 0.4,
+                Check(persistence.Current.General.CastGracePeriodSeconds == 2.6,
                     "GP7 invalid persisted values restore the default");
                 string legacyPath = System.IO.Path.Combine(dir, "legacy.json");
                 System.IO.File.WriteAllText(legacyPath, "{\"Version\":1,\"Bard\":{\"SongGracePeriodSeconds\":2.75}}");
@@ -9127,6 +9127,27 @@ namespace BardTest
                 Check(migrated.General.CastGracePeriodSeconds == 2.75
                       && !SettingsService.SerializeForComparison(migrated).Contains("SongGracePeriodSeconds"),
                     "GP7b legacy Bard value migrates to General and is not re-emitted");
+
+                string profilePath = System.IO.Path.Combine(dir, "profile.json");
+                double LoadGrace(string json)
+                {
+                    System.IO.File.WriteAllText(profilePath, json);
+                    return persistence.Load(profilePath).General.CastGracePeriodSeconds;
+                }
+
+                Check(LoadGrace("{\"Version\":1,\"General\":{\"CastGracePeriodSeconds\":0.4}}") == 2.6
+                      && persistence.Current.Version == 2,
+                    "GP7c the old 0.4-second default is raised when a version 1 profile loads");
+                Check(LoadGrace("{\"Version\":1,\"General\":{\"CastGracePeriodSeconds\":2.5}}") == 2.5
+                      && LoadGrace("{\"Version\":1,\"General\":{\"CastGracePeriodSeconds\":0}}") == 0,
+                    "GP7d a grace period the user chose is kept");
+                Check(LoadGrace("{\"Version\":2,\"General\":{\"CastGracePeriodSeconds\":0.4}}") == 0.4,
+                    "GP7e 0.4 seconds chosen after the upgrade is kept");
+                var chosen = new CurePleaseSettings();
+                chosen.General.CastGracePeriodSeconds = 0.4;
+                Check(persistence.Save(chosen, profilePath)
+                      && persistence.Load(profilePath).General.CastGracePeriodSeconds == 0.4,
+                    "GP7f a saved 0.4-second choice survives a reload");
                 System.IO.Directory.Delete(dir, true);
 
                 var service = new SettingsService();
@@ -10347,6 +10368,7 @@ namespace BardTest
                 movementState.NextSnapshot.Player.IsMoving = true;
                 var movementSettings = new SettingsService();
                 movementSettings.Current.General.TickIntervalMs = 50;
+                movementSettings.Current.General.CastGracePeriodSeconds = 0.4;
                 var movementCasting = new CastingService(movementState);
                 var movementEngine = new Engine(movementState, movementCasting, movementSettings);
                 var movementProbe = new StubModule();
