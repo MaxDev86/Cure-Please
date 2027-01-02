@@ -5,7 +5,7 @@
 
         <TextBlock Text="Debuff removal" FontWeight="Bold" FontSize="14"/>
         <TextBlock Text="Applies to any job with -na/Erase spells (WHM, SCH, RDM, or a suitable sub job). Checked debuffs are removed with the listed spell. Removal severity competes with cures by score, so Doom outranks a medium cure."
-                   TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
+                   TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
         <CheckBox Content="Enable debuff removal"
                   IsChecked="{Binding Settings.Debuffs.Enabled, UpdateSourceTrigger=PropertyChanged}"/>
         <CheckBox Content="Divine Caress before a removal — the cured target also gains immunity (WHM job ability)"
@@ -14,7 +14,7 @@
         <!-- Group removals -->
         <TextBlock Text="Group removals (AoE)" FontWeight="Bold" Margin="0,14,0,4"/>
         <TextBlock Text="When enough members share the same ailment, one cast clears them all. Yagrush provides free Divine Veil without Accession; otherwise the checked preps are tried in order. On SCH main, -na/Erase spells also need Addendum: White up (see the Scholar page). Divine Seal needs WHM main 50+ (the Divine Veil trait — /WHM is not enough) and shares its 10-minute recast with the critical-cure option on the Healing page."
-                   TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
+                   TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
         <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
             <TextBlock Text="Group when at least" VerticalAlignment="Center"/>
             <TextBox Text="{Binding Settings.Debuffs.GroupRemovalMinCount, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="6,0,6,0"/>
@@ -36,7 +36,7 @@
                       SelectedItem="{Binding Settings.Debuffs.WakeSleepSpell, UpdateSourceTrigger=PropertyChanged}"
                       Width="90" Margin="6,0,0,0"/>
             <TextBlock Text="(Sleep/Sleep2 — never used on the PL; a sleeping PL cannot cast)"
-                       Foreground="Gray" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                       Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="6,0,0,0"/>
         </StackPanel>
 
         <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
@@ -47,7 +47,7 @@
                       SelectedItem="{Binding Settings.Debuffs.PlSilenceItem, UpdateSourceTrigger=PropertyChanged}"
                       Width="120" Margin="6,0,0,0"/>
             <TextBlock Text="(only if in inventory; Mute can not be removed)"
-                       Foreground="Gray" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                       Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="6,0,0,0"/>
         </StackPanel>
 
         <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
@@ -58,20 +58,27 @@
                       SelectedItem="{Binding Settings.Debuffs.PlDoomItem, UpdateSourceTrigger=PropertyChanged}"
                       Width="120" Margin="6,0,0,0"/>
             <TextBlock Text="(only if in inventory; for when Cursna is not trusted)"
-                       Foreground="Gray" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                       Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="6,0,0,0"/>
         </StackPanel>
 
         <DataGrid ItemsSource="{Binding DebuffRemovals}" AutoGenerateColumns="False"
                   CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column"
                   Height="280" Margin="0,8,0,0">
             <DataGrid.Columns>
-                <DataGridCheckBoxColumn Header="Remove" Binding="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" Width="60"/>
+                <DataGridTemplateColumn Header="Remove" Width="60">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Debuff" Binding="{Binding DisplayName}" IsReadOnly="True" Width="*"/>
                 <DataGridTextColumn Header="Removal" Binding="{Binding Spell}" IsReadOnly="True" Width="*"/>
             </DataGrid.Columns>
         </DataGrid>
         <TextBlock Text="Zombie (ST20) requires WHM main: Afflatus Solace is applied automatically before Sacrifice. Sacrifice cannot target the PL or another party."
-                   TextWrapping="Wrap" Foreground="Gray" Margin="0,4,0,0"/>
+                   TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,4,0,0"/>
 
     </StackPanel>
 </UserControl>

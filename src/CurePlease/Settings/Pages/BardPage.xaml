@@ -9,7 +9,7 @@
             <CheckBox Content="Enable Bard support (main or sub job BRD)"
                       IsChecked="{Binding Settings.Enabled, UpdateSourceTrigger=PropertyChanged}"
                       FontWeight="Bold"/>
-            <Border Margin="0,8,0,0" Padding="8" BorderThickness="1" BorderBrush="DarkOrange" Background="#2D2A20">
+            <Border Margin="0,8,0,0" Padding="8" BorderThickness="1" BorderBrush="{DynamicResource StatusWarningBrush}" Background="#2D2A20">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -20,13 +20,13 @@
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
-                <TextBlock Text="{Binding MigrationWarning}" TextWrapping="Wrap" Foreground="Orange"/>
+                <TextBlock Text="{Binding MigrationWarning}" TextWrapping="Wrap" Foreground="{DynamicResource StatusWarningBrush}"/>
             </Border>
 
             <!-- Party rotation -->
             <TextBlock Text="Party song rotation" FontWeight="Bold" Margin="0,14,0,4"/>
             <TextBlock Text="Ordered base songs sung on yourself (AoE). Entries beyond available base slots are not cast; choose the separate Clarion Song below for the overflow slot."
-                       TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -46,7 +46,7 @@
             <!-- Dummy songs -->
             <TextBlock Text="Dummy songs" FontWeight="Bold" Margin="0,14,0,4"/>
             <TextBlock Text="Placeholder songs for instrument-granted slots. Your GearSwap lua must sing these WITHOUT the duration midcast set (equipping the multi-song instrument) — that is what guarantees real songs overwrite them."
-                       TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -66,13 +66,13 @@
                           ItemsSource="{Binding Source={x:Static local:BardEditModel.DummyPlacements}}" Width="100"
                           ToolTip="Middle starts with two real songs. First starts with dummies; a five-song rebuild needs five dummies and delays NiTro until the real-song pass."/>
                 <TextBlock Text="Middle = after the first two real songs; First = before everything."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="Gray"/>
+                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
             </StackPanel>
 
             <!-- Instruments -->
             <TextBlock Text="Owned instruments" FontWeight="Bold" Margin="0,14,0,4"/>
             <TextBlock Text="Declares the exact instruments GearSwap can use, setting song slots and Honor March / Aria of Passion access. Empty = currently equipped instrument only (no inventory scan). Loughnashade 119's Sortie-only Aria is not supported; use 119 II/III for Aria. Cure-Please never equips gear."
-                       TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -113,7 +113,7 @@
             <!-- Pianissimo -->
             <TextBlock Text="Pianissimo targets" FontWeight="Bold" Margin="0,14,0,4"/>
             <TextBlock Text="Single-target top-ups on named party members (needs buff visibility: monitored character or the addon)."
-                       TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
             <DataGrid ItemsSource="{Binding PianissimoTargets}" AutoGenerateColumns="False"
                       CanUserAddRows="True" CanUserDeleteRows="True" HeadersVisibility="Column" Height="90"
                       ToolTip="Use exact character names. Targets must be enabled in the party grid, in range, and visible through the monitored attachment or addon.">
@@ -128,7 +128,7 @@
             <!-- Enemy songs -->
             <TextBlock Text="Enemy debuff songs" FontWeight="Bold" Margin="0,14,0,4"/>
             <TextBlock Text="Kept on your battle target while engaged (Elegy, Nocturne, Threnody, Requiem, Lullaby). Tracked on a conservative timer — enemy debuffs are not readable."
-                       TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -150,19 +150,19 @@
                 <TextBox Text="{Binding Settings.BaseDurationSeconds, UpdateSourceTrigger=PropertyChanged}" Width="70"
                          ToolTip="Fallback for recipients without exact timers. Troubadour doubles all song estimates; Soul Voice affects duration only for Hymnus, Mazurka, and Scherzo."/>
                 <TextBlock Text="Fallback before Troubadour and eligible Soul Voice duration modifiers; exact PL expiry wins."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="Gray" TextWrapping="Wrap"/>
+                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="Refresh margin (s):" VerticalAlignment="Center" Width="170"/>
                 <TextBox Text="{Binding Settings.RefreshMarginSeconds, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
                 <TextBlock Text="Re-sing when exact or estimated remaining time drops below this."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="Gray"/>
+                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="Song range (yalms):" VerticalAlignment="Center" Width="170"/>
                 <TextBox Text="{Binding Settings.SongRangeYalms, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
                 <TextBlock Text="Members beyond this are not waited on (9.9 with Horn)."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="Gray"/>
+                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
             </StackPanel>
 
         </StackPanel>

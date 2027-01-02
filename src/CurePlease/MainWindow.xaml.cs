@@ -5,8 +5,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
 using CurePlease.Core;
 using CurePlease.Settings;
 
@@ -58,7 +56,7 @@ namespace CurePlease
             _addon.Error += OnAddonError;
 
             AddTab();
-            _addTab = new TabItem { Header = "+", ToolTip = "Open another FFXI instance" };
+            _addTab = new TabItem { Header = "＋", FontSize = 15, ToolTip = "Add another healer" };
             InstanceTabs.Items.Add(_addTab);
 
             Closing += OnClosing;
@@ -68,42 +66,23 @@ namespace CurePlease
 
         private void AddTab()
         {
-            string label = "Instance " + _nextTabNumber++;
+            string label = "Healer " + _nextTabNumber++;
             var view = new InstanceView(_addon, _globals, _pids);
 
-            var header = new StackPanel { Orientation = Orientation.Horizontal };
-            var headerText = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
-            header.Children.Add(headerText);
-            var tab = new TabItem { Header = header, Content = view };
-
             // Only the first instance is permanent; later tabs close themselves.
-            if (_views.Count > 0)
+            var header = new InstanceTabHeader(canClose: _views.Count > 0);
+            var tab = new TabItem { Header = header, Content = view };
+            header.CloseRequested += async () =>
             {
-                var close = new Button
+                try
                 {
-                    Content = "✕",
-                    FontSize = 10,
-                    Padding = new Thickness(4, 0, 4, 0),
-                    Margin = new Thickness(6, 0, 0, 0),
-                    Background = Brushes.Transparent,
-                    BorderThickness = new Thickness(0),
-                    Cursor = Cursors.Hand,
-                    ToolTip = "Detach and close this instance",
-                };
-                close.Click += async (s, e) =>
+                    await CloseTabAsync(tab);
+                }
+                catch (Exception ex)
                 {
-                    e.Handled = true;
-                    try
-                    {
-                        await CloseTabAsync(tab);
-                    }
-                    catch (Exception ex)
-                    {
-                        Serilog.Log.Warning(ex, "Close tab request failed");
-                    }
-                };
-                header.Children.Add(close);
-            }
+                    Serilog.Log.Warning(ex, "Close tab request failed");
+                }
+            };
 
             view.TitleChanged += title =>
             {
@@ -112,13 +91,22 @@ namespace CurePlease
                     Title = title;
                 }
             };
-            view.CharacterChanged += name => headerText.Text = name ?? label;
+            void UpdateHeader()
+            {
+                header.Update(view.CharacterName ?? label, view.JobText, view.Status);
+                UpdatePauseAllButton();
+            }
+
+            view.CharacterChanged += name => UpdateHeader();
+            view.StatusChanged += UpdateHeader;
             view.ProfileChanged += CheckProfileCollisions;
 
             lock (_views)
             {
                 _views.Add(view);
             }
+
+            UpdateHeader();
 
             int insertAt = _addTab != null ? InstanceTabs.Items.IndexOf(_addTab) : InstanceTabs.Items.Count;
             InstanceTabs.Items.Insert(insertAt, tab);
@@ -138,6 +126,24 @@ namespace CurePlease
 
             view.SharedAddonPort = _addonPort;
             CheckProfileCollisions();
+        }
+
+        /// <summary>"Pause all" appears once there are two healers and is enabled while any is acting.</summary>
+        private void UpdatePauseAllButton()
+        {
+            InstanceView[] views = SnapshotViews();
+            PauseAllButton.Visibility = views.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+            PauseAllButton.IsEnabled = views.Any(v => v.IsActing);
+        }
+
+        private void PauseAllButton_Click(object sender, RoutedEventArgs e)
+        {
+            foreach (InstanceView view in SnapshotViews())
+            {
+                view.PauseActions();
+            }
+
+            UpdatePauseAllButton();
         }
 
         private async Task CloseTabAsync(TabItem tab)
@@ -169,6 +175,8 @@ namespace CurePlease
             {
                 _switching = false;
             }
+
+            UpdatePauseAllButton();
 
             if (InstanceTabs.SelectedItem is TabItem selected && selected.Content is InstanceView selectedView)
             {

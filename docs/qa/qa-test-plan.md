@@ -11,21 +11,24 @@ client, **[ENG]** engine behavior while Started, **[CFG]** settings persistence.
 
 ## Part 1 — Launch, Attach, Detach
 
-1. [UI] Launch CurePlease3 with no game running. Expect: one instance tab, PL and
-   Monitored dropdowns empty or showing nothing attachable, status "Detached",
-   Start/Pause/Resume disabled, Character Info hidden.
-2. [MEM] With one client logged in: open the PL dropdown — the character name/PID
+1. [UI] Launch CurePlease3 with no game running. Expect: one tab named
+   "Healer 1 · Not connected" with a grey dot, Healer and Watching dropdowns empty or
+   showing nothing attachable, status bar "NOT CONNECTED — Choose your healer and press
+   Attach", Start disabled, "Character info…" greyed out in the "⋯" menu. Every window,
+   including its title bar on Windows 11, is dark.
+2. [MEM] With one client logged in: open the Healer dropdown — the character name/PID
    appears. Attach. Expect: status "Connected", title bar becomes
-   `CurePlease3 - <name> <MAIN><lvl>/<SUB><lvl>`, Character Info button appears, and
-   Start remains disabled. Attach the monitored character too; once both are attached
+   `CurePlease3 - <name> <MAIN><lvl>/<SUB><lvl>`, "Character info…" in the "⋯" menu becomes
+   available, the status bar says to choose the character to watch, and Start remains disabled. Attach the monitored character too; once both are attached
    and the PL is Connected, the shared Start/Pause/Resume button becomes enabled.
 3. [MEM] On PL attach, the game client receives `lua load CurePlease3` — confirm the
    addon greeting in the FFXI chat log.
 4. [ENG] Press Start, then Pause: no new actions fire, but HP/buff displays keep
-   updating. Press Resume to resume actions. The shared button is disabled whenever
+   updating, the button turns amber and reads Resume, and the status bar and tab show
+   Paused. Press Resume to resume actions. The shared button is disabled whenever
    either attachment is lost; detaching either character stops the engine.
 5. [MEM] Detach: addon receives `lua unload CurePlease3` (chat confirms unload),
-   title resets to `CurePlease3`, Start/Pause disabled, Character Info hidden.
+   title resets to `CurePlease3`, Start/Pause disabled, "Character info…" greyed out.
 6. [MEM] Close the app while attached: the addon is unloaded on the way out
    (no orphan addon left loaded).
 7. [MEM] Kill the game process while attached (or log out): app transitions to
@@ -42,25 +45,41 @@ client, **[ENG]** engine behavior while Started, **[CFG]** settings persistence.
     produce acknowledgments: the ten-action degraded-delivery warning must not appear.
     A missing action packet must still remain unresolved rather than being treated as a
     success merely because an acknowledgment arrived.
+11. [UI] While running, the status bar names each action as it is sent ("Casting Cure V →
+    Name", with HP% for cures and "emergency" when it applies), then its result for about four
+    seconds, then "Watching the party". A cast cancelled by a detach must not stay there.
+12. [UI] Addon status at the right of the status bar: amber "Waiting for the addon" after
+    attaching, then green "Addon connected". Unload the addon in game: after ten actions it
+    turns amber, "Addon not answering".
+13. [UI] Party list: groups for your party and each alliance party; the watched and followed
+    characters are tagged; numbers match the game; jobs without MP show "–". Scroll an
+    alliance list and hover a button while HP changes: no jump to the top, no flicker. Have
+    someone join, leave, and change party.
+14. [UI] Untick a character: their row dims, they receive no cures or buffs, and they stay
+    unticked as the list updates and after zoning. Detaching resets it.
 
 ## Part 2 — Multi-Instance (tabs)
 
 1. [UI] With two+ clients logged in: the `+` button next to the tab adds a new
-   instance tab. Attach each tab to a different character.
+   instance tab. Attach each tab to a different character. Each header shows the name, job,
+   and status: green running, amber stopped/paused/waiting, red lost connection.
 2. [ENG] Each tab runs its own engine: start tab A only — only character A acts.
 3. [MEM] Both tabs share the single UDP listener; each addon talks to its own
    instance (verify per-tab addon load/unload chat messages on attach/detach).
-4. [UI] Closing a tab via its `X` detaches that instance only; the first tab has
-   no `X` while it is the only tab.
+4. [UI] Closing a tab via its `✕` detaches that instance only; the first tab has
+   no `✕`.
 5. [CFG] Attach two tabs to characters whose job combos map to the same profile
    name — the profile-collision warning appears in the log.
 6. [MEM] The same PID cannot be attached in two tabs (PID registry blocks it).
 7. [ENG] Start both tabs with different profiles — each follows its own settings
    (e.g. different cure thresholds visible in the log).
+8. [ENG] "Pause all" is hidden with one tab. With two running healers it pauses both, then
+   greys out; each is resumed from its own tab. Repeat while one healer is zoning: it must
+   still be paused after zoning in.
 
 ## Part 3 — Character Info Window
 
-Open via "Character Info…" (visible only while attached).
+Open via "⋯" → "Character info…" (available only while connected).
 
 ### 3a. Status tab (live, refreshes ~2/sec)
 
@@ -410,8 +429,8 @@ Setup: party with at least one damaged member; PL attached and started.
 
 ## Part 7 — Follow & Misc
 
-1. [ENG] Follow: right-click a party member → "Follow this player"; PL trails at
-   the configured distance, recovers from obstacles; "Stop following" releases.
+1. [ENG] Follow: press Follow beside a party member; they are tagged "Following" and the PL
+   trails at the configured distance, recovers from obstacles; Stop releases.
 2. [UI] Main window title shows `CurePlease3 - <name> <job>` per active tab.
 3. [CFG] Version reads 3.0.0.
 4. [UI] Logs are written to `<exe folder>\logs\` (not AppData).
@@ -422,7 +441,8 @@ Setup: party with at least one damaged member; PL attached and started.
    no missed recasts.
 2. Attach → detach → reattach 20× across tabs: no leaked handles, addon state
    consistent.
-3. All settings pages: open/close 10× — no exceptions; SettingsWindow
+3. All settings pages: change a cure's "Min HP loss" and a buff's "Min" value in their
+   tables and save; both are kept after reopening. Open/close 10× — no exceptions; SettingsWindow
    NullReference regression (fixed earlier) stays fixed.
 4. Character Info window: open/close repeatedly while zoning — no stale-data
    exceptions.

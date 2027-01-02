@@ -9,24 +9,24 @@
                       FontWeight="Bold"
                       ToolTip="Turn all healing on or off. The individual cure tiers and Curaga option remain preserved."/>
             <TextBlock Text="Sleep-wake removal is controlled separately on the Debuff Removal page."
-                       TextWrapping="Wrap" Foreground="Gray" Margin="0,4,0,12"/>
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,4,0,12"/>
 
             <!-- Cures -->
             <TextBlock Text="Cures" FontWeight="Bold" FontSize="14"/>
             <TextBlock Text="Applies to any job with cure spells (WHM, RDM, SCH, PLD, or a healing sub job). A member becomes a cure candidate when their HP drops to the threshold; the tier is picked from the HP they're missing."
-                       TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
             <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                <TextBlock Text="Party members at/below HP%:" VerticalAlignment="Center" Width="200"/>
+                <TextBlock Text="Party members at/below HP%:" VerticalAlignment="Center" Width="215"/>
                 <TextBox Text="{Binding Settings.Cures.CurePercentage, UpdateSourceTrigger=PropertyChanged}" Width="50"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                <TextBlock Text="High-priority members at/below HP%:" VerticalAlignment="Center" Width="200"/>
+                <TextBlock Text="High-priority members at/below HP%:" VerticalAlignment="Center" Width="215"/>
                 <TextBox Text="{Binding Settings.Cures.PriorityCurePercentage, UpdateSourceTrigger=PropertyChanged}" Width="50"/>
                 <TextBlock Text="High-priority list is on the Priorities page."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="Gray"/>
+                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                <TextBlock Text="Monitored character at/below HP%:" VerticalAlignment="Center" Width="200"/>
+                <TextBlock Text="Monitored character at/below HP%:" VerticalAlignment="Center" Width="215"/>
                 <TextBox Text="{Binding Settings.Cures.MonitoredCurePercentage, UpdateSourceTrigger=PropertyChanged}" Width="50"/>
             </StackPanel>
             <DataGrid ItemsSource="{Binding CureTiers}" AutoGenerateColumns="False" IsReadOnly="False"
@@ -34,7 +34,14 @@
                       Height="150" Margin="0,8,0,0">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Tier" Binding="{Binding TierName}" IsReadOnly="True" Width="90"/>
-                    <DataGridCheckBoxColumn Header="Enabled" Binding="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
+                    <DataGridTemplateColumn Header="Enabled" Width="70">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <CheckBox IsChecked="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                     <DataGridTextColumn Binding="{Binding MinimumHpLoss, UpdateSourceTrigger=PropertyChanged}" Width="*">
                         <DataGridTextColumn.Header>
                             <TextBlock Text="Min HP loss" ToolTip="The highest enabled tier whose threshold is met wins. Below every enabled threshold, no cure is offered."/>
@@ -62,36 +69,36 @@
                           ToolTip="Skipped at or below the emergency-HP threshold so the critical cure is not delayed. Set this above the emergency threshold to use Divine Seal before less severe cures."/>
                 <TextBox Text="{Binding Settings.Cures.DivineSealHpBelowPercent, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="6,0,0,0"/>
                 <TextBlock Text="(WHM 15 — works from a sub job; the cure is doubled. Shares a 10-minute recast with group removals)"
-                           Foreground="Gray" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap"/>
+                           Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="Emergency cures at or below HP%:" VerticalAlignment="Center"/>
                 <TextBox Text="{Binding Settings.Cures.IntentEmergencyHpPercent, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="6,0,0,0"/>
                 <TextBlock Text="outrank all non-emergency actions and may consume a claimed Accession/Perpetuance"
-                           Foreground="Gray" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap"/>
+                           Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="Defer Erase when PL needs a cure at/below HP%:" VerticalAlignment="Center"/>
                 <TextBox Text="{Binding Settings.Cures.PlSafetyHpPercent, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="6,0,0,0"/>
                 <TextBlock Text="applies only when a direct PL cure is available; other removals continue (0 disables)"
-                           Foreground="Gray" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap"/>
+                           Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="Minor debuffs wait for cures at or below HP%:" VerticalAlignment="Center"/>
                 <TextBox Text="{Binding Settings.Cures.SeriousHpPercent, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="6,0,0,0"
                          ToolTip="Doom, Petrification, Paralysis, Silence, Zombie and sleep wakes never wait."/>
                 <TextBlock Text="Poison, Blind, Erase effects and similar wait while such a cure is castable (0 disables)"
-                           Foreground="Gray" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap"/>
+                           Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap"/>
             </StackPanel>
 
             <!-- Curaga -->
             <TextBlock Text="Curaga" FontWeight="Bold" FontSize="14" Margin="0,18,0,0"/>
             <TextBlock Text="AoE cure fired when enough members are below the threshold at once."
-                       TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
             <CheckBox Content="Enable Curaga"
                       IsChecked="{Binding Settings.Curaga.Enabled, UpdateSourceTrigger=PropertyChanged}"/>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                <TextBlock Text="Members at/below HP%:" VerticalAlignment="Center" Width="200"/>
+                <TextBlock Text="Members at/below HP%:" VerticalAlignment="Center" Width="215"/>
                 <TextBox Text="{Binding Settings.Curaga.CurePercentage, UpdateSourceTrigger=PropertyChanged}" Width="50"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
@@ -112,7 +119,14 @@
                       Height="130" Margin="0,8,0,0">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Tier" Binding="{Binding TierName}" IsReadOnly="True" Width="90"/>
-                    <DataGridCheckBoxColumn Header="Enabled" Binding="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
+                    <DataGridTemplateColumn Header="Enabled" Width="70">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <CheckBox IsChecked="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                     <DataGridTextColumn Binding="{Binding MinimumHpLoss, UpdateSourceTrigger=PropertyChanged}" Width="*">
                         <DataGridTextColumn.Header>
                             <TextBlock Text="Min HP loss" ToolTip="The highest enabled tier whose threshold is met wins. Below every enabled threshold, no Curaga tier is offered."/>

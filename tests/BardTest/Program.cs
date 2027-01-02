@@ -2339,6 +2339,45 @@ namespace BardTest
                 }
             }
 
+            // --- STATUS: the status bar and tab wording ---
+            {
+                HealerStatus Status(ConnectionState connection = ConnectionState.Connected, bool healer = true,
+                    bool watched = true, bool running = true, bool user = false, bool zone = false, bool death = false) =>
+                    HealerStatus.Describe(connection, healer, watched, running, user, zone, death);
+
+                Check(Status().Level == StatusLevel.Good && Status().Label == "Running",
+                    "STATUS1 a running healer is green");
+                Check(Status(running: false).Label == "Stopped" && Status(user: true).Label == "Paused"
+                    && Status(zone: true).Message.Contains("zones") && Status(death: true).Message.Contains("knocked out")
+                    && Status(user: true).Level == StatusLevel.Waiting,
+                    "STATUS2 stopped and each kind of pause are amber and say why");
+                Check(Status(ConnectionState.Lost).Level == StatusLevel.Problem
+                    && Status(ConnectionState.Lost, running: false, user: true).Level == StatusLevel.Problem,
+                    "STATUS3 a lost connection is red whatever else is going on");
+                Check(Status(ConnectionState.Detached, healer: false, watched: false, running: false).Level == StatusLevel.Idle
+                    && Status(watched: false, running: false).Message.Contains("watch"),
+                    "STATUS4 an unfinished setup says what to do next");
+                Check(Status(ConnectionState.AttachedNotLoggedIn).Label == "Waiting"
+                    && Status(ConnectionState.AttachedNotLoggedIn, user: true).Label == "Paused",
+                    "STATUS5 zoning shows as waiting, but a paused healer still reads as paused");
+
+                var cure = new ActionCandidate
+                {
+                    Category = ActionCategory.Cure, ActionName = "Cure V", TargetName = "Ally", IsEmergency = true,
+                    Description = "Cure V -> Ally (23% HP, ~900 missing)",
+                };
+                Check(ActionText.Started(cure) == "Casting Cure V \u2192 Ally"
+                    && ActionText.Reason(cure) == "23% HP, emergency",
+                    "STATUS6 a cure names its target and the reason");
+                var ability = new ActionCandidate
+                {
+                    Category = ActionCategory.JobAbility, IsJobAbility = true, ActionName = "Light Arts",
+                    TargetName = "<me>", Description = "Light Arts (sch JA)",
+                };
+                Check(ActionText.Started(ability) == "Using Light Arts" && ActionText.Reason(ability).Length == 0,
+                    "STATUS7 abilities read naturally, without placeholders or internal notes");
+            }
+
             // --- S24: engine incapacitation gates ---
             {
                 var state = new FakeState();
@@ -2350,6 +2389,16 @@ namespace BardTest
 
                 var executed = new System.Threading.ManualResetEventSlim(false);
                 engine.ActionExecuted += _ => executed.Set();
+                string started = null;
+                int commandsWhenStarted = -1;
+                engine.ActionStarted += action =>
+                {
+                    if (started == null)
+                    {
+                        started = action.ActionName;
+                        commandsWhenStarted = state.SentCommands.Count;
+                    }
+                };
                 service.Current.General.TickIntervalMs = 50;
 
                 // Silenced: even emergency spells are blocked; recovery items and JAs remain eligible.
@@ -2371,6 +2420,8 @@ namespace BardTest
                 };
                 Check(SpinUntil(() => state.SentCommands.Any(c => c.StartsWith("/item \"Remedy\"", StringComparison.Ordinal)), 2000),
                     "S24b1 silence recovery item remains eligible while emergency spells are blocked");
+                Check(started == "Remedy" && commandsWhenStarted == 0,
+                    "S24b2 an action is announced just before its command is sent, and a blocked one never is");
 
                 executed.Reset();
                 stub.ToOffer = new List<ActionCandidate>
@@ -9868,8 +9919,8 @@ namespace BardTest
                         object RowValue(object row, string property) =>
                             row.GetType().GetProperty(property).GetValue(row);
                         Check(rows.Count == 3 && (string)RowValue(rows[0], "Name") == "Alternate"
-                            && (string)RowValue(rows[0], "PartyDisplay") == "PL"
-                            && (string)RowValue(rows[0], "MemberNumber") == "—",
+                            && (string)RowValue(rows[0], "GroupName") == "YOUR HEALER"
+                            && (string)RowValue(rows[1], "GroupName") == "WATCHED PARTY",
                             "UI3 monitored-party view prepends a separately labelled PL row");
                         Check((bool)RowValue(rows[0], "IsSelf") && !(bool)RowValue(rows[0], "CanFollow")
                             && (string)RowValue(rows[0], "JobDisplay") == "WHM99/SCH49"
@@ -9887,8 +9938,60 @@ namespace BardTest
                         rows = ((System.Collections.IEnumerable)buildRows.Invoke(null, rowArgs))
                             .Cast<object>().ToList();
                         object selfRow = rows.Single(row => (string)RowValue(row, "Name") == "Alternate");
-                        Check(rows.Count == 3 && (string)RowValue(selfRow, "PartyDisplay") == "P1",
+                        Check(rows.Count == 3 && (string)RowValue(selfRow, "GroupName") == "WATCHED PARTY",
                             "UI6 PL already in the monitored party is not duplicated or relabelled");
+
+                        // --- PROW: the party list updates in place ---
+                        var selections = new PartyMemberSelections();
+                        PartyRow Row(uint id, string name, uint hp, byte party = 0, byte job = 3, uint mp = 100) =>
+                            new PartyRow(new PartyMemberState
+                            {
+                                Active = true, ServerId = id, Name = name, CurrentHP = hp, CurrentHPP = 50,
+                                CurrentMP = mp, PartyIndex = party, MainJob = job, MainJobLevel = 99,
+                            }, "Healer", new PlayerBuffAssignments(), selections, "Ally", "Tank", false);
+                        var shown = new System.Collections.ObjectModel.ObservableCollection<PartyRow>();
+                        PartyRow.Merge(shown, new[] { Row(1, "Healer", 10), Row(2, "Tank", 20), Row(3, "Ally", 30) });
+                        PartyRow tankRow = shown[1];
+                        int listChanges = 0;
+                        var changedProperties = new List<string>();
+                        shown.CollectionChanged += (s, e) => listChanges++;
+                        tankRow.PropertyChanged += (s, e) => changedProperties.Add(e.PropertyName);
+                        PartyRow.Merge(shown, new[] { Row(1, "Healer", 10), Row(2, "Tank", 1250), Row(3, "Ally", 30) });
+                        Check(listChanges == 0 && ReferenceEquals(shown[1], tankRow)
+                            && tankRow.HpText == 1250.ToString("N0")
+                            && changedProperties.Contains("HpText") && !changedProperties.Contains("JobDisplay"),
+                            "PROW1 a new snapshot updates the row on screen instead of replacing it");
+                        Check(shown[0].IsSelf && !shown[0].CanFollow && tankRow.IsWatched && shown[2].IsFollowTarget
+                            && shown[2].FollowLabel == "Stop",
+                            "PROW2 healer, watched, and followed characters are marked");
+
+                        PartyRow.Merge(shown, new[] { Row(3, "Ally", 30), Row(4, "New", 40), Row(2, "Tank", 20) });
+                        Check(shown.Select(x => x.Name).SequenceEqual(new[] { "Ally", "New", "Tank" })
+                            && ReferenceEquals(shown[2], tankRow),
+                            "PROW3 joining, leaving, and reordering keep the remaining rows");
+                        PartyRow.Merge(shown, new[] { Row(2, "Tank", 20, party: 1) });
+                        Check(shown.Count == 1 && shown[0].GroupName == "ALLIANCE PARTY 2"
+                            && !ReferenceEquals(shown[0], tankRow),
+                            "PROW4 a character who changes party moves to the other group");
+                        shown[0].IsSelected = false;
+                        PartyRow.Merge(shown, new[] { Row(2, "Tank", 21, party: 1) });
+                        Check(!shown[0].IsSelected && !selections.IsEnabled("Tank"),
+                            "PROW5 an unticked character stays unticked after the next snapshot");
+                        Check(!Row(5, "Archer", 1, job: 11, mp: 0).HasMp && Row(6, "Mage", 1, job: 4, mp: 0).HasMp,
+                            "PROW6 a job without MP is told apart from a mage with no MP left");
+
+                        // --- THEME: loads, and never decides how a grid behaves ---
+                        var theme = new System.Windows.ResourceDictionary
+                        {
+                            Source = new Uri("pack://application:,,,/CurePlease;component/Themes/DarkTheme.xaml"),
+                        };
+                        var gridStyle = (System.Windows.Style)theme[typeof(System.Windows.Controls.DataGrid)];
+                        var editableGrid = new System.Windows.Controls.DataGrid { Style = gridStyle };
+                        Check(!editableGrid.IsReadOnly && editableGrid.AutoGenerateColumns && editableGrid.CanUserAddRows,
+                            "THEME1 the theme leaves grids editable, so cure amounts and buff minutes can be changed");
+                        Check(Enum.GetValues(typeof(StatusLevel)).Cast<StatusLevel>()
+                            .All(level => theme[HealerStatus.LevelBrushKey(level)] is System.Windows.Media.Brush),
+                            "THEME2 every status level has a color");
 
                         var converter = new PercentBarBrushConverter();
                         object invalid = converter.Convert("not-a-number", typeof(System.Windows.Media.Brush), null,

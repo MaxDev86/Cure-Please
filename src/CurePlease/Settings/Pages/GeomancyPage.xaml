@@ -13,7 +13,7 @@
             <!-- Indicolure -->
             <TextBlock Text="Indicolure (aura on yourself)" FontWeight="Bold" Margin="0,14,0,4"/>
             <TextBlock Text="Presence-tracked via the Colure Active buff — re-cast immediately when it drops, never on a timer. Leave the spell empty for no Indi upkeep."
-                       TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
             <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                 <TextBlock Text="Indi spell:" VerticalAlignment="Center" Width="170"/>
                 <ComboBox SelectedItem="{Binding IndiSpell, UpdateSourceTrigger=PropertyChanged}"
@@ -26,7 +26,7 @@
             <!-- Luopan -->
             <TextBlock Text="Luopan" FontWeight="Bold" Margin="0,14,0,4"/>
             <TextBlock Text="Placed on the target below and re-cast when it dies or is reclaimed. A luopan is your pet, so its HP and position are always readable."
-                       TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
             <CheckBox Content="Place and manage a luopan"
                       IsChecked="{Binding LuopanEnabled, UpdateSourceTrigger=PropertyChanged}"/>
             <CheckBox Content="Only place the luopan while engaged"
@@ -41,14 +41,14 @@
                 <TextBlock Text="Center beneficial luopan on:" VerticalAlignment="Center" Width="170"/>
                 <TextBox Text="{Binding LuopanTarget, UpdateSourceTrigger=PropertyChanged}" Width="160"/>
                 <TextBlock Text="Blank = monitored character, else yourself."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="Gray"/>
+                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="Engaged enemy name:" VerticalAlignment="Center" Width="170"/>
                 <TextBox Text="{Binding EngagedTargetName, UpdateSourceTrigger=PropertyChanged}"
                          Width="160" AcceptsReturn="True" MinHeight="22" VerticalContentAlignment="Top"/>
                 <TextBlock Text="Engagement check + offensive luopan target (the engaged one is used). Separate multiple enemies with ; , or a new line — blank = monitored/local engagement."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="Gray" TextWrapping="Wrap" MaxWidth="380"/>
+                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" MaxWidth="380"/>
             </StackPanel>
 
             <!-- Luopan management -->
@@ -67,7 +67,7 @@
             <!-- Entrust -->
             <TextBlock Text="Entrust" FontWeight="Bold" Margin="0,14,0,4"/>
             <TextBlock Text="Entrust makes the next Indicolure single-target on the chosen character; it fires exactly once per Entrust."
-                       TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
             <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                 <CheckBox Content="Use Entrust with Indi spell:"
                           IsChecked="{Binding UseEntrust, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center"/>
@@ -79,13 +79,13 @@
                 <TextBlock Text="Entrust target:" VerticalAlignment="Center" Width="170"/>
                 <TextBox Text="{Binding EntrustTarget, UpdateSourceTrigger=PropertyChanged}" Width="160"/>
                 <TextBlock Text="Blank = monitored character."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="Gray"/>
+                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
             </StackPanel>
 
             <!-- Enmity assist -->
             <TextBlock Text="Enmity for offensive luopons" FontWeight="Bold" Margin="0,14,0,4"/>
             <TextBlock Text="An offensive luopon's debuff only lands on enemies you have hate with. The named player's target identifies the enemy — do NOT rely on the monitored character here, PL and monitored are often the same character (use the tank's name). The spell runs once per enemy and once per fresh bubble, before the placement cast."
-                       TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
             <CheckBox Content="Establish hate for offensive luopons"
                       IsChecked="{Binding EnmityAssist, UpdateSourceTrigger=PropertyChanged}"/>
             <TextBlock Text="Player whose target is the enemy (the tank or DD; also receives the spell in party mode):"
@@ -101,7 +101,7 @@
                           SelectedIndex="{Binding EnmitySubJobId, UpdateSourceTrigger=PropertyChanged}"
                           SelectionChanged="EnmityFilterChanged" Width="90"/>
                 <TextBlock Text="&quot;Any&quot; lists every sub-job-obtainable spell."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="Gray"/>
+                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="Hate spell:" VerticalAlignment="Center" Width="170"/>
@@ -112,13 +112,13 @@
                 <TextBlock Text="Re-probe every (seconds):" VerticalAlignment="Center" Width="170"/>
                 <TextBox Text="{Binding EnmityRefreshSeconds, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
                 <TextBlock Text="0 = once per enemy only (plus once per fresh bubble)."
-                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="Gray"/>
+                           VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
             </StackPanel>
 
             <!-- Radial Arcana -->
             <TextBlock Text="Radial Arcana" FontWeight="Bold" Margin="0,14,0,4"/>
             <TextBlock Text="Consumes the luopan to restore MP (the luopan must be up and within 9 yalms)."
-                       TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,6"/>
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
             <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                 <CheckBox Content="Use Radial Arcana when MP at or below:"
                           IsChecked="{Binding UseRadialArcana, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center"/>

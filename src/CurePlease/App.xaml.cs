@@ -48,6 +48,8 @@ public partial class App : Application
             args.SetObserved();
         };
 
+        DarkTitleBar.ApplyToAllWindows();
+
         base.OnStartup(e);
     }
 

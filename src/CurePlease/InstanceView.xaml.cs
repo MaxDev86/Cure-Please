@@ -1,19 +1,23 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Shapes;
 using CurePlease.Core;
 using CurePlease.Core.Modules;
 using CurePlease.Settings;
+using Path = System.IO.Path;
 
 namespace CurePlease
 {
     /// <summary>
-    /// One attached game instance: the attach bar, profile selector, player state,
-    /// party grid and engine log for a single PL character. MainWindow hosts one of
+    /// One attached game instance: the attach bar, profile selector, current action,
+    /// party list and engine log for a single PL character. MainWindow hosts one of
     /// these per tab; the AddonListener, GlobalSettingsService and PidRegistry are
     /// shared with the other tabs and injected by the shell.
     /// </summary>
@@ -53,14 +57,20 @@ namespace CurePlease
         private int _actionsWithoutCommandAck;
         private bool _commandAckWarningLogged;
         private string _addonVersion;
+        private bool _addonAnswered;
+
+        /// <summary>The party list on screen, updated in place from each snapshot.</summary>
+        private readonly ObservableCollection<PartyRow> _partyRows = new ObservableCollection<PartyRow>();
+
+        // The current or last action for the status bar; null when there is nothing to show.
+        private static readonly TimeSpan FinishedActionVisible = TimeSpan.FromSeconds(4);
+        private string _actionText;
+        private string _actionReason;
+        private bool _actionInProgress;
+        private DateTime _actionFinishedUtc;
 
         /// <summary>File logger tagged with this instance's character (once known).</summary>
         private Serilog.ILogger _log = Serilog.Log.ForContext("Instance", "(new)");
-
-        // Job stats change rarely; re-read at most every 10 s or on job/character change.
-        private List<JobStatusRow> _jobStats;
-        private DateTime _jobStatsReadUtc = DateTime.MinValue;
-        private string _jobStatsKey = string.Empty;
 
         /// <summary>Window-title text for this instance; the shell shows it when this tab is active.</summary>
         public string CurrentTitle { get; private set; } = "CurePlease3";
@@ -80,6 +90,21 @@ namespace CurePlease
         /// </summary>
         public int SharedAddonPort { get; set; }
 
+        /// <summary>What this healer is doing, in plain words.</summary>
+        public HealerStatus Status { get; private set; } = HealerStatus.Describe(
+            ConnectionState.Detached, false, false, false, false, false, false);
+
+        /// <summary>"WHM/SCH" for the tab; empty before the first good snapshot or after detach.</summary>
+        public string JobText { get; private set; } = string.Empty;
+
+        /// <summary>True while the engine runs and is not paused.</summary>
+        public bool IsActing => _engine.IsRunning && !IsPaused;
+
+        private bool IsPaused => _settings.Current.General.PauseActions || _engine.PausedByZone || _engine.PausedByDeath;
+
+        /// <summary>The character, job, or status shown on the tab changed.</summary>
+        public event Action StatusChanged;
+
         /// <summary>Title text changed (attach/detach/snapshot). Args: the new title.</summary>
         public event Action<string> TitleChanged;
 
@@ -92,6 +117,10 @@ namespace CurePlease
         public InstanceView(AddonListener addon, GlobalSettingsService globals, PidRegistry pids)
         {
             InitializeComponent();
+
+            var rows = new ListCollectionView(_partyRows);
+            rows.GroupDescriptions.Add(new PropertyGroupDescription(nameof(PartyRow.GroupName)));
+            PartyList.ItemsSource = rows;
 
             _addon = addon;
             _globals = globals;
@@ -194,6 +223,13 @@ namespace CurePlease
                 UpdateSnapshot(snapshot);
             }));
 
+            _engine.ActionStarted += action =>
+            {
+                string text = ActionText.Started(action);
+                string reason = ActionText.Reason(action);
+                Dispatcher.BeginInvoke(new Action(() => ShowAction(text, reason, inProgress: true)));
+            };
+
             // File log gets the outcome detail the UI line omits (elapsed time).
             _engine.ActionExecuted += result =>
             {
@@ -201,15 +237,18 @@ namespace CurePlease
                     "Cast {Spell} -> {Target}: {Outcome} in {ElapsedMs:0} ms{Detail}",
                     result.SpellName, result.TargetName, result.Outcome, result.Elapsed.TotalMilliseconds,
                     result.Detail.Length > 0 ? " [" + result.Detail + "]" : string.Empty);
-                Dispatcher.BeginInvoke(new Action(() => TrackCommandAcknowledgment(result)));
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    ShowAction(ActionText.Finished(result), ActionText.Outcome(result), inProgress: false);
+                    TrackCommandAcknowledgment(result);
+                }));
             };
 
             _state.StateChanged += state => Dispatcher.BeginInvoke(new Action(() =>
             {
-                StatusText.Text = state.ToString();
                 _log.Information("Connection state: {State}{Error}", state,
                     state == ConnectionState.Lost && _state.LastError != null ? " (" + _state.LastError + ")" : string.Empty);
-                JobInfoButton.Visibility = state == ConnectionState.Connected ? Visibility.Visible : Visibility.Collapsed;
+                JobInfoItem.IsEnabled = state == ConnectionState.Connected;
                 UpdateAttachmentControls();
                 UpdateActionButton();
                 if (state == ConnectionState.Detached)
@@ -219,15 +258,15 @@ namespace CurePlease
                     _actionsWithoutCommandAck = 0;
                     _commandAckWarningLogged = false;
                     _addonVersion = null;
+                    _addonAnswered = false;
+                    JobText = string.Empty;
                     _log = Serilog.Log.ForContext("Instance", "(new)");
                     CharacterChanged?.Invoke(null);
                     SetTitle("CurePlease3");
-                    JobStatsText.Text = string.Empty;
                 }
                 else if (state != ConnectionState.Connected)
                 {
                     SetTitle("CurePlease3");
-                    JobStatsText.Text = string.Empty;
                 }
 
                 if (state == ConnectionState.Connected)
@@ -323,6 +362,7 @@ namespace CurePlease
             if (result.CommandAcknowledged)
             {
                 _actionsWithoutCommandAck = 0;
+                _addonAnswered = true;
                 if (_commandAckWarningLogged)
                 {
                     _commandAckWarningLogged = false;
@@ -462,7 +502,7 @@ namespace CurePlease
                 _claimedPlPid = pl.Pid;
                 _addonLoadPending = true; // fires on the first Connected state
                 _playerBuffs.Clear();
-            _partySelections.Clear(); // session assignments belong to the previous party
+                _partySelections.Clear(); // session assignments belong to the previous party
                 AppendLog("Attached to " + pl.DisplayName);
 
                 // Perpetuance multiplier pre-set from owned gear; a manual Scholar-page
@@ -571,7 +611,6 @@ namespace CurePlease
                 ? !selectedPid.HasValue || selectedPid.Value == monitoredPid ? "Detach" : "Switch"
                 : "Attach";
             MonitoredAttachButton.IsEnabled = plAttached && (monitoredAttached || selectedPid.HasValue);
-            MonitoredStatusText.Text = monitoredAttached ? "Attached (PID " + monitoredPid + ")" : "Detached";
             UpdateActionButton();
         }
 
@@ -681,7 +720,7 @@ namespace CurePlease
                 return;
             }
 
-            bool resuming = _settings.Current.General.PauseActions || _engine.PausedByZone || _engine.PausedByDeath;
+            bool resuming = IsPaused;
             if (!_engine.IsRunning)
             {
                 SetActionsPaused(false);
@@ -698,10 +737,25 @@ namespace CurePlease
             }
             else
             {
-                SetActionsPaused(true);
-                AppendLog("All actions paused");
+                PauseActions();
             }
 
+            UpdateActionButton();
+        }
+
+        /// <summary>
+        /// Pauses this healer if it is running; otherwise does nothing. Unlike the button, this
+        /// also works while the healer is zoning, so "Pause all" never skips one.
+        /// </summary>
+        public void PauseActions()
+        {
+            if (!IsActing)
+            {
+                return;
+            }
+
+            SetActionsPaused(true);
+            AppendLog("All actions paused");
             UpdateActionButton();
         }
 
@@ -710,14 +764,13 @@ namespace CurePlease
         {
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                bool paused = _settings.Current.General.PauseActions || _engine.PausedByZone || _engine.PausedByDeath;
-                if (command == AddonCommand.Start && (!_engine.IsRunning || paused))
+                if (command == AddonCommand.Start && !IsActing)
                 {
                     StartButton_Click(null, null);
                 }
-                else if (command != AddonCommand.Start && _engine.IsRunning && !paused)
+                else if (command != AddonCommand.Start)
                 {
-                    StartButton_Click(null, null);
+                    PauseActions();
                 }
             }));
         }
@@ -745,6 +798,7 @@ namespace CurePlease
 
         private void UpdateSnapshot(GameSnapshot snapshot)
         {
+            ExpireAction();
             UpdateAttachmentControls();
             if (snapshot == null)
             {
@@ -753,14 +807,13 @@ namespace CurePlease
                     return;
                 }
 
-                JobStatsText.Text = string.Empty;
-                _jobStatsKey = string.Empty;
-                PartyGrid.ItemsSource = null;
+                _partyRows.Clear();
                 return;
             }
 
             PlayerState pl = snapshot.Player;
-            if (!string.Equals(_lastPlayerName, pl.Name, StringComparison.Ordinal))
+            bool characterChanged = !string.Equals(_lastPlayerName, pl.Name, StringComparison.Ordinal);
+            if (characterChanged)
             {
                 _lastPlayerName = pl.Name ?? "";
                 _log = Serilog.Log.ForContext("Instance", CharacterName ?? "(new)");
@@ -777,10 +830,15 @@ namespace CurePlease
             SetTitle("CurePlease3 - " + pl.Name + " " + titleJob + pl.MainJobLevel
                 + (titleSub != null ? "/" + titleSub + pl.SubJobLevel : string.Empty));
 
-            UpdateJobStats(pl);
+            string jobText = titleJob + (titleSub != null ? "/" + titleSub : string.Empty);
+            if (jobText != JobText || characterChanged)
+            {
+                JobText = jobText;
+                StatusChanged?.Invoke();
+            }
 
             string followTarget = _settings.Current.General.FollowTargetName ?? string.Empty;
-            PartyGrid.ItemsSource = BuildPartyRows(snapshot, _playerBuffs, _partySelections, followTarget);
+            PartyRow.Merge(_partyRows, BuildPartyRows(snapshot, _playerBuffs, _partySelections, followTarget));
         }
 
         private static List<PartyRow> BuildPartyRows(GameSnapshot snapshot, PlayerBuffAssignments assignments,
@@ -793,12 +851,12 @@ namespace CurePlease
                 .Select(g => g.First())
                 .OrderBy(m => m.MemberNumber)
                 .Select(m => new PartyRow(m, pl.Name, assignments, selections, followTarget,
-                    snapshot.PartyFromMonitored))
+                    snapshot.MonitoredName, snapshot.PartyFromMonitored))
                 .ToList();
 
             if (snapshot.PartyFromMonitored && rows.All(row => !row.IsSelf))
             {
-                rows.Insert(0, new PartyRow(pl, assignments, selections, followTarget));
+                rows.Insert(0, new PartyRow(pl, assignments, selections, followTarget, snapshot.MonitoredName));
             }
 
             return rows;
@@ -810,39 +868,11 @@ namespace CurePlease
             TitleChanged?.Invoke(title);
         }
 
-        /// <summary>
-        /// "WHM99/SCH59 — Mastered (ML 50)" / "… — JP 231/2100" next to the player
-        /// line. Reads are cached 10 s and re-done on character/job change; the
-        /// More Info window reads fresh on open/Refresh instead.
-        /// </summary>
-        private void UpdateJobStats(PlayerState pl)
+        private void MoreButton_Click(object sender, RoutedEventArgs e)
         {
-            string key = pl.Name + "|" + pl.MainJob + "|" + pl.MainJobLevel;
-            if (key != _jobStatsKey || DateTime.UtcNow - _jobStatsReadUtc > TimeSpan.FromSeconds(10))
-            {
-                _jobStatsKey = key;
-                _jobStatsReadUtc = DateTime.UtcNow;
-                _jobStats = _state.GetJobStatuses();
-            }
-
-            if (_jobStats == null)
-            {
-                JobStatsText.Text = string.Empty;
-                return;
-            }
-
-            string text = ProfileService.JobAbbreviation(pl.MainJob) + pl.MainJobLevel
-                + "/" + ProfileService.JobAbbreviation(pl.SubJob) + pl.SubJobLevel;
-
-            JobStatusRow main = _jobStats.FirstOrDefault(j => j.JobId == pl.MainJob);
-            if (pl.MainJobLevel == 99 && main != null)
-            {
-                text += main.Mastered
-                    ? "  —  Mastered (ML " + main.MasterLevel + ")"
-                    : "  —  JP " + main.SpentJobPoints + "/2100";
-            }
-
-            JobStatsText.Text = text;
+            MoreButton.ContextMenu.PlacementTarget = MoreButton;
+            MoreButton.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            MoreButton.ContextMenu.IsOpen = true;
         }
 
         private void JobInfoButton_Click(object sender, RoutedEventArgs e)
@@ -903,7 +933,7 @@ namespace CurePlease
             popup.Show();
         }
 
-        /// <summary>The PartyRow behind a grid cell button.</summary>
+        /// <summary>The PartyRow behind a party-list button.</summary>
         private static PartyRow ButtonRow(object sender)
         {
             return (sender as FrameworkElement)?.DataContext as PartyRow;
@@ -942,7 +972,7 @@ namespace CurePlease
 
         private void AutoSwitchBox_Toggled(object sender, RoutedEventArgs e)
         {
-            _profiles.AutoSwitchEnabled = AutoSwitchBox.IsChecked == true;
+            _profiles.AutoSwitchEnabled = AutoSwitchBox.IsChecked;
             _globals.Current.AutoSwitchProfiles = _profiles.AutoSwitchEnabled;
             _globals.Save();
         }
@@ -1023,27 +1053,99 @@ namespace CurePlease
             bool plAttached = _state.IsAttached;
             bool monitoredAttached = _state.IsMonitoredAttached;
             bool running = plAttached && monitoredAttached && _engine.IsRunning;
-            bool paused = running && (_settings.Current.General.PauseActions || _engine.PausedByZone || _engine.PausedByDeath);
-            StartButton.Content = !running ? "Start" : paused ? "Resume" : "Pause";
-            StartButton.Foreground = paused
-                ? System.Windows.Media.Brushes.Red
-                : System.Windows.SystemColors.ControlTextBrush;
+            bool paused = running && IsPaused;
+            StartButton.Content = !running ? "▶  Start" : paused ? "▶  Resume" : "❚❚  Pause";
+            StartButton.SetResourceReference(BackgroundProperty, paused ? "ResumeButtonBrush" : "PrimaryButtonBrush");
+            StartButton.SetResourceReference(BorderBrushProperty, paused ? "StatusWarningBrush" : "StatusSuccessBrush");
             StartButton.IsEnabled = plAttached && monitoredAttached && _state.State == ConnectionState.Connected;
             StartButton.ToolTip = !plAttached
-                ? "Attach a PL character first."
+                ? "Attach your healer first."
                 : !monitoredAttached
-                    ? "Attach a monitored character before starting or resuming."
+                    ? "Attach the character to watch first."
                     : _state.State != ConnectionState.Connected
-                        ? "Wait for the PL character to connect before starting or resuming."
+                        ? "Wait for your healer to connect."
                         : !running
-                            ? "Start the decision engine with actions resumed. Either detach stops it."
+                            ? "Start healing. Detaching either character stops it."
                             : _engine.PausedByZone
                                 ? "Resume actions after zoning."
                                 : _engine.PausedByDeath
                                     ? "Resume actions after being raised."
                                     : paused
                                         ? "Resume all actions."
-                                        : "Pause new actions while status and party updates continue. Either detach stops the engine.";
+                                        : "Pause new actions. The party list keeps updating.";
+            UpdateStatus();
+        }
+
+        // ----- status bar -----
+
+        private void ShowAction(string text, string reason, bool inProgress)
+        {
+            _actionText = text;
+            _actionReason = reason;
+            _actionInProgress = inProgress;
+            _actionFinishedUtc = DateTime.UtcNow;
+            UpdateStatus();
+        }
+
+        /// <summary>
+        /// Drops an old result from the status bar. The engine takes no snapshot while it waits
+        /// for an action, so one still marked as in progress here was cancelled.
+        /// </summary>
+        private void ExpireAction()
+        {
+            if (_actionInProgress || DateTime.UtcNow - _actionFinishedUtc > FinishedActionVisible)
+            {
+                _actionText = null;
+                _actionReason = null;
+                _actionInProgress = false;
+            }
+        }
+
+        private void UpdateStatus()
+        {
+            bool plAttached = _state.IsAttached;
+            bool monitoredAttached = _state.IsMonitoredAttached;
+            HealerStatus status = HealerStatus.Describe(_state.State, plAttached, monitoredAttached, _engine.IsRunning,
+                _settings.Current.General.PauseActions, _engine.PausedByZone, _engine.PausedByDeath);
+
+            StateText.Text = status.Label.ToUpperInvariant();
+            StateText.SetResourceReference(TextBlock.ForegroundProperty, status.BrushKey);
+
+            // A cast already under way still finishes after Pause, so keep showing it; a detach stops
+            // the engine and ends it.
+            bool showAction = _actionText != null && _engine.IsRunning
+                && (status.Level == StatusLevel.Good || _actionInProgress);
+            ActionRun.Text = showAction ? _actionText
+                : status.Level == StatusLevel.Good ? "Watching the party" : status.Message;
+            ReasonRun.Text = showAction && !string.IsNullOrEmpty(_actionReason) ? "   " + _actionReason : string.Empty;
+
+            SetConnection(StatusDot, StatusText, _state.State == ConnectionState.Lost ? StatusLevel.Problem
+                    : !plAttached ? StatusLevel.Idle
+                    : _state.State == ConnectionState.Connected ? StatusLevel.Good : StatusLevel.Waiting,
+                _state.State == ConnectionState.Lost ? "Lost" : !plAttached ? "Not connected"
+                    : _state.State == ConnectionState.Connected ? "Connected" : "Waiting for login");
+            SetConnection(MonitoredStatusDot, MonitoredStatusText,
+                monitoredAttached ? StatusLevel.Good : StatusLevel.Idle,
+                monitoredAttached ? "Connected" : "Not connected");
+
+            bool addonKnown = _addonVersion != null || _addonAnswered;
+            AddonStatusPanel.Visibility = plAttached ? Visibility.Visible : Visibility.Collapsed;
+            SetConnection(AddonStatusDot, AddonStatusText,
+                addonKnown && !_commandAckWarningLogged ? StatusLevel.Good : StatusLevel.Waiting,
+                _commandAckWarningLogged ? "Addon not answering" : addonKnown ? "Addon connected" : "Waiting for the addon");
+            AddonStatusPanel.ToolTip = _addonVersion != null ? "CurePlease3 addon " + _addonVersion : "The CurePlease3 Windower addon";
+
+            if (!status.Equals(Status))
+            {
+                Status = status;
+                StatusChanged?.Invoke();
+            }
+        }
+
+        private static void SetConnection(Shape dot, TextBlock label, StatusLevel level, string text)
+        {
+            dot.SetResourceReference(Shape.FillProperty, HealerStatus.LevelBrushKey(level));
+            label.Text = text;
         }
 
         private void AppendLog(string message)
@@ -1082,100 +1184,6 @@ namespace CurePlease
             return lineCount <= maximumLines
                 ? text
                 : string.Join(Environment.NewLine, lines.Skip(lineCount - maximumLines));
-        }
-
-        private sealed class PartyRow
-        {
-            private readonly PartyMemberSelections _selections;
-
-            public PartyRow(
-                PartyMemberState m,
-                string plName,
-                PlayerBuffAssignments assignments,
-                PartyMemberSelections selections,
-                string followTargetName,
-                bool partyFromMonitored,
-                bool displayAsPl = false)
-            {
-                _selections = selections;
-                MemberNumber = displayAsPl ? "—" : m.MemberNumber.ToString();
-                PartyDisplay = displayAsPl ? "PL" : "P" + (m.PartyIndex + 1);
-                PartyOnlyTargetable = !displayAsPl && !partyFromMonitored && m.PartyIndex == 0;
-                Name = m.Name;
-                IsSelf = m.Name.Equals(plName, StringComparison.OrdinalIgnoreCase);
-                CanFollow = !IsSelf;
-                IsFollowTarget = !IsSelf && followTargetName.Length > 0
-                    && m.Name.Equals(followTargetName, StringComparison.OrdinalIgnoreCase);
-                FollowLabel = IsFollowTarget ? "Stop" : "Follow";
-                FollowTooltip = IsSelf
-                    ? "The PL cannot follow itself"
-                    : IsFollowTarget ? "Stop following " + m.Name : "Follow " + m.Name;
-                CurrentHP = m.CurrentHP;
-                CurrentHPP = m.CurrentHPP + "%";
-                CurrentMP = m.CurrentMP;
-                CurrentTP = m.CurrentTP;
-                HPP = m.CurrentHPP;
-                MPP = m.CurrentMPP;
-                HpText = m.CurrentHP.ToString("N0") + "  ·  " + m.CurrentHPP + "%";
-                MpText = m.CurrentMP.ToString("N0") + "  ·  " + m.CurrentMPP + "%";
-                string mainJob = ProfileService.JobAbbreviation(m.MainJob) ?? m.MainJob.ToString();
-                string subJob = ProfileService.JobAbbreviation(m.SubJob);
-                JobDisplay = mainJob + m.MainJobLevel
-                    + (subJob != null ? "/" + subJob + m.SubJobLevel : string.Empty);
-                BuffSummary = IsSelf
-                    ? "via Settings → PL Buff Upkeep"
-                    : string.Join(", ", assignments.GetSpells(m.Name));
-                BuffButtonTooltip = IsSelf
-                    ? "Self-buffs are profile settings — opens Settings → PL Buff Upkeep"
-                    : "Session buffs for " + m.Name + " (not saved)"
-                        + (PartyOnlyTargetable ? string.Empty : "; party-only spells are hidden");
-            }
-
-            public PartyRow(PlayerState pl, PlayerBuffAssignments assignments,
-                PartyMemberSelections selections, string followTargetName)
-                : this(new PartyMemberState
-                {
-                    Active = true,
-                    Name = pl.Name,
-                    ServerId = pl.ServerId,
-                    CurrentHP = pl.HP,
-                    CurrentMP = pl.MP,
-                    CurrentTP = pl.TP,
-                    CurrentHPP = (byte)Math.Min(pl.HPP, 100u),
-                    CurrentMPP = (byte)Math.Min(pl.MPP, 100u),
-                    MainJob = pl.MainJob,
-                    MainJobLevel = pl.MainJobLevel,
-                    SubJob = pl.SubJob,
-                    SubJobLevel = pl.SubJobLevel,
-                }, pl.Name, assignments, selections, followTargetName, partyFromMonitored: false, displayAsPl: true)
-            {
-            }
-
-            public string MemberNumber { get; }
-            public string PartyDisplay { get; }
-            public bool PartyOnlyTargetable { get; }
-            public string Name { get; }
-            public bool IsSelected
-            {
-                get => _selections.IsEnabled(Name);
-                set => _selections.SetEnabled(Name, value);
-            }
-            public bool IsSelf { get; }
-            public bool CanFollow { get; }
-            public bool IsFollowTarget { get; }
-            public string FollowLabel { get; }
-            public string FollowTooltip { get; }
-            public uint CurrentHP { get; }
-            public string CurrentHPP { get; }
-            public uint CurrentMP { get; }
-            public uint CurrentTP { get; }
-            public int HPP { get; }
-            public int MPP { get; }
-            public string HpText { get; }
-            public string MpText { get; }
-            public string JobDisplay { get; }
-            public string BuffSummary { get; }
-            public string BuffButtonTooltip { get; }
         }
     }
 }

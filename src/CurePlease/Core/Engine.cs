@@ -218,6 +218,9 @@ namespace CurePlease.Core
         /// <summary>Diagnostic log line for the UI (loop started, action chosen, errors).</summary>
         public event Action<string> Log;
 
+        /// <summary>Raised just before an action is sent to the game (for the status bar).</summary>
+        public event Action<ActionCandidate> ActionStarted;
+
         /// <summary>Raised after every executed action with its outcome.</summary>
         public event Action<CastResult> ActionExecuted;
 
@@ -763,6 +766,7 @@ namespace CurePlease.Core
             // Movement interrupts casts — stand still before the command goes out.
             Follow.SuspendForAction();
 
+            ActionStarted?.Invoke(best);
             CastResult result = best.Category == ActionCategory.Item
                 ? await _casting.UseItemAsync(best.ActionName, best.TargetName, ct).ConfigureAwait(false)
                 : best.IsJobAbility
