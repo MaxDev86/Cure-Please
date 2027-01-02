@@ -3,20 +3,22 @@
                     xmlns:PresentationOptions="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options">
     <!-- The app's only theme, adapted from VanaScope. Views outside this file refer to it with
          DynamicResource so they also load without an Application, as the test harness does. -->
-    <Color x:Key="SurfaceWindowColor">#FF17191D</Color>
-    <Color x:Key="SurfacePanelColor">#FF1D2025</Color>
-    <Color x:Key="SurfaceControlColor">#FF23272E</Color>
-    <Color x:Key="SurfaceControlHoverColor">#FF2C313A</Color>
-    <Color x:Key="SurfaceHeaderColor">#FF2B3038</Color>
-    <Color x:Key="BorderSubtleColor">#FF34383F</Color>
-    <Color x:Key="BorderHighlightColor">#FF556171</Color>
-    <Color x:Key="AccentPrimaryColor">#FF8FB8E8</Color>
-    <Color x:Key="AccentSelectedColor">#FF33465E</Color>
-    <Color x:Key="TextPrimaryColor">#FFE8E8E8</Color>
-    <Color x:Key="TextSecondaryColor">#FFAAAEB6</Color>
-    <Color x:Key="TextMutedColor">#FF9298A2</Color>
+    <!-- After FFXI's own navy menu window with the gold frame (window style 6). Warnings are orange so
+         that they are not mistaken for the gold accent. -->
+    <Color x:Key="SurfaceWindowColor">#FF081530</Color>
+    <Color x:Key="SurfacePanelColor">#FF0C1D42</Color>
+    <Color x:Key="SurfaceControlColor">#FF132852</Color>
+    <Color x:Key="SurfaceControlHoverColor">#FF1C3668</Color>
+    <Color x:Key="SurfaceHeaderColor">#FF122B5E</Color>
+    <Color x:Key="BorderSubtleColor">#FF28447A</Color>
+    <Color x:Key="BorderHighlightColor">#FF5674B0</Color>
+    <Color x:Key="AccentPrimaryColor">#FFE3BE66</Color>
+    <Color x:Key="AccentSelectedColor">#FF1F4585</Color>
+    <Color x:Key="TextPrimaryColor">#FFEAEFF9</Color>
+    <Color x:Key="TextSecondaryColor">#FFB6C2DB</Color>
+    <Color x:Key="TextMutedColor">#FF9AA9C9</Color>
     <Color x:Key="StatusSuccessColor">#FF7DCFA5</Color>
-    <Color x:Key="StatusWarningColor">#FFE8C47C</Color>
+    <Color x:Key="StatusWarningColor">#FFF7A35C</Color>
     <Color x:Key="StatusErrorColor">#FFFF9B9B</Color>
 
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="SurfaceWindowBrush" Color="{StaticResource SurfaceWindowColor}" />
@@ -57,15 +59,15 @@
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="ErrorBrush" Color="{StaticResource StatusErrorColor}" />
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="SystemControlTextBrush" Color="{StaticResource SurfaceWindowColor}" />
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="ButtonBackgroundBrush" Color="{StaticResource SurfaceHeaderColor}" />
-    <SolidColorBrush PresentationOptions:Freeze="True" x:Key="ButtonHoverBackgroundBrush" Color="#FF3A424D" />
+    <SolidColorBrush PresentationOptions:Freeze="True" x:Key="ButtonHoverBackgroundBrush" Color="#FF28457D" />
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="ButtonPressedBackgroundBrush" Color="{StaticResource AccentSelectedColor}" />
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="ButtonDisabledBackgroundBrush" Color="{StaticResource SurfaceControlColor}" />
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="DisabledTextBrush" Color="{StaticResource TextMutedColor}" />
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="FocusRingBrush" Color="{StaticResource AccentPrimaryColor}" />
 
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="PrimaryButtonBrush" Color="#FF2F6B4F" />
-    <SolidColorBrush PresentationOptions:Freeze="True" x:Key="ResumeButtonBrush" Color="#FF7A5F2A" />
-    <SolidColorBrush PresentationOptions:Freeze="True" x:Key="WarningPanelBrush" Color="#FF2D2A20" />
+    <SolidColorBrush PresentationOptions:Freeze="True" x:Key="ResumeButtonBrush" Color="#FF85501F" />
+    <SolidColorBrush PresentationOptions:Freeze="True" x:Key="WarningPanelBrush" Color="#FF33281F" />
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="BarTrackBrush" Color="{StaticResource SurfaceControlHoverColor}" />
 
     <!-- Every window sets this style itself: implicit styles do not reach Window subclasses. -->
@@ -140,7 +142,7 @@
         </Setter>
     </Style>
 
-    <!-- The one main action of a window. Its background is a parameter: green to start or pause, amber to resume. -->
+    <!-- The one main action of a window. Its background is a parameter: green to start or pause, orange to resume. -->
     <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="Background" Value="{StaticResource PrimaryButtonBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource StatusSuccessBrush}" />
