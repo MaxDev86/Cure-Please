@@ -23,6 +23,7 @@ outgoing text; monitored characters and incoming chat from other players are ign
 - `legacy/` — original 2.0.4.4 WinForms source, kept as the reference for the port.
   Does not build as-is: the committed proprietary EliteAPI binaries were removed.
 - `AshitaAddon/`, `WindowerAddon/` — companion addons for Ashita and Windower
+- `AGENTS.md` — build steps, rules, and conventions for AI coding agents
 - `docs/README.md` — grouped documentation index and recommended starting point
 - `docs/architecture/` — runtime, multi-instance, and casting-priority design
 - `docs/application/` — settings and profile UI design

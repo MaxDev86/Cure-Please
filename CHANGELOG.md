@@ -13,6 +13,7 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 - The app is now 64-bit only. It requires the x64 .NET 10 Desktop Runtime instead of the x86
   one, and a version of FFXI.Memory that supports 64-bit programs. Settings, profiles, and
   the addon are unchanged.
+- Added `AGENTS.md`, a guide to the repository for AI coding agents.
 
 ### Priority fixes
 - Convert now works at its default threshold. A swap into emergency HP is allowed from
