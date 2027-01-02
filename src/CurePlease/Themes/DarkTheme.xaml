@@ -3,18 +3,18 @@
                     xmlns:PresentationOptions="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options">
     <!-- The app's only theme, adapted from VanaScope. Views outside this file refer to it with
          DynamicResource so they also load without an Application, as the test harness does. -->
-    <Color x:Key="SurfaceWindowColor">#FF17191D</Color>
-    <Color x:Key="SurfacePanelColor">#FF1D2025</Color>
-    <Color x:Key="SurfaceControlColor">#FF23272E</Color>
-    <Color x:Key="SurfaceControlHoverColor">#FF2C313A</Color>
-    <Color x:Key="SurfaceHeaderColor">#FF2B3038</Color>
-    <Color x:Key="BorderSubtleColor">#FF34383F</Color>
-    <Color x:Key="BorderHighlightColor">#FF556171</Color>
-    <Color x:Key="AccentPrimaryColor">#FF8FB8E8</Color>
-    <Color x:Key="AccentSelectedColor">#FF33465E</Color>
-    <Color x:Key="TextPrimaryColor">#FFE8E8E8</Color>
-    <Color x:Key="TextSecondaryColor">#FFAAAEB6</Color>
-    <Color x:Key="TextMutedColor">#FF9298A2</Color>
+    <Color x:Key="SurfaceWindowColor">#FF1B1623</Color>
+    <Color x:Key="SurfacePanelColor">#FF231C2D</Color>
+    <Color x:Key="SurfaceControlColor">#FF2C2439</Color>
+    <Color x:Key="SurfaceControlHoverColor">#FF392F4A</Color>
+    <Color x:Key="SurfaceHeaderColor">#FF362B47</Color>
+    <Color x:Key="BorderSubtleColor">#FF44385A</Color>
+    <Color x:Key="BorderHighlightColor">#FF75629A</Color>
+    <Color x:Key="AccentPrimaryColor">#FFC6A8F7</Color>
+    <Color x:Key="AccentSelectedColor">#FF51397C</Color>
+    <Color x:Key="TextPrimaryColor">#FFECE8F2</Color>
+    <Color x:Key="TextSecondaryColor">#FFB8B0C6</Color>
+    <Color x:Key="TextMutedColor">#FFA198B2</Color>
     <Color x:Key="StatusSuccessColor">#FF7DCFA5</Color>
     <Color x:Key="StatusWarningColor">#FFE8C47C</Color>
     <Color x:Key="StatusErrorColor">#FFFF9B9B</Color>
@@ -57,7 +57,7 @@
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="ErrorBrush" Color="{StaticResource StatusErrorColor}" />
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="SystemControlTextBrush" Color="{StaticResource SurfaceWindowColor}" />
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="ButtonBackgroundBrush" Color="{StaticResource SurfaceHeaderColor}" />
-    <SolidColorBrush PresentationOptions:Freeze="True" x:Key="ButtonHoverBackgroundBrush" Color="#FF3A424D" />
+    <SolidColorBrush PresentationOptions:Freeze="True" x:Key="ButtonHoverBackgroundBrush" Color="#FF483B5E" />
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="ButtonPressedBackgroundBrush" Color="{StaticResource AccentSelectedColor}" />
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="ButtonDisabledBackgroundBrush" Color="{StaticResource SurfaceControlColor}" />
     <SolidColorBrush PresentationOptions:Freeze="True" x:Key="DisabledTextBrush" Color="{StaticResource TextMutedColor}" />

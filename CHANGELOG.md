@@ -10,9 +10,9 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 .NET 10, driven by FFXI.Memory.
 
 ### Main window
-- New dark look for every window, and a redesigned main window. A status bar says what the
-  healer is doing and why, or what to do next; the Start/Pause/Resume button is larger and
-  turns amber while paused.
+- New dark look for every window, with a violet accent that sets it apart from VanaScope, and a
+  redesigned main window. A status bar says what the healer is doing and why, or what to do
+  next; the Start/Pause/Resume button is larger and turns amber while paused.
 - The party list is grouped by party, shows HP and MP as numbers and percentages, marks the
   watched and followed characters, and updates in place instead of being rebuilt twice a
   second. The TP and slot number columns are gone.
