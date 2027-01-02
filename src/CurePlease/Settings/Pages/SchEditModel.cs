@@ -127,6 +127,36 @@ namespace CurePlease.Settings.Pages
             set { Settings.SublimationMpDeficit = value; Notify(nameof(SublimationMpDeficit)); }
         }
 
+        public bool UseRapture
+        {
+            get => Settings.UseRapture;
+            set { Settings.UseRapture = value; Notify(nameof(UseRapture)); }
+        }
+
+        public byte RaptureCureHpBelowPercent
+        {
+            get => Settings.RaptureCureHpBelowPercent;
+            set { Settings.RaptureCureHpBelowPercent = value; Notify(nameof(RaptureCureHpBelowPercent)); }
+        }
+
+        public uint RaptureMinimumHpLoss
+        {
+            get => Settings.RaptureMinimumHpLoss;
+            set { Settings.RaptureMinimumHpLoss = value; Notify(nameof(RaptureMinimumHpLoss)); }
+        }
+
+        public byte RaptureReserveCharges
+        {
+            get => Settings.RaptureReserveCharges;
+            set { Settings.RaptureReserveCharges = value; Notify(nameof(RaptureReserveCharges)); }
+        }
+
+        public bool RaptureHarvestAtFullCharge
+        {
+            get => Settings.RaptureHarvestAtFullCharge;
+            set { Settings.RaptureHarvestAtFullCharge = value; Notify(nameof(RaptureHarvestAtFullCharge)); }
+        }
+
         /// <summary>Perpetuance multiplier tiers for the dropdown.</summary>
         public IReadOnlyList<PerpetuanceGear.Tier> PerpetuanceTiers => PerpetuanceGear.Tiers;
 

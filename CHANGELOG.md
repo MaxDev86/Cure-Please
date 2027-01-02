@@ -30,6 +30,14 @@ Full rewrite of legacy CurePlease 2.0.4.4 (WinForms/.NET 4.8) as a WPF app on
 - Character info, automatic profile switching, and the Cure Please 2 import moved into the
   "⋯" menu. The job mastery line is now only in Character Info.
 
+### Settings window
+- Each page starts with the everyday options; the rest is in an "Advanced" section whose title
+  says what is inside. Opening or closing it is remembered. No setting was removed.
+- HP and MP percentages have sliders; typing the number still works.
+- If a mistake in an Advanced section stops a save, the section opens and shows it. The
+  section on the General page also opens when the addon port is not available.
+- Fixed: the Rapture options on the Scholar page did nothing and were never saved.
+
 ### Addon port
 - Settings checks the addon port as you type: it says when a port is taken, suggests a free
   one, and refuses to save a change to a taken port. If the port is taken when the app

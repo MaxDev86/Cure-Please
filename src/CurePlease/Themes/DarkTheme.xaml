@@ -558,8 +558,61 @@
     <Style TargetType="Separator">
         <Setter Property="Background" Value="{StaticResource BorderSubtleBrush}" />
     </Style>
+    <Style x:Key="SliderTrackButtonStyle" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Border Background="Transparent">
+                        <Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <!-- Horizontal only. -->
     <Style TargetType="Slider">
         <Setter Property="FocusVisualStyle" Value="{StaticResource ControlFocusVisualStyle}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Slider">
+                    <Grid MinHeight="20" Background="Transparent">
+                        <Track x:Name="PART_Track">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="Slider.DecreaseLarge"
+                                              Background="{StaticResource AccentPrimaryBrush}"
+                                              Style="{StaticResource SliderTrackButtonStyle}" />
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="Slider.IncreaseLarge"
+                                              Background="{StaticResource BarTrackBrush}"
+                                              Style="{StaticResource SliderTrackButtonStyle}" />
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Width="14" Height="14">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Ellipse x:Name="Dot" Fill="{StaticResource AccentPrimaryBrush}" />
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Dot" Property="Fill" Value="{StaticResource TextPrimaryBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
     <Style TargetType="MenuItem">
         <Setter Property="FocusVisualStyle" Value="{StaticResource ControlFocusVisualStyle}" />
@@ -745,16 +798,20 @@
                                             BorderThickness="1"
                                             CornerRadius="3"
                                             SnapsToDevicePixels="True">
-                                        <ContentPresenter HorizontalAlignment="Left"
-                                                          VerticalAlignment="Center"
-                                                          RecognizesAccessKey="True" />
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path x:Name="Arrow" Width="8" Height="8" Margin="0,0,10,0"
+                                                  VerticalAlignment="Center" Stretch="Uniform"
+                                                  Fill="{StaticResource TextSecondaryBrush}" Data="M 0,0 L 5,4 L 0,8 Z" />
+                                            <ContentPresenter VerticalAlignment="Center"
+                                                              RecognizesAccessKey="True" />
+                                        </StackPanel>
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
                                             <Setter TargetName="HeaderBorder" Property="Background" Value="{StaticResource ButtonHoverBackgroundBrush}" />
                                         </Trigger>
                                         <Trigger Property="IsChecked" Value="True">
-                                            <Setter TargetName="HeaderBorder" Property="Background" Value="{StaticResource SelectedBrush}" />
+                                            <Setter TargetName="Arrow" Property="Data" Value="M 0,0 L 8,0 L 4,5 Z" />
                                         </Trigger>
                                         <Trigger Property="IsKeyboardFocused" Value="True">
                                             <Setter TargetName="HeaderBorder" Property="BorderBrush" Value="{StaticResource FocusRingBrush}" />

@@ -68,7 +68,12 @@ level re-runs the audit even when the visible job levels stay the same.
 
 Nav is **feature pages + job pages**, mirroring the settings model
 (legacy's tab grouping was right; its flat storage was not). Pages are
-grouped under non-selectable headers in the nav list:
+grouped under non-selectable headers in the nav list. Everyday options come
+first; rarely changed ones go in one `Expander` per page titled
+"Advanced: …", naming its contents. `GlobalSettings.ShowAdvancedSettings`
+keeps it open or closed on every page. Percentages use `PercentSlider`
+next to the bound text box. Walk pages with `NumericInput.Find`, not the
+visual tree alone, which leaves out closed sections.
 
 - **Core:** General, Priorities. General carries tick interval,
   **PauseOnZone** (legacy pauseOnZoneBox), optional **PauseOnDeath**, and out-of-party healing.

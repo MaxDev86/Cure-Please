@@ -1,6 +1,7 @@
 <UserControl x:Class="CurePlease.Settings.Pages.ScholarPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:CurePlease.Settings.Pages">
     <StackPanel Margin="12">
 
         <CheckBox Content="Enable Scholar support (main or sub job SCH)"
@@ -39,32 +40,40 @@
                    TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
         <CheckBox Content="Use Rapture before strong cures"
                   IsChecked="{Binding UseRapture, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0"/>
-        <StackPanel Orientation="Horizontal" Margin="16,2,0,0">
-            <TextBlock Text="When target HP is at or below (%):" VerticalAlignment="Center"/>
-            <TextBox Text="{Binding RaptureCureHpBelowPercent, UpdateSourceTrigger=PropertyChanged}" Width="50" Margin="8,0,0,0"/>
-        </StackPanel>
-        <StackPanel Orientation="Horizontal" Margin="16,2,0,0">
-            <TextBlock Text="and estimated missing HP is at least:" VerticalAlignment="Center"/>
-            <TextBox Text="{Binding RaptureMinimumHpLoss, UpdateSourceTrigger=PropertyChanged}" Width="70" Margin="8,0,0,0"/>
-        </StackPanel>
-        <StackPanel Orientation="Horizontal" Margin="16,2,0,0">
-            <TextBlock Text="Reserve stratagem charges:" VerticalAlignment="Center"/>
-            <TextBox Text="{Binding RaptureReserveCharges, UpdateSourceTrigger=PropertyChanged}" Width="50" Margin="8,0,0,0"
-                     ToolTip="Charges to keep unused. Set 0 to allow the last charge. Full-charge harvesting also respects this reserve."/>
-        </StackPanel>
-        <CheckBox Content="At full charges, pre-charge Rapture instead of wasting recharge"
-                  IsChecked="{Binding RaptureHarvestAtFullCharge, UpdateSourceTrigger=PropertyChanged}" Margin="16,2,0,0"/>
 
-        <!-- Perpetuance -->
-        <TextBlock Text="Perpetuance (SCH main only, SCH 87)" FontWeight="Bold" Margin="0,14,0,4"/>
-        <TextBlock Text="Extends the next enhancing spell's duration; combines with Accession on the same cast (2 stratagem charges total). Enabled per buff on the PL Buff Upkeep page. The multiplier is pre-set from your owned gear on attach; pick it yourself if the bracers are on a storage slip (the scan cannot see those) — a manual choice stops the auto pre-set."
-                   TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
-        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-            <TextBlock Text="Duration multiplier:" VerticalAlignment="Center"/>
-            <ComboBox ItemsSource="{Binding PerpetuanceTiers}" DisplayMemberPath="Label"
-                      SelectedIndex="{Binding PerpetuanceTierIndex, UpdateSourceTrigger=PropertyChanged}"
-                      Width="220" Margin="8,0,0,0"/>
-        </StackPanel>
+        <Expander Header="Advanced: when Rapture is used, and the Perpetuance multiplier" Margin="0,18,0,0">
+            <StackPanel>
+                <TextBlock Text="Rapture conditions" FontWeight="Bold" Margin="0,0,0,4"/>
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <TextBlock Text="When target HP is at or below:" VerticalAlignment="Center" Width="240" TextWrapping="Wrap"/>
+                    <local:PercentSlider Input="{x:Reference RaptureHpBox}" AutomationProperties.Name="When target HP is at or below"/>
+                    <TextBox x:Name="RaptureHpBox" Text="{Binding RaptureCureHpBelowPercent, UpdateSourceTrigger=PropertyChanged}" Width="45" Margin="8,0,0,0"/>
+                    <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <TextBlock Text="And estimated missing HP is at least:" VerticalAlignment="Center" Width="240"/>
+                    <TextBox Text="{Binding RaptureMinimumHpLoss, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <TextBlock Text="Reserve stratagem charges:" VerticalAlignment="Center" Width="240"/>
+                    <TextBox Text="{Binding RaptureReserveCharges, UpdateSourceTrigger=PropertyChanged}" Width="50"
+                             ToolTip="Charges to keep unused. Set 0 to allow the last charge. Full-charge harvesting also respects this reserve."/>
+                </StackPanel>
+                <CheckBox Content="At full charges, pre-charge Rapture instead of wasting recharge"
+                          IsChecked="{Binding RaptureHarvestAtFullCharge, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"/>
+
+                <!-- Perpetuance -->
+                <TextBlock Text="Perpetuance (SCH main only, SCH 87)" FontWeight="Bold" Margin="0,14,0,4"/>
+                <TextBlock Text="Extends the next enhancing spell's duration; combines with Accession on the same cast (2 stratagem charges total). Enabled per buff on the PL Buff Upkeep page. The multiplier is pre-set from your owned gear on attach; pick it yourself if the bracers are on a storage slip (the scan cannot see those) — a manual choice stops the auto pre-set."
+                           TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
+                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                    <TextBlock Text="Duration multiplier:" VerticalAlignment="Center"/>
+                    <ComboBox ItemsSource="{Binding PerpetuanceTiers}" DisplayMemberPath="Label"
+                              SelectedIndex="{Binding PerpetuanceTierIndex, UpdateSourceTrigger=PropertyChanged}"
+                              Width="220" Margin="8,0,0,0"/>
+                </StackPanel>
+            </StackPanel>
+        </Expander>
 
     </StackPanel>
 </UserControl>

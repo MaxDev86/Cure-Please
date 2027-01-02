@@ -1,6 +1,7 @@
 <UserControl x:Class="CurePlease.Settings.Pages.RedMagePage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:CurePlease.Settings.Pages">
     <StackPanel Margin="12">
 
         <CheckBox Content="Enable Red Mage job abilities (main or sub job RDM)"
@@ -14,17 +15,18 @@
                   IsChecked="{Binding UseComposure, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0"/>
 
         <TextBlock Text="Convert" FontWeight="Bold" Margin="0,14,0,4"/>
-        <TextBlock Text="Swap HP and MP when your MP drops to the threshold (works from a sub job). Never fires while weakened. Your current MP becomes your HP, so when that would leave you at emergency HP it fires only if you are healthy, standing still, and have a self-cure ready to follow. Goes before everything except emergency cures and Doom removal. Note: legacy used an absolute MP value (default 300); this is a percent so it scales with gear and level."
+        <TextBlock Text="Swap HP and MP when your MP drops to the threshold (works from a sub job). Never fires while weakened. Your current MP becomes your HP, so when that would leave you at emergency HP it fires only if you are healthy, standing still, and have a self-cure ready to follow. Goes before everything except emergency cures and Doom removal."
                    TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6"/>
-        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-            <CheckBox Content="Convert when MP at or below:"
-                      IsChecked="{Binding UseConvert, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center"/>
-            <TextBox Text="{Binding ConvertMpBelowPercent, UpdateSourceTrigger=PropertyChanged}" Width="50" Margin="8,0,0,0"/>
+        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+            <CheckBox Content="Convert when MP is at or below:" VerticalAlignment="Center" Width="215"
+                      IsChecked="{Binding UseConvert, UpdateSourceTrigger=PropertyChanged}"/>
+            <local:PercentSlider Input="{x:Reference ConvertMpBox}" AutomationProperties.Name="Convert when MP is at or below"/>
+            <TextBox x:Name="ConvertMpBox" Text="{Binding ConvertMpBelowPercent, UpdateSourceTrigger=PropertyChanged}" Width="45" Margin="8,0,0,0"/>
             <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-            <TextBlock Text="Never leave less HP than:" VerticalAlignment="Center"/>
-            <TextBox Text="{Binding ConvertMinimumHp, UpdateSourceTrigger=PropertyChanged}" Width="50" Margin="8,0,0,0"
+            <TextBlock Text="Never leave less HP than:" VerticalAlignment="Center" Width="215"/>
+            <TextBox Text="{Binding ConvertMinimumHp, UpdateSourceTrigger=PropertyChanged}" Width="50"
                      ToolTip="Absolute HP. Convert waits while your current MP is below this value."/>
         </StackPanel>
 

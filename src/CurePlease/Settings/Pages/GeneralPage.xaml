@@ -3,47 +3,24 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <StackPanel Margin="12">
 
-        <TextBlock Text="Engine" FontWeight="Bold" Margin="0,0,0,6"/>
-        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-            <TextBlock Text="Tick interval (ms):" VerticalAlignment="Center" Width="130"/>
-            <TextBox Text="{Binding General.TickIntervalMs, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
-            <TextBlock Text="How often the decision loop runs. Legacy used 500."
-                       VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
-        </StackPanel>
-        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-            <TextBlock Text="Grace period (s):" VerticalAlignment="Center" Width="130"/>
-            <TextBox Text="{Binding GracePeriodText, UpdateSourceTrigger=PropertyChanged}" Width="70"
-                     ToolTip="Delay after any completed spell before the next action. The game refuses actions for about 2.5 seconds after a spell, so lower values usually make healing slower. Increase this if the following action is rejected; completion uses action packets, not the cast bar."/>
-            <TextBlock Text="0–60 seconds; applies to every spell; up to two decimal places."
-                       VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
-        </StackPanel>
-        <TextBlock Text="{Binding GracePeriodError}" Foreground="{DynamicResource StatusErrorBrush}" TextWrapping="Wrap"/>
-        <CheckBox Content="Pause actions when zoning (resume manually with the Resume button)"
+        <TextBlock Text="Pausing and healing" FontWeight="Bold" Margin="0,0,0,6"/>
+        <CheckBox Content="Pause actions when zoning (press Resume to continue)"
                   IsChecked="{Binding General.PauseOnZone, UpdateSourceTrigger=PropertyChanged}"
                   Margin="0,4,0,0"/>
-        <CheckBox Content="Pause actions when the PL dies (resume manually after being raised)"
+        <CheckBox Content="Pause actions when the healer dies (press Resume after being raised)"
                   IsChecked="{Binding General.PauseOnDeath, UpdateSourceTrigger=PropertyChanged}"
                   Margin="0,4,0,0"
                   ToolTip="Death pauses new actions once. Status updates continue and raising does not automatically resume them."/>
-        <CheckBox Content="Allow healing the local player when not in the party"
+        <CheckBox Content="Let the healer cure itself when it is not in the party"
                   IsChecked="{Binding General.EnableOutOfPartyHealing, UpdateSourceTrigger=PropertyChanged}"
                   Margin="0,4,0,0"/>
 
         <Separator Margin="0,16"/>
 
         <TextBlock Text="Addon" FontWeight="Bold" Margin="0,0,0,6"/>
-        <CheckBox Content="Use the CurePlease addon (party buffs + cast events over UDP)"
+        <CheckBox Content="Use the CurePlease addon (reports party buffs and finished casts)"
                   IsChecked="{Binding Addon.Enabled, UpdateSourceTrigger=PropertyChanged}"
                   ToolTip="Use addon reports for party buffs/debuffs and fallback buff timers. Local memory timers take precedence."/>
-        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-            <TextBlock Text="UDP port:" VerticalAlignment="Center" Width="130"/>
-            <TextBox Text="{Binding AddonPort, UpdateSourceTrigger=PropertyChanged}" Width="70"
-                     ToolTip="The addon reports to Cure Please through this port. All tabs and profiles share it, and the addon is told about a change automatically."/>
-            <TextBlock Text="19771 by default. Shared by all tabs and profiles."
-                       VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
-        </StackPanel>
-        <TextBlock Text="{Binding PortError}" Foreground="{DynamicResource StatusErrorBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-        <TextBlock Text="{Binding PortHint}" Foreground="{DynamicResource StatusSuccessBrush}" TextWrapping="Wrap"/>
 
         <Separator Margin="0,16"/>
 
@@ -57,17 +34,48 @@
         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
             <TextBlock Text="Distance (yalms):" VerticalAlignment="Center" Width="130"/>
             <TextBox Text="{Binding General.FollowDistance, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
-            <TextBlock Text="Start following when the target is at least this far. Legacy default: 3."
+            <TextBlock Text="Start following when the target is at least this far."
                        VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
         </StackPanel>
         <CheckBox Content="Warn the target with a /tell when they are too far away or we appear stuck"
                   IsChecked="{Binding General.FollowWarning, UpdateSourceTrigger=PropertyChanged}"
                   Margin="0,4,0,0"
                   ToolTip="Send the target a /tell when they are over 40 yalms away or the PL appears stuck. Also writes a log warning."/>
-        <CheckBox Content="Use the game's native /follow instead of memory-driven movement"
-                  IsChecked="{Binding General.FollowUseNative, UpdateSourceTrigger=PropertyChanged}"
-                  Margin="0,4,0,0"
-                  ToolTip="Fallback if the memory write breaks on a client update. Stopping or pausing clears native follow; it resumes when the target moves away."/>
+
+        <Expander Header="Advanced: timing, addon port, and follow method" Margin="0,18,0,0">
+            <StackPanel>
+                <TextBlock Text="Timing" FontWeight="Bold" Margin="0,0,0,6"/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                    <TextBlock Text="Check interval (ms):" VerticalAlignment="Center" Width="150"/>
+                    <TextBox Text="{Binding General.TickIntervalMs, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
+                    <TextBlock Text="How often Cure Please decides what to do next."
+                               VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                    <TextBlock Text="Delay after a spell (s):" VerticalAlignment="Center" Width="150"/>
+                    <TextBox Text="{Binding GracePeriodText, UpdateSourceTrigger=PropertyChanged}" Width="70"
+                             ToolTip="Delay after any completed spell before the next action. The game refuses actions for about 2.5 seconds after a spell, so lower values usually make healing slower. Increase this if the following action is rejected; completion uses action packets, not the cast bar."/>
+                    <TextBlock Text="0–60, up to two decimal places."
+                               VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
+                </StackPanel>
+                <TextBlock Text="{Binding GracePeriodError}" Foreground="{DynamicResource StatusErrorBrush}" TextWrapping="Wrap"/>
+                <TextBlock Text="Addon" FontWeight="Bold" Margin="0,14,0,6"/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,0">
+                    <TextBlock Text="Addon port:" VerticalAlignment="Center" Width="150"/>
+                    <TextBox Text="{Binding AddonPort, UpdateSourceTrigger=PropertyChanged}" Width="70"
+                             ToolTip="The addon reports to Cure Please through this port. All tabs and profiles share it, and the addon is told about a change automatically."/>
+                    <TextBlock Text="19771 by default. Shared by all tabs and profiles."
+                               VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource TextMutedBrush}"/>
+                </StackPanel>
+                <TextBlock Text="{Binding PortError}" Foreground="{DynamicResource StatusErrorBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                <TextBlock Text="{Binding PortHint}" Foreground="{DynamicResource StatusSuccessBrush}" TextWrapping="Wrap"/>
+                <TextBlock Text="Follow" FontWeight="Bold" Margin="0,14,0,6"/>
+                <CheckBox Content="Use the game's native /follow instead of memory-driven movement"
+                          IsChecked="{Binding General.FollowUseNative, UpdateSourceTrigger=PropertyChanged}"
+                          Margin="0,4,0,0"
+                          ToolTip="Fallback if the memory write breaks on a client update. Stopping or pausing clears native follow; it resumes when the target moves away."/>
+            </StackPanel>
+        </Expander>
 
     </StackPanel>
 </UserControl>

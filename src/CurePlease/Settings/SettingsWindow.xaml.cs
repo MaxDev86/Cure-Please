@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 using CurePlease.Settings.Pages;
 
@@ -48,6 +49,9 @@ namespace CurePlease.Settings
         private string _originalJson;
         private bool _closeConfirmed;
         private bool _profileComboGuard;
+
+        /// <summary>A section is being opened to show a problem, which is not the user's choice to remember.</summary>
+        private bool _revealing;
 
         public SettingsWindow(SettingsService settings, ProfileService profiles, GlobalSettingsService globals,
             string initialPage = null, string suggestedProfileName = null, Func<BuffFilterPreset> buffFilterProvider = null,
@@ -215,6 +219,12 @@ namespace CurePlease.Settings
                     break;
             }
 
+            PrepareAdvancedSections();
+            if (pageKey == "General" && _generalModel.PortError != null)
+            {
+                OpenSectionsAround(FindSetting(nameof(GeneralEditModel.AddonPort)));
+            }
+
             bool needsPageScroll = pageKey == "General" || pageKey == "Debuff Removal"
                 || pageKey == "Red Mage" || pageKey == "Scholar" || pageKey == "White Mage";
             PageScroll.VerticalScrollBarVisibility = needsPageScroll
@@ -222,6 +232,79 @@ namespace CurePlease.Settings
                 : ScrollBarVisibility.Disabled;
             PageHost.Dispatcher.BeginInvoke(new Action(() => NumericInput.Apply(PageHost)),
                 System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+
+        /// <summary>The selected page. PageHost itself still shows the previous one until the next layout.</summary>
+        private DependencyObject CurrentPage => PageHost.Content as DependencyObject;
+
+        /// <summary>Opens or closes the page's Advanced section as the user last left one, and remembers a change.</summary>
+        private void PrepareAdvancedSections()
+        {
+            NumericInput.Find(CurrentPage, element =>
+            {
+                if (element is Expander section)
+                {
+                    section.IsExpanded = _globals.Current.ShowAdvancedSettings;
+                    section.Expanded += AdvancedSection_Toggled;
+                    section.Collapsed += AdvancedSection_Toggled;
+                }
+
+                return false;
+            });
+        }
+
+        private void AdvancedSection_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_revealing)
+            {
+                return;
+            }
+
+            _globals.Current.ShowAdvancedSettings = ((Expander)sender).IsExpanded;
+            _globals.Save();
+        }
+
+        /// <summary>The text box on the current page that edits this setting.</summary>
+        private DependencyObject FindSetting(string bindingPath)
+        {
+            return NumericInput.Find(CurrentPage, element => element is TextBox
+                && BindingOperations.GetBinding(element, TextBox.TextProperty)?.Path?.Path == bindingPath);
+        }
+
+        private void OpenSectionsAround(DependencyObject element)
+        {
+            _revealing = true;
+            try
+            {
+                while (element != null)
+                {
+                    if (element is Expander section)
+                    {
+                        section.IsExpanded = true;
+                    }
+
+                    element = VisualTreeHelper.GetParent(element) ?? LogicalTreeHelper.GetParent(element);
+                }
+            }
+            finally
+            {
+                _revealing = false;
+            }
+        }
+
+        /// <summary>Brings a control with a problem into view, opening the Advanced section it is in.</summary>
+        private void Reveal(DependencyObject element)
+        {
+            OpenSectionsAround(element);
+            if (element is FrameworkElement target)
+            {
+                // After layout: a section that was closed has no size yet.
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    target.BringIntoView();
+                    target.Focus();
+                }), System.Windows.Threading.DispatcherPriority.Loaded);
+            }
         }
 
         /// <summary>The addon port belongs to the app, so every profile shows and edits the same one.</summary>
@@ -236,6 +319,7 @@ namespace CurePlease.Settings
             if (!_generalModel.ValidateGracePeriod())
             {
                 SelectPage("General");
+                Reveal(FindSetting(nameof(GeneralEditModel.GracePeriodText)));
                 StatusText.Text = _generalModel.GracePeriodError;
                 return false;
             }
@@ -243,12 +327,14 @@ namespace CurePlease.Settings
             if (!_generalModel.ValidatePort())
             {
                 SelectPage("General");
+                Reveal(FindSetting(nameof(GeneralEditModel.AddonPort)));
                 StatusText.Text = "Choose a different addon port before saving.";
                 return false;
             }
 
             if (HasValidationErrors(PageHost))
             {
+                Reveal(NumericInput.Find(CurrentPage, Validation.GetHasError));
                 StatusText.Text = "Correct the highlighted numeric values before saving.";
                 return false;
             }
@@ -256,6 +342,7 @@ namespace CurePlease.Settings
             if (_clone.Bard.RefreshMarginSeconds > _clone.Bard.BaseDurationSeconds)
             {
                 SelectPage("Bard");
+                Reveal(FindSetting("Settings.RefreshMarginSeconds"));
                 StatusText.Text = "Bard refresh margin cannot exceed the song duration.";
                 return false;
             }
@@ -263,28 +350,10 @@ namespace CurePlease.Settings
             return true;
         }
 
+        /// <summary>True when a field shows an error, including one inside a closed Advanced section.</summary>
         public static bool HasValidationErrors(DependencyObject root)
         {
-            if (root == null)
-            {
-                return false;
-            }
-
-            if (Validation.GetHasError(root))
-            {
-                return true;
-            }
-
-            int children = VisualTreeHelper.GetChildrenCount(root);
-            for (int i = 0; i < children; i++)
-            {
-                if (HasValidationErrors(VisualTreeHelper.GetChild(root, i)))
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return NumericInput.Find(root, Validation.GetHasError) != null;
         }
 
         private const string PortSaveFailed =
